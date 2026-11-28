@@ -1,0 +1,7 @@
+/* SPDX-License-Identifier: MIT. The one symbol a .clap exports (SPEC 1.2); everything else stays local. */
+{
+  global:
+    clap_entry;
+  local:
+    *;
+};
