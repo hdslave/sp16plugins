@@ -1,64 +1,61 @@
 # sixteen-clap
 
-An app-neutral standard for CLAP plug-ins on the Pioneer DJ TORAIZ SP-16: what a plug-in can rely on in any app
-that hosts it, and what such an app must do. One `.clap` built to it runs in every app that follows it.
+An app-neutral standard for CLAP plug-ins on the Pioneer DJ TORAIZ SP-16, and what you need to make one. A plug-in
+built to the standard runs in every app on the unit that hosts CLAP plug-ins the standard's way, and the same code
+built for a desktop loads in desktop CLAP hosts.
 
-- [SPEC.md](SPEC.md): the standard (version 0.1, a draft): the binary, the shared folders, audio, notes, transport,
-  parameters and the encoders, state, presets (the user-preset file format), the plug-in's screen, threads,
-  sleep and BYPASS.
+## Make a plug-in
+
+Start with **[docs/getting-started.md](docs/getting-started.md)**: copy the template, build it for your desktop and
+for the unit, check it, package it, and play it on the unit.
+
+- **[template/](template/README.md)**: a working starter project. One `.clap` with a polyphonic instrument (voices,
+  note ids, an envelope, tempo-locked vibrato, encoder pages, a saved state, bundled presets, its own page on the
+  screen) and a stereo effect, a CMake helper `sixteen_add_plugin`, the toolchain file for the unit, and a script
+  that makes the release ZIP.
+- **[toolchain/](toolchain/Dockerfile)**: a Docker recipe for the unit's cross toolchain (GCC for 32-bit ARM against
+  glibc 2.13, `qemu-arm`, a glibc check). Written but not yet built.
+- **Guides**, each with code from the template:
+  - [notes.md](docs/notes.md): notes, voices, note ids, wildcards, chokes, the transport;
+  - [parameters.md](docs/parameters.md): parameters, the six encoders, gestures, flush;
+  - [screen.md](docs/screen.md): your page on the screen, touch and the big knob, design;
+  - [state-and-presets.md](docs/state-and-presets.md): saving, versions of your state, bundled and user presets;
+  - [performance.md](docs/performance.md): the audio budget and how to stay inside it;
+  - [testing-and-release.md](docs/testing-and-release.md): the checker, the unit build under qemu, the ZIP,
+    versioning;
+  - [licensing.md](docs/licensing.md): what you may ship, and under which terms.
+
+In short, a plug-in for the unit is a CLAP 1.2 plug-in built for 32-bit ARM (`softfp`, glibc 2.13 or older, static
+C++ runtime, `clap_entry` its only export), shipped as one ZIP that unzips into `Plugins/` on the stick. It offers
+`clap.audio-ports`, `clap.note-ports` for an instrument, `clap.params` with `clap.remote-controls` pages for the six
+encoders, `clap.state`, bundled presets through the preset-discovery factory if it has any, and its own page through
+`org.sixteen.screen/2` (and `/1` for hosts that have only version 1) if it draws one.
+
+## The standard
+
+- [SPEC.md](SPEC.md): the standard (a draft): the binary, the shared folders, audio, notes, transport, parameters
+  and the encoders, state, presets (the user-preset file format), the plug-in's screen, threads, sleep and BYPASS.
 - [include/sixteen/screen.h](include/sixteen/screen.h): `org.sixteen.screen/2`, the plug-in's own picture on the
   page body. Copied unchanged from freesp16's plug-in SDK (`sdk/sp16-clap`), MIT, its copyright notice in
   [licenses/MIT-freesp16-sdk.txt](licenses/MIT-freesp16-sdk.txt).
 - [include/sixteen/screen-v1.h](include/sixteen/screen-v1.h): `org.sixteen.screen/1`, the first version, frozen,
   with its C names suffixed `_V1` so it can be included beside `screen.h`. The id and struct layouts are the original
   ones, so plug-ins built with the original header are binary compatible.
+- [conformance/](conformance/README.md): the conformance kit. `sixteen-check` checks a plug-in against the standard;
+  a strict test plug-in shows whether a host follows it.
+- [docs/hosts.md](docs/hosts.md): which host apps support which parts of the standard today.
 
-The standard covers only what a plug-in sees. Each app keeps its own pages, projects and engine. Apps and plug-ins
-are licensed as their authors choose; this repository is MIT.
-
-## For plug-in authors
-
-Build a CLAP 1.2 plug-in to [SPEC.md](SPEC.md) section 1 (32-bit ARM, `softfp`, glibc 2.13 or older, static C++
-runtime, `clap_entry` only), ship it as the release ZIP of section 2.5, and offer:
-
-- `clap.remote-controls` pages for the six encoders;
-- `org.sixteen.screen/2` for your own page, and `org.sixteen.screen/1` as well if it must also show in hosts that
-  only have version 1;
-- `clap.state`, or at least `clap.params` (the host then saves your parameters itself, section 7.2);
-- bundled presets through `clap.preset-discovery` if you have them.
-
-## For host authors
-
-Implement [SPEC.md](SPEC.md) and keep to the CLAP 1.2 thread rules (section 10). A conformance kit, a strict test
-plug-in a host runs to prove it follows the rules and a checker a plug-in runs to prove it works in any host that
-does, is planned for version 0.2.
-
-## Where the hosts stand (2026-11-28)
-
-Read from each host's public code at the commit named. "Yes" means it is there; it does not mean it was tested on a
-unit.
-
-| | freesp16 `main` (v2, `af37701`) | freesp16 `feat/plugin-tracks` (PR #16, v1 at `737c5a9`) | hdslaveOS-16 `main` (v1, `92c1e3c`) |
-|---|---|---|---|
-| Shared folders (2.1, 2.6) | no: `<data>/Plugins` (freesp16 PR #41 open) | yes | yes |
-| Screen version 2 | yes (not yet on a page) | no | no |
-| Screen version 1 | no | yes | yes |
-| `clap.remote-controls` on the encoders | yes (not yet on a page) | no: six per page in the plug-in's order, or the version 1 bank | as PR #16 |
-| `params-v1:` state (7.2) | no | yes | yes |
-| User presets in the 8.3 format | no: its own format, not yet used | yes | yes |
-| `activate(rate, 1, 64)` (3.2) | yes | no: `activate(rate, 64, 64)` | as PR #16 |
-| CLAP thread rules (10) | partly | yes since `737c5a9` | yes since `767a0e2` |
-
-The plug-in branch is being moved onto freesp16's v2 rewrite. That work supports both screen versions, version 1
-knob banks, `clap.remote-controls`, `params-v1:` state and the shared folders, with user presets in this format in
-progress.
+The standard covers only what a plug-in sees. Each app keeps its own pages, projects and engine. Host authors
+implement SPEC.md, keep to the CLAP 1.2 thread rules (section 10, Threads and lifecycle), and run the kit's test
+plug-in in their host.
 
 ## Changing the standard
 
-Open a pull request with the change, the reason, and the hosts and plug-ins it affects (SPEC.md section 13). Extension
-ids never change meaning: a changed extension gets a new id.
+Open a pull request with the change, the reason, and the hosts and plug-ins it affects (SPEC.md section 13, Versions
+of this standard). Extension ids never change meaning: a changed extension gets a new id.
 
 ## Licence
 
-MIT, [LICENSE](LICENSE). `include/sixteen/screen.h` keeps its own MIT notice
-([licenses/MIT-freesp16-sdk.txt](licenses/MIT-freesp16-sdk.txt)).
+MIT, [LICENSE](LICENSE), including the template and the guides. `include/sixteen/screen.h` keeps its own MIT notice
+([licenses/MIT-freesp16-sdk.txt](licenses/MIT-freesp16-sdk.txt)); the CLAP headers in `third_party/clap` keep theirs.
+Apps and plug-ins are licensed as their authors choose ([docs/licensing.md](docs/licensing.md)).

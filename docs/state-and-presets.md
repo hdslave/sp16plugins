@@ -1,0 +1,147 @@
+# State and presets
+
+What the host saves of your plug-in, how to keep old saves loading after you change the plug-in, and how presets
+work. The rules are in SPEC 7 (State) and SPEC 8 (Presets).
+
+## Your state: `clap.state`
+
+The host calls `state.save` when it saves a project or a user preset, and `state.load` to restore one. It stores
+your bytes exactly as you wrote them and never reads them. Projects and presets outlive your plug-in's versions: a
+state saved today must still load in your release next year, in another project, in another host on the same stick.
+
+The template's format (`PluginBase::saveState` in `plugin_base.cpp`):
+
+```
+[version: 1 byte] [count: 2 bytes] then count records of [parameter id: 4 bytes] [value: 8 bytes, IEEE double]
+```
+
+all little-endian. Each value travels with its parameter id, so:
+
+- a parameter you add later keeps its default when an older state is loaded;
+- a parameter you remove is skipped when a newer state is loaded;
+- the order of parameters in your table does not matter.
+
+### Streams take and give fewer bytes than you ask
+
+A CLAP stream may write or read fewer bytes than offered. Loop until everything is written, and read until the stream
+reports the end:
+
+```cpp
+const uint8_t* at = bytes;
+while (at < p)
+{
+    const int64_t n = stream->write(stream, at, static_cast<uint64_t>(p - at));
+    if (n <= 0)
+        return false;
+    at += n;
+}
+```
+
+The checker saves into a stream that takes 5 bytes at a time and loads from one that gives 3.
+
+### All or nothing
+
+Parse the whole state before you change anything, and refuse a state you do not understand, rather than load half
+of it:
+
+```cpp
+if (version == 0 || version > def_.stateVersion || size != 3 + count * 12ull)
+    return false; // written by a newer version of the plug-in, or damaged: refuse it rather than guess
+```
+
+The host may load a state before it activates the plug-in, and usually does. Start from the loaded values without
+gliding when you are activated; the template's `onReset` snaps its glides to the current values.
+
+## Versions of your state format
+
+The first byte is the format's version. The template writes 1 (`stateVersion` in its `PluginDef`). Raise it when a
+saved value changes meaning, for example when you change a parameter's curve, and convert old values in
+`upgradeState`, which `loadState` calls for any older version before applying the values:
+
+```cpp
+// Version 2 of a plug-in maps Cutoff over 30 Hz .. 18 kHz instead of 20 Hz .. 20 kHz (an example).
+void Synth::upgradeState(uint8_t fromVersion, double* values)
+{
+    if (fromVersion < 2)
+    {
+        const double hz = 20.0 * std::pow(1000.0, values[synthIndex(kCutoff)]);
+        values[synthIndex(kCutoff)] = std::log(hz / 30.0) / std::log(600.0);
+    }
+}
+```
+
+Adding or removing parameters needs no new version: the ids take care of it. A state from a newer version is
+refused: an older plug-in cannot know what the newer one meant.
+
+Keep a few states from each release (save a preset, copy the file) and load them in every new build before you
+publish it.
+
+## Without `clap.state`
+
+A plug-in that has `clap.params` but not `clap.state` is saved by the host as text: `params-v1:` and a JSON list of
+`[id, value]` pairs, one for each writable parameter, for example `params-v1:[[1,0.5],[2,3]]` (SPEC 7, State). That
+works when your parameters are your whole sound. Then:
+
+- `get_value` must return exactly the value last set, or the saved text changes on every save;
+- unknown ids are skipped and values are clamped to your ranges when the text is read, so the advice on ids above
+  still holds;
+- anything that is not a parameter (a loaded sample, a sequence) is lost. Offer `clap.state` for that.
+
+## Bundled presets
+
+Presets that ship inside your `.clap` are found by hosts through the preset-discovery factory, which
+`clap_entry.get_factory(CLAP_PRESET_DISCOVERY_FACTORY_ID)` returns (SPEC 8, Presets). The template's factory, in
+`template/src/presets.cpp`, has one provider. Its `init` declares one location of kind `PLUGIN` with no path, since
+the presets live in the plug-in itself:
+
+```cpp
+const clap_preset_discovery_location_t location = {CLAP_PRESET_DISCOVERY_IS_FACTORY_CONTENT, "Template Synth",
+                                                   CLAP_PRESET_DISCOVERY_LOCATION_PLUGIN, nullptr};
+return indexer->declare_location(indexer, &location);
+```
+
+`get_metadata` lists each preset with a name and a load key, and names the plug-in it is for:
+
+```cpp
+const clap_universal_plugin_id_t synth = {"clap", kSynthDescriptor.id};
+for (uint32_t i = 0; i < kSynthPresetCount; ++i)
+{
+    if (! receiver->begin_preset(receiver, kSynthPresets[i].name, kSynthPresets[i].key))
+        break; // the host wants no more
+    receiver->add_plugin_id(receiver, &synth);
+    receiver->set_flags(receiver, CLAP_PRESET_DISCOVERY_IS_FACTORY_CONTENT);
+}
+```
+
+A host lists a preset for the plug-ins it names, or for every plug-in of the file if it names none. To load one, the
+host calls your `clap.preset-load` `from_location` with the kind, a null location and the key. The template applies
+the values, then tells the host they changed:
+
+```cpp
+setAllFromMain(kSynthPresets[i].values);
+if (hostParams_)
+    hostParams_->rescan(host_, CLAP_PARAM_RESCAN_VALUES); // the values changed: let the host re-read them
+if (hostPresetLoad_)
+    hostPresetLoad_->loaded(host_, CLAP_PRESET_DISCOVERY_LOCATION_PLUGIN, nullptr, key);
+```
+
+Keep load keys stable across releases, as hosts may store them; rename a preset's display name freely. Presets need
+names of your own, no trademarks.
+
+## User presets
+
+User presets belong to the host. When the user saves one, the host takes your state (or the `params-v1:` text) and
+writes it as a file under `Presets/Plugins/` in the shared folder, one folder per plug-in id, readable by every host
+app on the stick (SPEC 8, Presets). Loading one is loading that state. So you write no preset files yourself, and a
+release ZIP never touches `Presets/` (SPEC 2, Files and folders). What you owe user presets is a state format that
+keeps loading: the versioning above.
+
+## Checking
+
+```sh
+sixteen-check --only state,presets my-synth/build/template-plugins.clap
+```
+
+The state group edits every parameter, saves, loads the bytes into a fresh instance and compares the sound, and does
+it again with streams that move a few bytes at a time. The presets group loads every bundled preset through
+`clap.preset-load` and checks that a preset's state survives a round trip.
