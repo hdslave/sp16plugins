@@ -97,9 +97,11 @@ A plug-in MUST read only the fields whose flags are set. A host MAY add the seco
    they are and never reads them.
 2. **Plug-ins without `clap.state`.** A host saves a plug-in that has `clap.params` but not `clap.state` as the text
    `params-v1:` followed by a JSON array of `[id, value]` pairs, one for each writable parameter: the id a JSON
-   integer, the value a JSON number. Example: `params-v1:[[1,0.5],[2,3]]`. Non-finite values are left out. A reader
-   MUST accept any whitespace and number form JSON allows, skip unknown or read-only ids, and clamp values to each
-   parameter's range. A host applies the values before activating the plug-in, or as edits on the audio thread.
+   integer, the value a JSON number. Example: `params-v1:[[1,0.5],[2,3]]`. Non-finite values are left out. A writer
+   writes each value with 17 significant digits, so it reads back as the same double (hosts compare saved states byte
+   for byte to see whether a plug-in changed). A reader MUST accept any whitespace and number form JSON allows, skip
+   unknown or read-only ids, and clamp values to each parameter's range. A host applies the values before activating
+   the plug-in, or as edits on the audio thread.
 3. A host MUST NOT store a state taken while host edits are still on their way to the plug-in as if it held them: it
    waits for them, applies them to the saved data, or keeps the state marked unsaved.
 4. A host restores a state before activating the plug-in when it can.
