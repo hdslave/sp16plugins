@@ -161,7 +161,7 @@ class Filter final : public PluginBase
     }
 
   private:
-    float get(FilterParam id) const { return static_cast<float>(value(id - 1)); }
+    float get(FilterParam id) const { return static_cast<float>(value(id - 1)); } // the table lists ids 1, 2, ... in order
     void retune(float cutoff, float resonance)
     {
         tuning_.set(static_cast<float>(units::hz(cutoff)), resonance, static_cast<float>(sampleRate_));

@@ -149,6 +149,7 @@ void Synth::clearVoices()
     for (auto& v : voices_)
         v = Voice{};
     voiceMask_.store(0, std::memory_order_relaxed);
+    screenChanged(); // the voice lights go out
 }
 
 // ---- Processing -----------------------------------------------------------------------------------------------
