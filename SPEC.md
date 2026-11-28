@@ -1,4 +1,4 @@
-# The SIXTEEN CLAP plug-in standard, version 0.1 (draft)
+# The SIXTEEN CLAP plug-in standard, version 0.2 (draft)
 
 This is the contract between a CLAP plug-in and any app that hosts CLAP plug-ins on the Pioneer DJ TORAIZ SP-16 or
 on a desktop build of such an app. A plug-in that follows it runs unchanged in every host that follows it. A host
@@ -6,88 +6,122 @@ that follows it runs every plug-in that does. It covers only what a plug-in can 
 plug-ins, stores projects or lays out its pages is its own business.
 
 The key words MUST, MUST NOT, SHOULD, SHOULD NOT and MAY are used as in RFC 2119. "Host" is the app; "plug-in" is the
-CLAP plug-in; "the unit" is the SP-16 itself.
+CLAP plug-in; "the unit" is the SP-16 itself. Where this standard departs from CLAP 1.2 on purpose, it says so.
+Everything else follows the CLAP 1.2 headers, which win over any reading of this text.
+
+How the hosts that exist today measure up is in [docs/hosts.md](docs/hosts.md).
 
 ## 1. Format and binary
 
 1. A plug-in is a CLAP 1.2 plug-in. One `.clap` file MAY hold several plug-ins (one factory, several descriptors).
-2. A `.clap` exports exactly one symbol, `clap_entry`.
-3. For the unit, a `.clap` is a 32-bit ARM ELF shared object, EABI version 5, soft-float calling convention
-   (`softfp`: VFP and NEON instructions are allowed, hard-float is not), and needs no glibc symbol newer than 2.13.
-   It needs only `libc`, `libm`, `libpthread`, `libdl` and `librt`. The C++ runtime (`libstdc++`, `libgcc`) is linked
-   in statically; it is not loaded from the unit.
-4. A host MUST refuse a binary that breaks 3 on the unit without crashing (a separate probe process or a check of the
-   ELF headers before loading it) and SHOULD say why.
+2. A `.clap` exports exactly one symbol, `clap_entry`: it is the only defined dynamic symbol with GLOBAL, WEAK or
+   UNIQUE binding and default or protected visibility.
+3. For the unit, a `.clap` is a 32-bit little-endian ARM ELF shared object, EABI version 5, soft-float calling
+   convention (`softfp`: VFP and NEON instructions are allowed, the hard-float ABI is not), needing no glibc symbol
+   newer than 2.13. Its `NEEDED` entries are only `libc.so.6`, `libm.so.6`, `libpthread.so.0`, `libdl.so.2`,
+   `librt.so.1` and `ld-linux.so.3`. The C++ runtime (`libstdc++`, `libgcc`) is linked in statically.
+4. On the unit a host MUST refuse a binary that breaks 3 without crashing (it checks the ELF headers before loading
+   the binary, or loads it in a separate probe process) and SHOULD say why.
 5. Plug-in ids are reverse-domain strings (`com.example.synth`) and never change. A plug-in's file name SHOULD NOT
    change between versions: projects may store it (2.4).
 
 ## 2. Files and folders
 
-1. **The shared root.** `<shared>` is the stick's root folder when the app was started by the boot menu (its
-   `BOOTMENU_STICK` environment variable, when set and not empty), else `/root/data`. A desktop build chooses its own
-   (its data folder by default). A host MUST NOT put plug-ins or their presets in a folder named after itself.
+1. **The shared root.** On the unit, `<shared>` is the stick's root folder when the app was started by the boot menu
+   (its `BOOTMENU_STICK` environment variable, when set and not empty), else `/root/data`. A host on the unit MUST
+   NOT keep plug-ins or their presets in a folder named after itself. A desktop build chooses its own `<shared>`.
 2. **Plug-ins.** `<shared>/Plugins/`. A host MUST scan it recursively, at least four folder levels deep, and SHOULD
-   NOT go inside a `.clap` bundle except to find a macOS bundle's binary. A host MAY also scan the standard CLAP
-   folders of its platform after it.
-3. **Two files, one id.** When two files offer the same plug-in id, the host uses the first it found and SHOULD say
-   which it ignored.
+   NOT go inside a `.clap` bundle except to find a macOS bundle's binary. A host MAY also scan its platform's CLAP
+   folders and `CLAP_PATH` after it. (CLAP asks hosts to read `CLAP_PATH`; on the unit a host MAY ignore it.)
+3. **Search order and duplicates.** A host searches `<shared>/Plugins/` first, then any other folders in a fixed
+   order; within a folder, paths in byte order. When two files offer the same plug-in id, the first one in that order
+   is used, and the host SHOULD say which it ignored.
 4. **A project's reference.** A host identifies a plug-in by its id. It MAY also store the file's path relative to
    `<shared>/Plugins/` as a hint, and MUST fall back to the id when the hinted file is gone or offers another id.
-5. **Release ZIPs.** A plug-in's SP-16 release ZIP unzips at the stick's root into `Plugins/`: the `.clap` (directly in
-   `Plugins/` or in one subfolder of its own) and its documentation and licences in `Plugins/<Name>-docs/`. It MUST
-   NOT write anywhere else, and never into `Presets/` (the user's).
+5. **Release ZIPs.** A plug-in's SP-16 release ZIP unzips at the stick's root. It holds exactly one `.clap`, at
+   `Plugins/<File>.clap` or `Plugins/<Folder>/<File>.clap`. Its other files (documentation, licences, data it reads,
+   preset files of a FILE location) go only under one folder of its own, `Plugins/<Folder>/`
+   (`Plugins/<Name>-docs/` for documentation). Members are regular files with relative paths: no `..`, no `\`, no
+   links; names that differ only in ASCII case are the same name (FAT32). It writes nothing else: nothing at the
+   stick's root, in any other root folder, and nothing in `Presets/` (the user's).
 6. **User presets.** `<shared>/Presets/Plugins/` (section 8.3).
 
 ## 3. Audio
 
 1. Sample rate 44100 Hz on the unit. A desktop host MAY use another rate and states it in `activate`.
-2. Blocks: a host calls `activate(rate, 1, 64)` and then `process` with 1 to 64 frames, usually 64. Fewer frames
-   happen (the end of an offline render, a split block). A plug-in MUST produce the same output for the same input
-   whatever the block sizes.
-3. Main output: one audio output port of 1 or 2 channels. A host copies a mono output to both sides.
-4. Instruments: a host feeds silence to any audio input an instrument declares, with the port's `constant_mask` set.
-5. Effects: one main input and one main output, each of 1 or 2 channels. A mono input gets (L + R) / 2.
-6. Latency: a host SHOULD compensate an effect's reported latency (`clap.latency`) up to at least 8192 frames.
-7. The host MAY run several instances of one plug-in in one process, and several hosts in one process (a live engine
-   and an offline renderer).
+2. **Blocks.** A host calls `activate(rate, 1, 64)` and then `process` with 1 to 64 frames, usually 64. Fewer frames
+   happen (the end of an offline render, a split block). A plug-in MUST accept any count from 1 to 64 and MUST time
+   events, envelopes and modulation by frames, not by blocks, so that its output does not depend on how a host
+   splits blocks (within floating-point rounding).
+3. **Audio ports.** A plug-in MUST implement `clap.audio-ports` (CLAP: without it a plug-in has no audio ports). A
+   host MAY keep a fallback for older plug-ins without it: a stereo output and a silent stereo input. The main port of
+   each direction is the one flagged `CLAP_AUDIO_PORT_IS_MAIN`, else port 0. Other ports get silence (inputs) or are
+   not heard (outputs).
+4. **Instruments.** One main output of 1 or 2 channels; a host copies a mono output to both sides. A host feeds
+   silence to any audio input an instrument declares, with the port's `constant_mask` set.
+5. **Effects.** One main input and one main output, each of 1 or 2 channels. A mono input gets (L + R) / 2.
+6. **Latency.** A host honours `clap_host.request_restart`: it stops processing, deactivates, reads the audio ports,
+   note ports, latency and parameters again, and activates again. It compensates the latency an effect reports after
+   each activation (`clap.latency`) up to at least 8192 frames. A plug-in changes its latency only by asking for a
+   restart (CLAP).
+7. **Instances.** A plug-in MUST allow any number of instances at once, in one process: instances that are never
+   activated, instances used only to read or write a state, instances destroyed and created again from their state
+   at any time (for example when the shown scene changes), and instances of several hosts (a live engine and an
+   offline renderer).
 
 ## 4. Notes
 
-1. A host sends notes as `CLAP_EVENT_NOTE_ON` / `NOTE_OFF` / `NOTE_CHOKE` when the plug-in's note port supports the
-   CLAP dialect, else as MIDI. Port 0, channel 0.
+1. **Where notes go.** A host sends notes to the plug-in's first input note port that supports
+   `CLAP_NOTE_DIALECT_CLAP`, as CLAP events, whatever its preferred dialect. Failing that, to the first input note
+   port that supports `CLAP_NOTE_DIALECT_MIDI`, as MIDI 1.0. A plug-in without `clap.note-ports` has no note input in
+   CLAP; a host MAY still send it CLAP events on port 0 for older plug-ins, and a plug-in SHOULD implement
+   `clap.note-ports`. Channel 0; a host MAY pass a MIDI input's channel through instead.
 2. Each note is at the frame it falls on in the block, events in time order (on one frame: in the order they
    happened).
 3. Key: 60 is the pad or step at its track's pitch 0; each semitone of pitch moves it by one. Velocity: 0..1.
-4. `note_id` is either a unique id for the note, which its off and choke repeat, or -1. A plug-in MUST release by key
-   (and channel) when the off carries -1, and by id otherwise. A plug-in MUST cope with two notes of one key at once.
-5. Wildcards (`key` -1): a `NOTE_OFF` releases every note (all-notes-off), a `NOTE_CHOKE` silences every note at once.
-   A host sends the choke for a choke group, a stopped track or a stopped instance, and the off for an all-notes-off.
-   In the MIDI dialect they are CC 123 and CC 120 with value 0.
+4. **Note ids.** `note_id` is either an id of 0 or more, unique among the plug-in's held notes, which the note's off
+   and choke repeat, or -1. An off or choke with `note_id` -1 applies to every held note of its port, channel and key
+   (CLAP's wildcard rules). A host MAY send a second note-on for a key that is still held. A plug-in MUST cope with
+   several notes of one key at once.
+5. **Wildcards** have port, channel, key and `note_id` all -1. A `NOTE_OFF` wildcard releases every note
+   (all-notes-off: tails ring); a `NOTE_CHOKE` wildcard silences every note at once. In the MIDI dialect they are CC
+   123 and CC 120 with value 0. A host sends:
+   - a release (wildcard `NOTE_OFF`) when the sequencer stops for the first time, and for the outgoing scene of a
+     scene change;
+   - a choke when the sequencer is stopped a second time, for a choke group or a held track (by id or wildcard), and
+     when it bypasses, retires or detaches an instrument (4.6).
 6. A host MUST NOT leave a note held in a plug-in it stops using: when it bypasses an instrument, takes it out of the
    engine or detaches it, the last block it processes chokes what the plug-in holds.
-7. Pad releases: a host sends the off when the pad is lifted, also for pads set to play a sample to its end. A
+7. **Releases.** A host sends the off when a pad is lifted, also for pads set to play a sample to its end. A
    sequencer step sends its off at the end of its length.
+8. **Expression.** A host MAY send pitch bend and pressure as `CLAP_EVENT_NOTE_EXPRESSION` (`TUNING` in semitones,
+   `PRESSURE` 0..1) with key -1 for the whole channel, or in the MIDI dialect as pitch bend (±2 semitones) and channel
+   pressure, and MAY send MIDI CCs to a port in the MIDI dialect. A plug-in MUST NOT require any of them.
 
 ## 5. Transport
 
-A host sends one `CLAP_EVENT_TRANSPORT` per block at frame 0 with at least:
+`clap_process.transport` is never NULL. It describes frame 0 of the block with at least:
 
 - `CLAP_TRANSPORT_HAS_TEMPO` (`tempo`),
 - `CLAP_TRANSPORT_HAS_BEATS_TIMELINE` (`song_pos_beats`, `bar_start`, `bar_number`),
 - `CLAP_TRANSPORT_HAS_TIME_SIGNATURE` (`tsig_num` / `tsig_denom`, 4/4 on the unit),
 - `CLAP_TRANSPORT_IS_PLAYING` while the sequencer plays.
 
-A plug-in MUST read only the fields whose flags are set. A host MAY add the seconds timeline and loop fields.
+A plug-in MUST read only the fields whose flags are set. A host MAY add `CLAP_EVENT_TRANSPORT` events for changes
+inside a block, the seconds timeline and the loop fields. `clap_process.steady_time` is either a sample count that
+grows by the frames of each block or -1.
 
 ## 6. Parameters and the encoders
 
-1. Parameters are `clap.params`. A host delivers its edits as `CLAP_EVENT_PARAM_VALUE` at frame 0 of the next
-   `process`, or by `params.flush` when the plug-in is not processing (section 10.3).
+1. Parameters are `clap.params`. A host delivers its edits as `CLAP_EVENT_PARAM_VALUE` in the next `process`, or by
+   `params.flush` when the plug-in is not processing (10.3). A host MAY send `PARAM_VALUE` at any frame (automation,
+   step locks) and `CLAP_EVENT_PARAM_MOD` to parameters flagged `CLAP_PARAM_IS_MODULATABLE`.
 2. **The six encoders.** A host maps the six encoders to the plug-in's `clap.remote-controls` pages: slots 1 to 6 on
    encoders 1 to 6. A host MAY offer slots 7 and 8 with SHIFT. A plug-in SHOULD provide remote-controls pages. Without
-   them, a host offers the plug-in's automatable parameters, six per page, in the plug-in's order.
-3. **Version 1 knob banks.** While a plug-in's `org.sixteen.screen/1` `knobs()` returns true, its six ids are what the
-   encoders control and its tab name names the page (section 9.3).
+   them, a host offers the plug-in's parameters that are automatable, not hidden and not read-only, six per page, in
+   the plug-in's order (a host MAY start a new page where the module path changes).
+3. **Version 1 knob banks.** When a host shows a plug-in through `org.sixteen.screen/1` (9.3), and the plug-in's
+   `knobs()` returns true, its six ids are what the encoders control and its tab name names the page.
 4. A host SHOULD wrap encoder turns in parameter gestures (`CLAP_EVENT_PARAM_GESTURE_BEGIN` / `END`).
 5. Step sizes, acceleration and fine adjustment are the host's.
 
@@ -97,34 +131,47 @@ A plug-in MUST read only the fields whose flags are set. A host MAY add the seco
    they are and never reads them.
 2. **Plug-ins without `clap.state`.** A host saves a plug-in that has `clap.params` but not `clap.state` as the text
    `params-v1:` followed by a JSON array of `[id, value]` pairs, one for each writable parameter: the id a JSON
-   integer, the value a JSON number. Example: `params-v1:[[1,0.5],[2,3]]`. Non-finite values are left out. A writer
-   writes each value with 17 significant digits, so it reads back as the same double (hosts compare saved states byte
-   for byte to see whether a plug-in changed). A reader MUST accept any whitespace and number form JSON allows, skip
-   unknown or read-only ids, and clamp values to each parameter's range. A host applies the values before activating
-   the plug-in, or as edits on the audio thread.
+   integer written without a fraction or exponent, the value a JSON number. Example: `params-v1:[[1,0.5],[2,3]]`.
+   - A writer leaves non-finite values out and writes each value with 17 significant digits, so it reads back as the
+     same double (hosts compare saved states byte for byte to see whether a plug-in changed). With no writable
+     parameter it writes `params-v1:[]`.
+   - A reader accepts any whitespace, skips unknown and read-only ids, and clamps each value to its parameter's range.
+     It refuses only text that is not `params-v1:` followed by a JSON array of two-element arrays; a state in which no
+     id applies changes nothing.
+   - A host applies the values before activating the plug-in, or as edits on the audio thread.
 3. A host MUST NOT store a state taken while host edits are still on their way to the plug-in as if it held them: it
    waits for them, applies them to the saved data, or keeps the state marked unsaved.
-4. A host restores a state before activating the plug-in when it can.
+4. A host SHOULD restore a state before activating the plug-in.
 
 ## 8. Presets
 
-1. **Bundled presets.** A plug-in MAY offer its own presets through `clap.preset-discovery`, with locations of kind
-   `CLAP_PRESET_DISCOVERY_LOCATION_PLUGIN`, and load them through `clap.preset-load`. A host lists only the presets
-   that name the plug-in or name none. A host MAY also support `CLAP_PRESET_DISCOVERY_LOCATION_FILE`.
+1. **Bundled presets.** A plug-in MAY offer its own presets through the preset-discovery factory
+   (`clap_entry.get_factory(CLAP_PRESET_DISCOVERY_FACTORY_ID)`, or its `_COMPAT` id), with locations of kind
+   `CLAP_PRESET_DISCOVERY_LOCATION_PLUGIN`, and load them through `clap.preset-load`. A host lists the presets that
+   name the plug-in, and in a file with a single plug-in also those that name none. A host MAY also support
+   `CLAP_PRESET_DISCOVERY_LOCATION_FILE`, with the files in the plug-in's folder (2.5).
 2. **INIT.** A host MAY offer a preset that sets every parameter to its default.
 3. **User presets.** One library per plug-in id, shared by every app on the stick and by every project:
    - folder: `<shared>/Presets/Plugins/<id-hash>/`, where `<id-hash>` is the SHA-256 of the plug-in id's UTF-8 bytes
      in lowercase hexadecimal (64 characters);
    - file: `p-<name>.preset`;
-   - content: a JSON object `{"version": 1, "pluginId": "<id>", "state": "<state>"}`, where `<state>` is the
-     `clap.state` bytes in base64 (RFC 4648 section 4, with padding), or the `params-v1:` text of section 7.2 as it
-     is;
-   - names: 1 to 64 characters and at most 220 bytes of UTF-8; no control characters (below U+0020, and U+007F);
-     none of `/ \ : * ? " < > |`; not starting with `.`; not ending with a space or `.`. Names are compared without
-     regard to case (FAT32), so `Lead` replaces `LEAD`, and a host asks before it replaces a preset;
-   - a host writes the file atomically (write a temporary file in the folder, then rename it over the name);
-   - a host refuses a file whose `version` is not 1, whose `pluginId` is not the plug-in's, or whose `state` is empty or
-     not valid, and says so; it never applies part of it.
+   - content: UTF-8 JSON without a byte-order mark, an object with the members `"version"` (the number `1`, written
+     `1`), `"pluginId"` (the id) and `"state"`: the `clap.state` bytes in canonical base64 (RFC 4648 section 4: the
+     standard alphabet, padded, length a multiple of 4, `=` only at the end, no whitespace), or the `params-v1:` text
+     of 7.2 as it is. A reader accepts any whitespace and member order and ignores other members; a writer writes
+     only these three;
+   - names: 1 to 64 Unicode code points and at most 220 bytes of UTF-8; no control characters (below U+0020, and
+     U+007F); none of `/ \ : * ? " < > |`; not starting with `.`; not ending with a space or `.`. A host lists only
+     files whose `<name>` follows these rules;
+   - case: two names are the same name when they are equal after mapping ASCII `A`–`Z` to `a`–`z` (FAT32); there is
+     no other case folding or normalisation. Saving a name that already exists replaces that file's content and keeps
+     its file name, and a host asks before it replaces a preset;
+   - a host writes the file atomically: it writes a temporary file in the same folder, with a name that does not end
+     in `.preset`, then renames it over the preset's name. A writer MAY hold an advisory lock on the folder while it
+     writes; a reader MUST NOT need one;
+   - a host refuses a file whose `version` is not 1, whose `pluginId` is not the plug-in's, whose `state` is empty or
+     not in one of the two forms, or whose state the plug-in's `state.load` (or 7.2) refuses, and says so; it never
+     applies part of it.
 4. Loading a user preset is loading its state (section 7).
 
 ## 9. The plug-in's screen
@@ -139,7 +186,8 @@ never gets `clap.gui` on the unit. Two versions exist; their headers are in `inc
    encoders follow `clap.remote-controls` (6.2).
 2. **Version 1**, `org.sixteen.screen/1` (`screen-v1.h`, frozen): a fixed 780 x 285 canvas; `render` returns whether
    anything changed; the host calls it at its frame rate while the page is open; touch and the selector; `knobs()`
-   names the six encoders' parameters (6.3).
+   names the six encoders' parameters (6.3). The host calls `on_open` when the page opens and `on_close` when it
+   closes; `render`, touch and the selector only between them; `knobs()` at any time on the main thread.
 3. A host SHOULD support both versions and MUST use version 2 when a plug-in offers both. A plug-in SHOULD implement
    version 2 with `clap.remote-controls`, and MAY also implement version 1 so that hosts without version 2 show its
    page.
@@ -156,26 +204,41 @@ A host follows the thread and state rules of the CLAP 1.2 headers. In particular
 
 1. `clap_entry.init` and `deinit`: once per loaded library per process, in pairs, whatever number of instances, scans,
    copies and hosts use it.
-2. `activate`, `deactivate`, state, preset, parameter-info calls and the screen: the main thread. `start_processing`,
-   `process`, `stop_processing` and `reset`: the audio thread. `start_processing` comes before the first `process`
-   after `activate`; `stop_processing` before the plug-in sleeps, is taken out of the engine or is deactivated.
+2. **Main thread.** Each instance has one main thread for its whole life; two instances MAY have different main
+   threads and MAY be called at the same time. `activate`, `deactivate`, state, preset, parameter-info calls and the
+   screen run on the instance's main thread; `start_processing`, `process`, `stop_processing` and `reset` on the
+   audio thread. `start_processing` comes before the first `process` after `activate`; `stop_processing` comes before
+   the host stops calling `process` for any reason: sleep (CLAP: "call stop processing before sending the plugin to
+   sleep"), BYPASS, taking it out of the engine, deactivation.
 3. `params.flush`: on the audio thread while the plug-in is active, on the main thread only while it is not.
 4. A plug-in whose `start_processing` fails gets no `process` call until it is activated again. A host still delivers
-   its parameter edits by `flush` and says once that it could not start.
-5. A plug-in MUST NOT block, allocate without bound or wait on the main thread inside `process`.
+   its parameter edits by `flush`, logs once that it could not start, and SHOULD show that to the user.
+5. When `process` returns `CLAP_PROCESS_ERROR`, a host discards that block's output (silence, or the dry signal for an
+   effect). It MAY call `process` again for the next block or stop processing until the next wake (11.2); a plug-in
+   MUST NOT rely on either.
+6. A plug-in MUST NOT block, allocate without bound or wait for another thread inside `process`.
 
 ## 11. Sleep
 
-1. A host MAY stop calling `process` when the plug-in returns `CLAP_PROCESS_SLEEP`, or returns
-   `CLAP_PROCESS_CONTINUE_IF_NOT_QUIET` or `CLAP_PROCESS_TAIL` and its output is quiet and no note is held. A plug-in
-   that returns `CLAP_PROCESS_CONTINUE` MAY be put to sleep after about 5 seconds of quiet output with no note held.
-2. A host wakes a plug-in for a note, a parameter edit, a state or preset load, `request_process`, the transport
-   starting, or (an effect) input that is not silent.
+A host stops calling `process` (after `stop_processing`, 10.2) only as follows. "Quiet" means an output peak of at most
+1e-6 in the block; "no note held" means every note-on has had its off or choke; "silent input" means every input sample
+of the block is at most 1e-6 in magnitude.
+
+1. `CLAP_PROCESS_SLEEP`: until the next wake.
+2. `CLAP_PROCESS_CONTINUE_IF_NOT_QUIET`: after a quiet block with no note held and, for an effect, silent input.
+3. `CLAP_PROCESS_TAIL`: once the output has been quiet, with no note held and silent input, for the number of frames
+   `clap.tail` `get()` returns (0 without `clap.tail`; never when it returns `INT32_MAX` or more). A host calls `get()`
+   again after `clap_host_tail.changed`.
+4. `CLAP_PROCESS_CONTINUE`: CLAP says keep processing. This standard departs from it on purpose, to keep idle plug-ins
+   from costing CPU on the unit: a host MAY stop after 3450 quiet blocks of 64 frames (about 5 s) with no note held
+   and silent input. A plug-in that must keep running without notes or input calls `request_process`.
+5. A host wakes a sleeping plug-in for a note, a parameter edit, a state or preset load, `request_process`, the
+   transport starting, or (an effect) input that is not silent.
 
 ## 12. BYPASS
 
 1. While an instrument is bypassed it is not heard and gets no notes. The first block under BYPASS chokes what it
-   holds (4.6). Its parameter edits still reach it.
+   holds (4.6); after that the host MAY stop processing it (10.2). Its parameter edits still reach it (10.3).
 2. A bypassed effect is not heard; a host crossfades in and out of BYPASS over about one block.
 
 ## 13. Versions of this standard
@@ -185,3 +248,14 @@ A host follows the thread and state rules of the CLAP 1.2 headers. In particular
 3. A host MUST ignore extensions it does not know, and a plug-in MUST work without any optional extension the host
    does not offer.
 4. Changes are proposed by pull request to this repository, with the reason and the hosts and plug-ins affected.
+
+## 14. Host extensions and the host's identity
+
+1. A host MUST offer `clap.log` and `clap.params` (with `rescan` and `clear` doing what CLAP says). It SHOULD offer
+   `clap.thread-check`, `clap.state` (`mark_dirty`), `clap.latency`, `clap.tail`, `clap.audio-ports`,
+   `clap.note-ports`, `clap.preset-load`, `clap.remote-controls` and `org.sixteen.screen-host/2`.
+2. A plug-in MUST NOT require any host extension other than `clap.log` and `clap.params`; it checks each pointer
+   `get_extension` returns.
+3. A plug-in MUST NOT depend on `clap_host` `name`, `vendor`, `url` or `version`.
+4. A plug-in MUST NOT require `clap.voice-info`, `clap.track-info`, `clap.state-context`, `clap.audio-ports-config`
+   or `clap.render`: no SP-16 host uses them today.
