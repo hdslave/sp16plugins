@@ -79,7 +79,7 @@ instance.
 | (library) | 1.1, 1.5 | `clap_entry` and every descriptor built for CLAP 1.2, a factory with plug-ins, unique reverse-domain ids |
 | `basics` | 3.2, 3.3, 3.4, 3.5, 3.6, 3.7, 4.1, 6.1, 6.2, 13.3 | `clap.audio-ports` (a MUST; a legacy stereo fallback is used without it), the main ports (IS_MAIN, else port 0) with 1 or 2 channels; the note port the notes go to (the first with the CLAP dialect, else the first with MIDI, else CLAP on port 0 without `clap.note-ports`); every parameter's info and value; the remote-controls pages name existing parameters (or the fallback pager); `activate(44100, 1, 64)`, the latency and the tail; six instances at once (one playing, one state-only, one destroyed without ever being activated, one made again from state); and the same output with a host that offers only `clap.log` and `clap.params` and other host strings |
 | `blocks` | 3.2 | The same notes, input and a host edit with 1-frame, 37-frame, random 1..64-frame and 1, 2, ... 64-frame blocks against 64-frame blocks. A difference is a warning (SPEC 3.2 makes block-size independence a warning); an error or a crash with small blocks fails |
-| `notes` | 4.3, 4.4, 4.5 | An off with -1 releases by key like an off with the note's id; two notes of one key, released by id (the other keeps sounding) and without ids (-1 releases every held note of the key); all-notes-off (`NOTE_OFF` all -1, or CC 123) is like an off for each note; the wildcard choke (`NOTE_CHOKE` all -1, or CC 120) and a choke by id silence at once; keys 0 and 127, velocities 0 and 1 |
+| `notes` | 4.3, 4.4, 4.5 | With the transport stopped (so a plug-in's own sequencer stays silent): an off with -1 releases by key like an off with the note's id; two notes of one key, released by id (the other keeps sounding) and without ids (-1 releases every held note of the key); all-notes-off (`NOTE_OFF` all -1, or CC 123) is like an off for each note; the wildcard choke (`NOTE_CHOKE` all -1, or CC 120) and a choke by id silence at once; keys 0 and 127, velocities 0 and 1 |
 | `transport` | 5 | The output does not change when the seconds timeline and the loop fields hold values while their flags are clear; and whether the output follows the tempo (a note) |
 | `state` | 6.1, 7.1, 7.2 | Every writable parameter edited by `params.flush` before activation; then `state.save`, `state.load` into a fresh instance and the same output (also when the stream reads 3 bytes at a time and writes 5); without `clap.state`, the `params-v1:` text written with 17 significant digits, read back and applied to a fresh instance, the same output, and the same text again after the round trip |
 | `presets` | 7.1, 8.1 | The preset-discovery factory's providers, their PLUGIN locations (with a null location), the presets that name the plug-in or none, each loaded through `clap.preset-load`; the state of a loaded preset round-trips |
@@ -94,7 +94,9 @@ input already differ (randomness per instance), the comparison is reported as no
 
 The release checks of `notes` first measure how long a single note takes to become quiet after its off (below 1e-4,
 or four times the plug-in's own idle level) and allow that time plus 0.5 s. A note that dies away while held (a
-one-shot) skips the checks that need a sustained note.
+one-shot) skips the checks that need a sustained note. A slow choke is a warning that compares the level 20 to 200 ms after the
+choke with the level after an off for each note, to tell an effect tail inside the plug-in from a choke handled like a
+release.
 
 Not checked: SPEC 2 (folders, scanning, release ZIPs) and 8.3 (user preset files) are host matters outside a single
 `.clap`; 7.3 and 7.4 are about when a host saves; 10.5 (blocking or allocating in `process`) cannot be seen from

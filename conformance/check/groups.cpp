@@ -524,8 +524,10 @@ void groupNotes(Session& s, const std::string& id)
     probe.reset();
     const char* dialect = clap ? "" : " (MIDI)";
 
+    // The transport stays stopped, so a plug-in with its own sequencer plays only the notes it is sent.
     // How quiet the plug-in is without notes, and how a single note ends.
     Scenario idle;
+    idle.playing = false;
     idle.length = frames(0.5);
     Audio silent;
     if (! renderFresh(s, id, idle, {}, silent, "4"))
@@ -533,12 +535,14 @@ void groupNotes(Session& s, const std::string& id)
     const double idlePeak = peak(silent);
     if (idlePeak > 1e-2)
     {
-        add(s, Status::Skip, "4", id, fmt("not quiet without notes (peak %.3g): release checks not judged", idlePeak));
+        add(s, Status::Skip, "4", id,
+            fmt("not quiet without notes and with the transport stopped (peak %.3g): release checks not judged", idlePeak));
         return;
     }
     const double thr = std::max(1e-4, 4 * idlePeak);
 
     Scenario one;
+    one.playing = false;
     one.length = frames(11.05);
     one.on(0.05, 60, clap ? 1 : -1).off(1.05, 60, clap ? 1 : -1);
     Audio a;
@@ -572,6 +576,7 @@ void groupNotes(Session& s, const std::string& id)
         // Two notes of one key, released by id.
         const double off11 = 0.8 + release + 0.4;
         Scenario two;
+        two.playing = false;
         two.length = frames(off11 + release + 1.0);
         two.on(0.05, 60, 10).on(0.30, 60, 11).off(0.80, 60, 10).off(off11, 60, 11);
         Audio t;
@@ -598,6 +603,7 @@ void groupNotes(Session& s, const std::string& id)
     {
         const double off2 = 0.8 + release + 0.4;
         Scenario two;
+        two.playing = false;
         two.length = frames(off2 + release + 1.0);
         two.on(0.05, 60, -1).on(0.30, 60, -1).off(0.80, 60, -1).off(off2, 60, -1);
         Audio t;
@@ -618,6 +624,7 @@ void groupNotes(Session& s, const std::string& id)
 
     // 4.5: all-notes-off and the wildcard choke.
     Scenario chord;
+    chord.playing = false;
     chord.length = frames(0.8 + slack + 1.0);
     chord.on(0.05, 60, clap ? 1 : -1).on(0.10, 64, clap ? 2 : -1).on(0.15, 67, -1);
     Scenario wild = chord, each = chord, choke = chord;
@@ -641,12 +648,17 @@ void groupNotes(Session& s, const std::string& id)
     {
         const uint64_t cq = quietFrom(c, thr, frames(0.8));
         const std::string what = clap ? "NOTE_CHOKE with key -1" : "CC 120";
+        // How loud it is 20 to 200 ms after the choke, against the same time after an off for each note.
+        const double afterChoke = peak(c, frames(0.82), frames(1.0)), afterOff = e.l.empty() ? 0 : peak(e, frames(0.82), frames(1.0));
         if (cq <= frames(0.8) + frames(0.02))
             add(s, Status::Pass, "4.5", id, what + fmt(" silences every note at once (quiet after %.1f ms)", (cq - frames(0.8)) * 1000.0 / kRate));
         else if (cq <= frames(0.8 + slack))
             add(s, Status::Warn, "4.5", id,
-                what + fmt(" takes %.0f ms to silence the notes (SPEC 4.5: at once; an effect tail in the plug-in?)",
-                           (cq - frames(0.8)) * 1000.0 / kRate));
+                what + fmt(" takes %.0f ms to become quiet (SPEC 4.5: at once); 20-200 ms after it the peak is %.3g, "
+                           "after an off for each note %.3g (%s)",
+                           (cq - frames(0.8)) * 1000.0 / kRate, afterChoke, afterOff,
+                           afterChoke < 0.5 * afterOff ? "the notes stop; an effect tail in the plug-in rings on"
+                                                       : "the choke sounds like a release"));
         else
             add(s, Status::Fail, "4.5", id, what + " left notes sounding");
     }
@@ -655,6 +667,7 @@ void groupNotes(Session& s, const std::string& id)
     if (clap)
     {
         Scenario ch;
+        ch.playing = false;
         ch.length = frames(0.5 + slack + 1.0);
         ch.on(0.05, 60, 5).choke(0.5, 60, 5);
         Audio cc;
@@ -673,6 +686,7 @@ void groupNotes(Session& s, const std::string& id)
 
     // 4.3: the edges of the key and velocity ranges.
     Scenario edge;
+    edge.playing = false;
     edge.length = frames(1.0);
     edge.on(0.05, 0, clap ? 20 : -1, 0.0).on(0.06, 127, clap ? 21 : -1, 1.0).off(0.5, 0, clap ? 20 : -1).off(0.5, 127, clap ? 21 : -1);
     Audio ed;
@@ -729,13 +743,16 @@ void groupState(Session& s, const std::string& id)
     a->pump();
     int unseen = 0;
     std::string example;
+    std::map<clap_id, std::string> names;
+    for (const auto& p : a->params())
+        names[p.info.id] = p.info.name;
     for (const auto& [pid, v] : edits)
     {
         const double got = a->value(pid);
         if (! (std::fabs(got - v) <= 1e-6 * std::max(1.0, std::fabs(v))))
         {
-            if (! unseen++)
-                example = fmt("parameter %u: set %g, get_value %g", pid, v, got);
+            if (unseen++ < 4)
+                example += (example.empty() ? "" : "; ") + fmt("%u \"%s\": set %g, get_value %g", pid, names[pid].c_str(), v, got);
         }
     }
     if (unseen)
