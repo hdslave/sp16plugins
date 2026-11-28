@@ -1,7 +1,7 @@
 #!/bin/sh
 # SPDX-License-Identifier: MIT
 #
-# Makes the release ZIP of a plug-in for the unit (SPEC 2.5):
+# Makes the release ZIP of a plug-in for the unit (SPEC 2, Files and folders):
 #
 #   ./package.sh <unit .clap> <docs folder> <out.zip>
 #

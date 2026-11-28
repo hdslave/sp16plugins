@@ -2,7 +2,7 @@
 //
 // Template Synth's page. Four panels: a touch pad for the filter (left), the envelope's shape, the other sound
 // settings, and one light per voice. render compares what each panel shows with the current values and repaints only
-// the panels that changed, each clipped to its own rectangle, which it then reports as dirty (SPEC 9.1).
+// the panels that changed, each clipped to its own rectangle, which it then reports as dirty (SPEC 9).
 #include "synth.h"
 #include "units.h"
 
@@ -29,7 +29,7 @@ void text(char* out, uint32_t size, const ParamInfo& p, double v)
 
 void SynthScreen::open(int width, int height)
 {
-    // The host chose the canvas within its limits (SPEC 9.1); lay the panels out to fit it.
+    // The host chose the canvas within its limits (SPEC 9, The plug-in's screen); lay the panels out to fit it.
     width_ = width;
     height_ = height;
     const int padW = width * 2 / 5 - kGap;
@@ -222,7 +222,7 @@ void SynthScreen::padValues(int32_t x, int32_t y, double& cutoff, double& resona
 bool SynthScreen::touch(int32_t phase, int32_t x, int32_t y)
 {
     // A drag that starts on the pad sets cutoff and resonance until the finger lifts, even if it leaves the pad.
-    // It is one gesture for each parameter, so the host records it as one move (SPEC 6.4).
+    // It is one gesture for each parameter, so the host records it as one move (SPEC 6, Parameters and the encoders).
     using G = PluginBase::Gesture;
     if (phase == SIXTEEN_TOUCH_DOWN && ! rect_[kPad].contains(x, y))
         return false;
@@ -273,7 +273,8 @@ void close2(const void* p)
 {
     screenOf(p).close();
 }
-uint32_t render2(const void* p, const sixteen_screen_surface_t* s, bool full, sixteen_screen_rect_t* dirty, uint32_t max)
+uint32_t render2(const void* p, const sixteen_screen_surface_t* s, bool full, sixteen_screen_rect_t* dirty,
+                 uint32_t max)
 {
     Canvas c(s->pixels, s->width, s->height, s->stride);
     return screenOf(p).paint(c, full, dirty, max);
@@ -312,7 +313,7 @@ const sixteen_plugin_screen_t SynthScreen::kVersion2 = {sizeof(sixteen_plugin_sc
                                                         nullptr}; // the selector's push does nothing here
 
 // knobs is null: a version 1 host then pages through the parameters six at a time in their order, which this
-// plug-in arranged to match its two remote-controls pages (SPEC 6.2, 6.3).
+// plug-in arranged to match its two remote-controls pages (SPEC 6, Parameters and the encoders).
 const sixteen_plugin_screen_v1_t SynthScreen::kVersion1 = {open1, close2, render1, touch2, turn2, nullptr, nullptr};
 
 } // namespace tpl

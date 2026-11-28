@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //
 // Small sound building blocks. Each one advances one frame at a time, so the output is the same however the host
-// splits the audio into blocks (SPEC 3.2): never step anything once per process() call.
+// splits the audio into blocks (SPEC 3, Audio): never step anything once per process() call.
 #pragma once
 
 #include <algorithm>
@@ -15,7 +15,7 @@ constexpr float kPi = 3.14159265358979f;
 
 // A value that moves to a new target in a straight line over a fixed number of frames and then holds it exactly.
 // Give one to every parameter that changes the sound continuously, so turning an encoder does not click. Because it
-// arrives exactly, settled() tells when nothing is moving any more (a plug-in may then sleep, SPEC 11).
+// arrives exactly, settled() tells when nothing is moving any more (a plug-in may then sleep, SPEC 11, Sleep).
 class Ramp
 {
   public:

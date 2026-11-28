@@ -56,14 +56,15 @@ const char* const kSynthFeatures[] = {CLAP_PLUGIN_FEATURE_INSTRUMENT, CLAP_PLUGI
                                       CLAP_PLUGIN_FEATURE_STEREO, nullptr};
 } // namespace
 
-// The id never changes once released: projects store it (SPEC 1.5). Use a domain you own.
+// The id never changes once released: projects store it (SPEC 1, Format and binary). Use a domain you own.
 const clap_plugin_descriptor_t kSynthDescriptor = {
     CLAP_VERSION_INIT, "org.example.template-synth", "Template Synth", "Example", "", "", "", "0.1.0",
     "A small polyphonic synthesizer to start from", kSynthFeatures};
 
 namespace
 {
-// State version 1: the format of plugin_base.cpp. Raise it when a saved value changes meaning (docs/state-and-presets.md).
+// State version 1, the format of plugin_base.cpp. Raise it when a saved value changes meaning
+// (docs/state-and-presets.md).
 const PluginDef kSynthDef = {&kSynthDescriptor, kSynthParams, kSynthParamCount, kSynthPages, 2, false, 1};
 
 constexpr uint32_t kControlFrames = 16; // filter and vibrato are updated every 16 frames of each voice
@@ -92,7 +93,8 @@ bool Synth::onActivate(double sampleRate)
 
 void Synth::onReset()
 {
-    // Start from the current values without gliding: a state loaded before activation must sound at once (SPEC 7.4).
+    // Start from the current values without gliding: a state loaded before activation must sound at once
+    // (SPEC 7, State).
     cutoff_.snap(valueOf(kCutoff));
     resonance_.snap(valueOf(kResonance));
     level_.snap(units::gain(valueOf(kLevel)));
@@ -153,7 +155,7 @@ void Synth::clearVoices()
 
 clap_process_status Synth::onProcess(const clap_process_t* p)
 {
-    // SPEC 5: the transport for frame 0 is in p->transport. Read only the fields whose flag is set.
+    // SPEC 5, Transport: the transport for frame 0 is in p->transport. Read only the fields whose flag is set.
     if (p->transport && (p->transport->flags & CLAP_TRANSPORT_HAS_TEMPO))
         tempo_ = p->transport->tempo;
 
@@ -162,7 +164,7 @@ clap_process_status Synth::onProcess(const clap_process_t* p)
     float* left = p->audio_outputs[0].data32[0];
     float* right = p->audio_outputs[0].channel_count > 1 ? p->audio_outputs[0].data32[1] : left;
 
-    // Sound up to each event, then the event, at the frame it falls on (SPEC 3.2, 4.2).
+    // Sound up to each event, then the event, at the frame it falls on (SPEC 3, Audio; 4, Notes).
     slices(
         p, [&](uint32_t from, uint32_t to) { render(left + from, right + from, to - from, from, p->out_events); },
         [&](const clap_event_header_t* e) { handle(e, p->out_events); });
@@ -177,7 +179,7 @@ clap_process_status Synth::onProcess(const clap_process_t* p)
         screenChanged(); // the page lights one square per sounding voice
     }
     // Nothing sounds and nothing glides: the host may stop calling process until the next note, edit or transport
-    // start (SPEC 11). The output is silent either way, so sleeping changes nothing you can hear.
+    // start (SPEC 11, Sleep). The output is silent either way, so sleeping changes nothing you can hear.
     const bool settled = cutoff_.settled() && resonance_.settled() && level_.settled();
     return mask == 0 && settled ? CLAP_PROCESS_SLEEP : CLAP_PROCESS_CONTINUE;
 }
@@ -214,7 +216,7 @@ void Synth::noteOn(const clap_event_note_t& n, const clap_output_events_t* out)
     if (n.key < 0 || n.key > 127)
         return;
     // A free voice; else steal the oldest released one; else the oldest of all. Several notes of one key each get
-    // their own voice (SPEC 4.4).
+    // their own voice (SPEC 4, Notes).
     Voice* v = nullptr;
     for (auto& c : voices_)
         if (c.stage == Stage::Off)
@@ -237,7 +239,7 @@ void Synth::noteOn(const clap_event_note_t& n, const clap_output_events_t* out)
     v->noteId = n.note_id;
     v->order = nextOrder_++;
     v->velocity = static_cast<float>(n.velocity);
-    // Key 60 is the pad at its track's pitch 0 (SPEC 4.3); here it is middle C.
+    // Key 60 is the pad at its track's pitch 0 (SPEC 4, Notes); here it is middle C.
     const double hz = 440.0 * std::pow(2.0, (n.key - 69) / 12.0);
     v->baseStep = v->step = static_cast<float>(hz / sampleRate_);
 }
@@ -245,7 +247,7 @@ void Synth::noteOn(const clap_event_note_t& n, const clap_output_events_t* out)
 void Synth::noteOff(const clap_event_note_t& n, bool choke)
 {
     // -1 in port, channel, key or note_id matches every voice (CLAP's wildcards): an off with note_id -1 releases
-    // every held note of that key, and port, channel, key and note_id all -1 release (or choke) everything (SPEC 4.4).
+    // every held note of that key; port, channel, key and note_id all -1 release (or choke) everything (SPEC 4).
     const double releaseFrames = units::seconds(valueOf(kRelease)) * sampleRate_;
     for (auto& v : voices_)
     {
@@ -367,7 +369,7 @@ Synth& synth(const clap_plugin_t* p)
     return static_cast<Synth&>(*PluginBase::from(p));
 }
 
-// clap.note-ports: one input port that takes CLAP note events (SPEC 4.1).
+// clap.note-ports: one input port that takes CLAP note events (SPEC 4, Notes).
 uint32_t notePortCount(const clap_plugin_t*, bool input)
 {
     return input ? 1 : 0;

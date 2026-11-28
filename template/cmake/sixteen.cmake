@@ -2,11 +2,11 @@
 #
 # sixteen_add_plugin(<target> <source>...)
 #
-# Builds <target>.clap from the sources: a loadable module that exports only clap_entry (SPEC 1.2).
+# Builds <target>.clap from the sources: a loadable module that exports only clap_entry (SPEC 1, Format and binary).
 #   - Linux and the unit: one ELF file, <target>.clap, with a version script that hides every other symbol.
 #   - macOS: a bundle, <target>.clap/Contents/MacOS/<target>, as desktop hosts on macOS expect.
 # For the unit, configure with -DCMAKE_TOOLCHAIN_FILE=cmake/sixteen-unit.cmake: it adds the CPU, float ABI and static
-# C++ runtime flags (SPEC 1.3).
+# C++ runtime flags (SPEC 1, Format and binary).
 
 set(SIXTEEN_TEMPLATE_CMAKE_DIR "${CMAKE_CURRENT_LIST_DIR}")
 get_filename_component(_project_dir "${CMAKE_CURRENT_LIST_DIR}/.." ABSOLUTE)
@@ -26,10 +26,12 @@ endif()
 set(CLAP_INCLUDE_DIR "${_clap_default}" CACHE PATH "Folder that holds clap/clap.h (CLAP 1.2)")
 set(SIXTEEN_INCLUDE_DIR "${_sixteen_default}" CACHE PATH "Folder that holds sixteen/screen.h")
 if(NOT EXISTS "${CLAP_INCLUDE_DIR}/clap/clap.h")
-  message(FATAL_ERROR "CLAP headers not found in ${CLAP_INCLUDE_DIR}: set -DCLAP_INCLUDE_DIR=<folder with clap/clap.h>")
+  message(FATAL_ERROR "CLAP headers not found in ${CLAP_INCLUDE_DIR}: "
+                      "set -DCLAP_INCLUDE_DIR=<folder with clap/clap.h>")
 endif()
 if(NOT EXISTS "${SIXTEEN_INCLUDE_DIR}/sixteen/screen.h")
-  message(FATAL_ERROR "SIXTEEN headers not found in ${SIXTEEN_INCLUDE_DIR}: set -DSIXTEEN_INCLUDE_DIR=<folder with sixteen/screen.h>")
+  message(FATAL_ERROR "SIXTEEN headers not found in ${SIXTEEN_INCLUDE_DIR}: "
+                      "set -DSIXTEEN_INCLUDE_DIR=<folder with sixteen/screen.h>")
 endif()
 
 function(sixteen_add_plugin target)

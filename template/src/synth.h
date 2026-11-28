@@ -14,7 +14,8 @@ namespace tpl
 {
 
 // Parameter ids. Their order is also the order a host without clap.remote-controls pages through, six per encoder
-// page (SPEC 6.2), so the first six are the "Sound" page and the next four the "Envelope" page either way.
+// page (SPEC 6, Parameters and the encoders), so the first six are the "Sound" page and the next four the
+// "Envelope" page either way.
 enum SynthParam : clap_id
 {
     kWave = 1,
@@ -34,7 +35,7 @@ inline uint32_t synthIndex(SynthParam id)
     return id - 1;
 }
 
-// A bundled preset (SPEC 8.1): a load key the host passes back, a name it shows, and one value per parameter.
+// A bundled preset (SPEC 8, Presets): a load key the host passes back, a name it shows, and one value per parameter.
 struct SynthPreset
 {
     const char* key;
@@ -46,8 +47,9 @@ extern const uint32_t kSynthPresetCount;
 
 class Synth;
 
-// The plug-in's own page (SPEC 9): org.sixteen.screen/2, and /1 for hosts that only have version 1. Both versions
-// share the drawing; version 2 reports which panels it repainted. Every call is on the main thread.
+// The plug-in's own page (SPEC 9, The plug-in's screen): org.sixteen.screen/2, and /1 for hosts that only have
+// version 1. Both versions share the drawing; version 2 reports which panels it repainted. Every call is on the main
+// thread.
 class SynthScreen
 {
   public:
@@ -144,7 +146,7 @@ class Synth final : public PluginBase
     Ramp cutoff_, resonance_, level_;
     float attackStep_ = 0, decayStep_ = 0, sustain_ = 0, filterEnv_ = 0, vibrato_ = 0;
     bool square_ = false;
-    double tempo_ = 120; // from the host's transport (SPEC 5)
+    double tempo_ = 120; // from the host's transport (SPEC 5, Transport)
     std::atomic<uint32_t> voiceMask_{0};
     SynthScreen screen_{*this};
 };

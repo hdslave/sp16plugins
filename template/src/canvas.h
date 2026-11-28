@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 //
-// Drawing into the host's canvas: 32-bit 0xAARRGGBB pixels, rows `stride` pixels apart (SPEC 9.4). Every call is
-// clipped, first to the canvas and then to the clip rectangle, so a panel drawn with its own rectangle as the clip
-// never touches a pixel outside it. That is what makes the dirty rectangles of version 2 honest.
+// Drawing into the host's canvas: 32-bit 0xAARRGGBB pixels, rows `stride` pixels apart (SPEC 9, The plug-in's
+// screen). Every call is clipped, first to the canvas and then to the clip rectangle, so a panel drawn with its own
+// rectangle as the clip never touches a pixel outside it. That is what makes the dirty rectangles of version 2 honest.
 #pragma once
 
 #include <cstdint>

@@ -238,14 +238,15 @@ struct Glue
     static bool init(const clap_plugin_t* p)
     {
         auto& s = self(p);
-        // Host extensions are asked for here, on the main thread. Only clap.log and clap.params can be counted on
-        // (SPEC 13.3): everything works when any of them is missing.
+        // Host extensions are asked for here, on the main thread. A plug-in may rely on clap.log and clap.params at
+        // most; this one also works when any of these is missing (SPEC 13, Versions of this standard).
         const clap_host_t* h = s.host_;
         s.hostParams_ = static_cast<const clap_host_params_t*>(h->get_extension(h, CLAP_EXT_PARAMS));
         s.hostLog_ = static_cast<const clap_host_log_t*>(h->get_extension(h, CLAP_EXT_LOG));
         s.hostPresetLoad_ = static_cast<const clap_host_preset_load_t*>(h->get_extension(h, CLAP_EXT_PRESET_LOAD));
         if (! s.hostPresetLoad_)
-            s.hostPresetLoad_ = static_cast<const clap_host_preset_load_t*>(h->get_extension(h, CLAP_EXT_PRESET_LOAD_COMPAT));
+            s.hostPresetLoad_ =
+                static_cast<const clap_host_preset_load_t*>(h->get_extension(h, CLAP_EXT_PRESET_LOAD_COMPAT));
         const auto* screen = static_cast<const sixteen_host_screen_t*>(h->get_extension(h, SIXTEEN_EXT_SCREEN_HOST));
         if (screen && screen->struct_size >= sizeof(sixteen_host_screen_t) && screen->request_redraw)
             s.hostScreen_ = screen;
@@ -333,7 +334,7 @@ struct Glue
         *out = self(p).clamp(static_cast<uint32_t>(i), v);
         return true;
     }
-    // [audio] while active, [main] while not (SPEC 10.3): parameter edits outside process.
+    // [audio] while active, [main] while not (SPEC 10, Threads and lifecycle): parameter edits outside process.
     static void flush(const clap_plugin_t* p, const clap_input_events_t* in, const clap_output_events_t* out)
     {
         auto& s = self(p);

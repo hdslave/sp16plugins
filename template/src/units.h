@@ -2,7 +2,7 @@
 //
 // How the template's parameters turn the value the host stores into what you hear and read. A parameter that is not a
 // level or a choice stores 0..1 and maps it through a curve, so each encoder step changes it evenly by ear: the host
-// steps the stored value in a straight line (SPEC 6.5).
+// steps the stored value in a straight line (SPEC 6, Parameters and the encoders).
 #pragma once
 
 #include <cctype>

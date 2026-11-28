@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 //
-// Bundled presets (SPEC 8.1). They live inside the .clap, so the preset-discovery provider declares one location of
-// kind PLUGIN (no path), lists each preset with a load key, and names the plug-in it belongs to. The host passes the
-// load key back to clap.preset-load (Synth::loadPreset). User presets are the host's business (SPEC 8.3).
+// Bundled presets (SPEC 8, Presets). They live inside the .clap, so the preset-discovery provider declares one
+// location of kind PLUGIN (no path), lists each preset with a load key, and names the plug-in it belongs to. The host
+// passes the load key back to clap.preset-load (Synth::loadPreset). User presets are the host's business.
 #include "plugins.h"
 #include "synth.h"
 

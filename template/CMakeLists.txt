@@ -17,7 +17,7 @@ endif()
 
 include(cmake/sixteen.cmake)
 
-# The one .clap file. Its name is what projects may store (SPEC 1.5): keep it the same in every release.
+# The one .clap file. Projects may store its name (SPEC 1, Format and binary): keep it in every release.
 sixteen_add_plugin(template-plugins
   src/entry.cpp
   src/plugin_base.cpp

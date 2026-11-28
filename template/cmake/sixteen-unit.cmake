@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 #
-# CMake toolchain file for the TORAIZ SP-16 (SPEC 1.3): 32-bit ARMv7-A, Cortex-A9 with NEON, the soft-float calling
-# convention (softfp), glibc 2.13, the C++ runtime linked in statically.
+# CMake toolchain file for the unit, the TORAIZ SP-16 (SPEC 1, Format and binary): 32-bit ARMv7-A, Cortex-A9 with
+# NEON, the soft-float calling convention (softfp), glibc 2.13, the C++ runtime linked in statically.
 #
 #   cmake -S . -B build-unit -DCMAKE_TOOLCHAIN_FILE=cmake/sixteen-unit.cmake
 #
@@ -40,7 +40,7 @@ set(_cpu "-march=armv7-a -mtune=cortex-a9 -mfpu=neon -mfloat-abi=softfp")
 set(CMAKE_C_FLAGS_INIT "${_cpu}")
 set(CMAKE_CXX_FLAGS_INIT "${_cpu}")
 
-# The unit has no C++ runtime of the right version: link libstdc++ and libgcc into the .clap (SPEC 1.3).
+# The unit has no C++ runtime of the right version: link libstdc++ and libgcc into the .clap (SPEC 1).
 set(CMAKE_SHARED_LINKER_FLAGS_INIT "-static-libstdc++ -static-libgcc")
 set(CMAKE_MODULE_LINKER_FLAGS_INIT "-static-libstdc++ -static-libgcc")
 

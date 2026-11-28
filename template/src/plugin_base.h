@@ -4,8 +4,8 @@
 // (clap.remote-controls), the audio ports (clap.audio-ports) and the saved state (clap.state). A plug-in derives from
 // PluginBase, describes its parameters in a table and writes its sound in onProcess().
 //
-// Threads, as CLAP and SPEC section 10 have them: [main] is the host's main thread, [audio] its audio thread. Code
-// marked [audio] never allocates, locks, waits or touches files (SPEC 10.5).
+// Threads, as CLAP and SPEC 10 (Threads and lifecycle) have them: [main] is the host's main thread, [audio] its
+// audio thread. Code marked [audio] never allocates, locks, waits or touches files.
 //
 // Parameter values live in one atomic per parameter, the single place everyone reads them:
 //   - the host's edits arrive on the audio thread (PARAM_VALUE events, or flush) and are stored there;
@@ -36,7 +36,7 @@ struct ParamInfo
 };
 
 // One remote-controls page: up to eight parameter ids (CLAP_INVALID_ID for an empty slot). Slots 1 to 6 are the six
-// encoders of the unit; hosts MAY put 7 and 8 under SHIFT (SPEC 6.2).
+// encoders of the unit; hosts MAY put 7 and 8 under SHIFT (SPEC 6, Parameters and the encoders).
 struct RemotePage
 {
     const char* name;
@@ -50,12 +50,12 @@ struct PluginDef
     uint32_t paramCount;
     const RemotePage* pages;
     uint32_t pageCount;
-    bool effect;          // true: a main stereo input as well as the main stereo output (SPEC 3.5)
+    bool effect;          // true: a main stereo input as well as the main stereo output (SPEC 3, Audio)
     uint8_t stateVersion; // the first byte of the saved state; raise it when the meaning of a saved value changes
 };
 
 constexpr uint32_t kMaxParams = 32;
-constexpr uint32_t kMaxFrames = 64; // the largest block: hosts call activate(rate, 1, 64) (SPEC 3.2)
+constexpr uint32_t kMaxFrames = 64; // the largest block: hosts call activate(rate, 1, 64) (SPEC 3, Audio)
 
 // Lock-free on the unit (ARMv7-A has 64-bit exclusive loads and stores) and on desktop CPUs. If this ever fails,
 // store floats instead: a lock here would make the audio thread wait for the main thread.
@@ -67,7 +67,10 @@ class PluginBase
     PluginBase(const clap_host_t* host, const PluginDef& def);
     virtual ~PluginBase() = default;
     const clap_plugin_t* clapPlugin() const { return &plugin_; }
-    static PluginBase* from(const void* p) { return static_cast<PluginBase*>(static_cast<const clap_plugin_t*>(p)->plugin_data); }
+    static PluginBase* from(const void* p)
+    {
+        return static_cast<PluginBase*>(static_cast<const clap_plugin_t*>(p)->plugin_data);
+    }
 
     // Parameters by index into the table. Any thread.
     double value(uint32_t index) const { return values_[index].load(std::memory_order_relaxed); }
