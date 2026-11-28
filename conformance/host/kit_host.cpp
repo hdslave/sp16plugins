@@ -92,6 +92,14 @@ void Library::close()
     report_ = nullptr;
 }
 
+void Library::abandon()
+{
+    handle_ = nullptr;
+    entry_ = nullptr;
+    report_ = nullptr;
+    initialized_ = false;
+}
+
 const clap_plugin_factory_t* Library::pluginFactory() const
 {
     return entry_ && initialized_ && entry_->get_factory

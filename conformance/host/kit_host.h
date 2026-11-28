@@ -33,6 +33,7 @@ class Library
     bool init();                                            // clap_entry.init, at most once until deinit
     void deinit();
     void close(); // deinit if needed, then dlclose
+    void abandon(); // forget the library without deinit or dlclose (a test of a host that never calls deinit)
 
     const clap_plugin_entry_t* entry() const { return entry_; }
     const clap_plugin_factory_t* pluginFactory() const;

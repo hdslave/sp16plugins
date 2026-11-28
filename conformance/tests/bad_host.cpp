@@ -1,0 +1,504 @@
+// SPDX-License-Identifier: MIT
+//
+// A host that breaks one SPEC rule on purpose, to show that the conformance plug-in's report catches it.
+//
+//   bad-host <sixteen-conformance.clap> <mode>      run one mode; exit 0 when the report shows what the mode broke
+//   bad-host <sixteen-conformance.clap> --list      list the modes
+//
+// Mode "good" breaks nothing and expects an empty report: it shows the rest of this host is clean.
+#include "kit_host.h"
+
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <functional>
+#include <memory>
+#include <string>
+#include <vector>
+
+using namespace sixteen::kit;
+
+namespace
+{
+const char* const kInstrument = SIXTEEN_CONFORMANCE_INSTRUMENT_ID;
+const char* const kParamsOnly = SIXTEEN_CONFORMANCE_PARAMS_ONLY_ID;
+const char* const kStereoFx = SIXTEEN_CONFORMANCE_STEREO_FX_ID;
+const char* const kMonoFx = SIXTEEN_CONFORMANCE_MONO_FX_ID;
+
+clap_event_transport_t transport(uint32_t flags = CLAP_TRANSPORT_HAS_TEMPO | CLAP_TRANSPORT_HAS_BEATS_TIMELINE |
+                                                  CLAP_TRANSPORT_HAS_TIME_SIGNATURE | CLAP_TRANSPORT_IS_PLAYING)
+{
+    clap_event_transport_t t{};
+    t.header = {sizeof t, 0, CLAP_CORE_EVENT_SPACE_ID, CLAP_EVENT_TRANSPORT, 0};
+    t.flags = flags;
+    t.tempo = 120;
+    t.tsig_num = 4;
+    t.tsig_denom = 4;
+    return t;
+}
+
+// One loaded library, a host, an audio thread and the instances of one test.
+class Rig
+{
+  public:
+    explicit Rig(const std::string& path, bool init = true)
+    {
+        std::string error;
+        if (! lib.open(path, error))
+        {
+            std::fprintf(stderr, "cannot load %s: %s\n", path.c_str(), error.c_str());
+            std::exit(2);
+        }
+        if (! lib.reportFn())
+        {
+            std::fprintf(stderr, "%s is not the conformance plug-in (no %s)\n", path.c_str(), SIXTEEN_CONFORMANCE_REPORT_SYMBOL);
+            std::exit(2);
+        }
+        if (init)
+            lib.init();
+        host = std::make_unique<Host>(true, main, audio.id());
+    }
+
+    struct Plugin
+    {
+        const clap_plugin_t* p = nullptr;
+        Ports ports;
+        Buffers buffers;
+    };
+
+    Plugin& create(const char* id)
+    {
+        auto pl = std::make_unique<Plugin>();
+        const auto* f = static_cast<const clap_plugin_factory_t*>(lib.entry()->get_factory(CLAP_PLUGIN_FACTORY_ID));
+        pl->p = f->create_plugin(f, host->clap(), id);
+        pl->p->init(pl->p);
+        readPorts(pl->p, pl->ports);
+        pl->buffers.setup(pl->ports, 128);
+        plugins.push_back(std::move(pl));
+        return *plugins.back();
+    }
+
+    // Fills the inputs with silence (constant_mask set) and calls process on the calling thread.
+    clap_process_status processHere(Plugin& pl, const EventList& events, uint32_t frames,
+                                    const clap_event_transport_t* t, bool silentInputs = true)
+    {
+        for (std::size_t i = 0; i < pl.ports.in.size(); ++i)
+        {
+            for (uint32_t c = 0; c < pl.ports.in[i].channels; ++c)
+                for (uint32_t k = 0; k < frames; ++k)
+                    pl.buffers.in(i, c)[k] = silentInputs ? 0.0f : 0.25f * std::sin(0.1f * k);
+            pl.buffers.inputs()[i].constant_mask = silentInputs ? (1u << pl.ports.in[i].channels) - 1 : 0;
+        }
+        clap_process_t pr{};
+        pr.steady_time = steady;
+        steady += frames;
+        pr.frames_count = frames;
+        pr.transport = t;
+        pr.audio_inputs = pl.buffers.inputs();
+        pr.audio_inputs_count = pl.buffers.inputCount();
+        pr.audio_outputs = pl.buffers.outputs();
+        pr.audio_outputs_count = pl.buffers.outputCount();
+        pr.in_events = events.clap();
+        pr.out_events = out.clap();
+        return pl.p->process(pl.p, &pr);
+    }
+
+    // The right way: start, process the blocks (the last one chokes), stop, all on the audio thread.
+    void play(Plugin& pl, const std::vector<EventList>& blocks, uint32_t frames = 64)
+    {
+        const auto t = transport();
+        audio.run([&] {
+            pl.p->start_processing(pl.p);
+            for (const auto& b : blocks)
+                processHere(pl, b, frames, &t);
+            pl.p->stop_processing(pl.p);
+        });
+    }
+
+    void destroyAll()
+    {
+        for (auto& pl : plugins)
+            if (pl->p)
+                pl->p->destroy(pl->p);
+        plugins.clear();
+    }
+
+    Library lib;
+    AudioThread audio;
+    std::thread::id main = std::this_thread::get_id();
+    std::unique_ptr<Host> host;
+    std::vector<std::unique_ptr<Plugin>> plugins;
+    OutEvents out;
+    int64_t steady = 0;
+};
+
+EventList chokeAll()
+{
+    EventList e;
+    e.note(CLAP_EVENT_NOTE_CHOKE, 0, -1, -1, 0);
+    return e;
+}
+
+const void* screen2(Rig::Plugin& pl)
+{
+    return pl.p->get_extension(pl.p, SIXTEEN_EXT_SCREEN);
+}
+
+struct Mode
+{
+    const char* name;
+    const char* section; // nullptr: expects no violation at all
+    const char* code;
+    const char* what;
+    std::function<void(Rig&)> run;
+};
+
+// A clean session with every plug-in, used by "good" and as the frame around the other modes.
+void cleanSession(Rig& r)
+{
+    auto& inst = r.create(kInstrument);
+    inst.p->activate(inst.p, 44100, 1, 64);
+    EventList on;
+    on.note(CLAP_EVENT_NOTE_ON, 3, 60, 1, 0.8);
+    on.note(CLAP_EVENT_NOTE_ON, 10, 60, 2, 0.5);
+    EventList off;
+    off.note(CLAP_EVENT_NOTE_OFF, 7, 60, 1, 0);
+    r.play(inst, {on, EventList{}, off, chokeAll()});
+    inst.p->deactivate(inst.p);
+
+    auto& po = r.create(kParamsOnly);
+    po.p->activate(po.p, 44100, 1, 64);
+    EventList midiOn;
+    midiOn.midi(0, 0x90, 60, 100);
+    EventList cc120;
+    cc120.midi(0, 0xB0, 120, 0);
+    r.play(po, {midiOn, EventList{}, cc120});
+    po.p->deactivate(po.p);
+
+    for (const char* id : {kStereoFx, kMonoFx})
+    {
+        auto& fx = r.create(id);
+        fx.p->activate(fx.p, 44100, 1, 64);
+        r.play(fx, {EventList{}, EventList{}});
+        if (const auto* lat = static_cast<const clap_plugin_latency_t*>(fx.p->get_extension(fx.p, CLAP_EXT_LATENCY)))
+            lat->get(fx.p);
+        fx.p->deactivate(fx.p);
+    }
+    // The version 2 screen, a preset, a state round trip and an edit while inactive.
+    const auto* scr = static_cast<const sixteen_plugin_screen_t*>(screen2(inst));
+    uint16_t w = 0, h = 0;
+    scr->preferred_size(inst.p, &w, &h);
+    scr->on_open(inst.p, w, h);
+    std::vector<uint32_t> px(static_cast<std::size_t>(w) * h);
+    sixteen_screen_surface_t sf{sizeof sf, SIXTEEN_SCREEN_VERSION, px.data(), w, h, w, 0, 0};
+    sixteen_screen_rect_t dirty[SIXTEEN_SCREEN_MAX_DIRTY];
+    scr->render(inst.p, &sf, true, dirty, SIXTEEN_SCREEN_MAX_DIRTY);
+    if (scr->touch(inst.p, SIXTEEN_TOUCH_DOWN, 10, h - 10))
+        scr->render(inst.p, &sf, false, dirty, SIXTEEN_SCREEN_MAX_DIRTY);
+    scr->on_close(inst.p);
+    const auto* load = static_cast<const clap_plugin_preset_load_t*>(inst.p->get_extension(inst.p, CLAP_EXT_PRESET_LOAD));
+    load->from_location(inst.p, CLAP_PRESET_DISCOVERY_LOCATION_PLUGIN, nullptr, "bright");
+    const auto* st = static_cast<const clap_plugin_state_t*>(inst.p->get_extension(inst.p, CLAP_EXT_STATE));
+    OStream saved;
+    st->save(inst.p, saved.clap());
+    IStream in(saved.data, 3);
+    st->load(inst.p, in.clap());
+    const auto* params = static_cast<const clap_plugin_params_t*>(inst.p->get_extension(inst.p, CLAP_EXT_PARAMS));
+    EventList edit;
+    edit.param(0, 4, 0.75);
+    params->flush(inst.p, edit.clap(), r.out.clap());
+}
+
+std::vector<Mode> modes()
+{
+    std::vector<Mode> m;
+    m.push_back({"good", nullptr, nullptr, "breaks nothing", [](Rig& r) { cleanSession(r); }});
+    m.push_back({"init-twice", "10.1", "init-twice", "clap_entry.init twice before deinit", [](Rig& r) {
+                     r.lib.entry()->init(r.lib.path().c_str());
+                     cleanSession(r);
+                     r.lib.entry()->deinit(); // the extra pair; Library::deinit makes the other
+                 }});
+    m.push_back({"deinit-live", "10.1", "deinit-live", "clap_entry.deinit while an instance exists", [](Rig& r) {
+                     r.create(kStereoFx);
+                     r.lib.deinit();
+                     r.lib.init();
+                 }});
+    m.push_back({"no-deinit", "10.1", "no-deinit", "never calls clap_entry.deinit", [](Rig& r) {
+                     cleanSession(r); // and main() then forgets the library without deinit
+                 }});
+    m.push_back({"process-main", "10.2", "audio-call-on-main", "start_processing, process and stop on the main thread",
+                 [](Rig& r) {
+                     auto& pl = r.create(kStereoFx);
+                     pl.p->activate(pl.p, 44100, 1, 64);
+                     const auto t = transport();
+                     pl.p->start_processing(pl.p);
+                     r.processHere(pl, EventList{}, 64, &t);
+                     pl.p->stop_processing(pl.p);
+                     pl.p->deactivate(pl.p);
+                 }});
+    m.push_back({"activate-audio", "10.2", "main-call-off-main", "activate and deactivate on the audio thread", [](Rig& r) {
+                     auto& pl = r.create(kStereoFx);
+                     r.audio.run([&] { pl.p->activate(pl.p, 44100, 1, 64); });
+                     r.play(pl, {EventList{}});
+                     r.audio.run([&] { pl.p->deactivate(pl.p); });
+                 }});
+    m.push_back({"no-start", "10.2", "process-not-started", "process without start_processing", [](Rig& r) {
+                     auto& pl = r.create(kStereoFx);
+                     pl.p->activate(pl.p, 44100, 1, 64);
+                     const auto t = transport();
+                     r.audio.run([&] { r.processHere(pl, EventList{}, 64, &t); });
+                     pl.p->deactivate(pl.p);
+                 }});
+    m.push_back({"deactivate-processing", "10.2", "deactivate-processing", "deactivate without stop_processing", [](Rig& r) {
+                     auto& pl = r.create(kStereoFx);
+                     pl.p->activate(pl.p, 44100, 1, 64);
+                     const auto t = transport();
+                     r.audio.run([&] {
+                         pl.p->start_processing(pl.p);
+                         r.processHere(pl, EventList{}, 64, &t);
+                     });
+                     pl.p->deactivate(pl.p);
+                 }});
+    m.push_back({"held-note", "4.6", "held-at-stop", "stops processing an instrument that holds a note, without a choke",
+                 [](Rig& r) {
+                     auto& pl = r.create(kInstrument);
+                     pl.p->activate(pl.p, 44100, 1, 64);
+                     EventList on;
+                     on.note(CLAP_EVENT_NOTE_ON, 0, 60, 1, 0.8);
+                     r.play(pl, {on, EventList{}});
+                     pl.p->deactivate(pl.p);
+                 }});
+    m.push_back({"activate-args", "3.2", "activate-args", "activate(44100, 64, 64)", [](Rig& r) {
+                     auto& pl = r.create(kStereoFx);
+                     pl.p->activate(pl.p, 44100, 64, 64);
+                     r.play(pl, {EventList{}});
+                     pl.p->deactivate(pl.p);
+                 }});
+    m.push_back({"big-block", "3.2", "process-frames", "a 128-frame block after activate(44100, 1, 64)", [](Rig& r) {
+                     auto& pl = r.create(kStereoFx);
+                     pl.p->activate(pl.p, 44100, 1, 64);
+                     r.play(pl, {EventList{}}, 128);
+                     pl.p->deactivate(pl.p);
+                 }});
+    m.push_back({"unsorted", "4.2", "event-order", "events out of time order", [](Rig& r) {
+                     auto& pl = r.create(kInstrument);
+                     pl.p->activate(pl.p, 44100, 1, 64);
+                     EventList e;
+                     e.note(CLAP_EVENT_NOTE_ON, 40, 60, 1, 0.8);
+                     e.note(CLAP_EVENT_NOTE_ON, 20, 64, 2, 0.8);
+                     r.play(pl, {e, chokeAll()});
+                     pl.p->deactivate(pl.p);
+                 }});
+    m.push_back({"midi-to-clap", "4.1", "midi-to-clap-port", "MIDI notes to a note port that supports the CLAP dialect",
+                 [](Rig& r) {
+                     auto& pl = r.create(kInstrument);
+                     pl.p->activate(pl.p, 44100, 1, 64);
+                     EventList e;
+                     e.midi(0, 0x90, 60, 100);
+                     EventList off;
+                     off.midi(0, 0x80, 60, 0);
+                     r.play(pl, {e, off});
+                     pl.p->deactivate(pl.p);
+                 }});
+    m.push_back({"clap-to-midi", "4.1", "clap-note-to-midi-port", "CLAP notes to a MIDI-only note port", [](Rig& r) {
+                     auto& pl = r.create(kParamsOnly);
+                     pl.p->activate(pl.p, 44100, 1, 64);
+                     EventList e;
+                     e.note(CLAP_EVENT_NOTE_ON, 0, 60, 1, 0.8);
+                     r.play(pl, {e});
+                     pl.p->deactivate(pl.p);
+                 }});
+    m.push_back({"no-transport", "5", "transport-missing", "blocks without the transport", [](Rig& r) {
+                     auto& pl = r.create(kStereoFx);
+                     pl.p->activate(pl.p, 44100, 1, 64);
+                     r.audio.run([&] {
+                         pl.p->start_processing(pl.p);
+                         r.processHere(pl, EventList{}, 64, nullptr);
+                         pl.p->stop_processing(pl.p);
+                     });
+                     pl.p->deactivate(pl.p);
+                 }});
+    m.push_back({"transport-flags", "5", "transport-flags", "a transport without HAS_TIME_SIGNATURE", [](Rig& r) {
+                     auto& pl = r.create(kStereoFx);
+                     pl.p->activate(pl.p, 44100, 1, 64);
+                     const auto t = transport(CLAP_TRANSPORT_HAS_TEMPO | CLAP_TRANSPORT_HAS_BEATS_TIMELINE);
+                     r.audio.run([&] {
+                         pl.p->start_processing(pl.p);
+                         r.processHere(pl, EventList{}, 64, &t);
+                         pl.p->stop_processing(pl.p);
+                     });
+                     pl.p->deactivate(pl.p);
+                 }});
+    m.push_back({"param-late", "6.1", "param-not-frame-0", "a host edit at frame 10 of a block", [](Rig& r) {
+                     auto& pl = r.create(kStereoFx);
+                     pl.p->activate(pl.p, 44100, 1, 64);
+                     EventList e;
+                     e.param(10, 1, 0.5);
+                     r.play(pl, {e});
+                     pl.p->deactivate(pl.p);
+                 }});
+    m.push_back({"gesture", "6.4", "gesture-unmatched", "GESTURE_END without GESTURE_BEGIN", [](Rig& r) {
+                     auto& pl = r.create(kStereoFx);
+                     pl.p->activate(pl.p, 44100, 1, 64);
+                     EventList e;
+                     e.gesture(CLAP_EVENT_PARAM_GESTURE_END, 0, 1);
+                     r.play(pl, {e});
+                     pl.p->deactivate(pl.p);
+                 }});
+    m.push_back({"flush-main-active", "10.3", "flush-main-active", "params.flush on the main thread while active",
+                 [](Rig& r) {
+                     auto& pl = r.create(kStereoFx);
+                     pl.p->activate(pl.p, 44100, 1, 64);
+                     const auto* params = static_cast<const clap_plugin_params_t*>(pl.p->get_extension(pl.p, CLAP_EXT_PARAMS));
+                     EventList e;
+                     e.param(0, 1, 0.5);
+                     params->flush(pl.p, e.clap(), r.out.clap());
+                     pl.p->deactivate(pl.p);
+                 }});
+    m.push_back({"render-after-close", "9.7", "render-closed", "render after on_close", [](Rig& r) {
+                     auto& pl = r.create(kInstrument);
+                     const auto* scr = static_cast<const sixteen_plugin_screen_t*>(screen2(pl));
+                     scr->on_open(pl.p, 640, 240);
+                     std::vector<uint32_t> px(640 * 240);
+                     sixteen_screen_surface_t sf{sizeof sf, SIXTEEN_SCREEN_VERSION, px.data(), 640, 240, 640, 0, 0};
+                     sixteen_screen_rect_t dirty[SIXTEEN_SCREEN_MAX_DIRTY];
+                     scr->render(pl.p, &sf, true, dirty, SIXTEEN_SCREEN_MAX_DIRTY);
+                     scr->on_close(pl.p);
+                     scr->render(pl.p, &sf, true, dirty, SIXTEEN_SCREEN_MAX_DIRTY);
+                 }});
+    m.push_back({"render-unrequested", "9.1", "render-unrequested", "renders again without a request (every frame)",
+                 [](Rig& r) {
+                     auto& pl = r.create(kInstrument);
+                     const auto* scr = static_cast<const sixteen_plugin_screen_t*>(screen2(pl));
+                     scr->on_open(pl.p, 640, 240);
+                     std::vector<uint32_t> px(640 * 240);
+                     sixteen_screen_surface_t sf{sizeof sf, SIXTEEN_SCREEN_VERSION, px.data(), 640, 240, 640, 0, 0};
+                     sixteen_screen_rect_t dirty[SIXTEEN_SCREEN_MAX_DIRTY];
+                     scr->render(pl.p, &sf, true, dirty, SIXTEEN_SCREEN_MAX_DIRTY);
+                     scr->render(pl.p, &sf, false, dirty, SIXTEEN_SCREEN_MAX_DIRTY);
+                     scr->on_close(pl.p);
+                 }});
+    m.push_back({"canvas-size", "9.1", "canvas-not-preferred", "opens 780x285 for a preferred 640x240", [](Rig& r) {
+                     auto& pl = r.create(kInstrument);
+                     const auto* scr = static_cast<const sixteen_plugin_screen_t*>(screen2(pl));
+                     scr->on_open(pl.p, 780, 285);
+                     scr->on_close(pl.p);
+                 }});
+    m.push_back({"v1-with-v2", "9.3", "v1-with-v2", "asks for version 2, then uses version 1", [](Rig& r) {
+                     auto& pl = r.create(kInstrument);
+                     screen2(pl);
+                     const auto* v1 = static_cast<const sixteen_plugin_screen_v1_t*>(
+                         pl.p->get_extension(pl.p, SIXTEEN_EXT_SCREEN_V1));
+                     v1->on_open(pl.p);
+                     v1->on_close(pl.p);
+                 }});
+    m.push_back({"touch-outside", "9.5", "touch-outside", "a touch outside the canvas", [](Rig& r) {
+                     auto& pl = r.create(kInstrument);
+                     const auto* scr = static_cast<const sixteen_plugin_screen_t*>(screen2(pl));
+                     scr->on_open(pl.p, 640, 240);
+                     scr->touch(pl.p, SIXTEEN_TOUCH_DOWN, 700, 260);
+                     scr->on_close(pl.p);
+                 }});
+    m.push_back({"foreign-preset", "8.1", "preset-foreign", "loads a preset that names another plug-in", [](Rig& r) {
+                     auto& pl = r.create(kInstrument);
+                     const auto* load =
+                         static_cast<const clap_plugin_preset_load_t*>(pl.p->get_extension(pl.p, CLAP_EXT_PRESET_LOAD));
+                     load->from_location(pl.p, CLAP_PRESET_DISCOVERY_LOCATION_PLUGIN, nullptr, "foreign");
+                 }});
+    m.push_back({"input-not-silent", "3.4", "input-not-constant", "feeds an instrument's input with sound", [](Rig& r) {
+                     auto& pl = r.create(kInstrument);
+                     pl.p->activate(pl.p, 44100, 1, 64);
+                     const auto t = transport();
+                     r.audio.run([&] {
+                         pl.p->start_processing(pl.p);
+                         r.processHere(pl, EventList{}, 64, &t, false);
+                         pl.p->stop_processing(pl.p);
+                     });
+                     pl.p->deactivate(pl.p);
+                 }});
+    m.push_back({"velocity", "4.3", "velocity", "a note with velocity 1.5", [](Rig& r) {
+                     auto& pl = r.create(kInstrument);
+                     pl.p->activate(pl.p, 44100, 1, 64);
+                     EventList e;
+                     e.note(CLAP_EVENT_NOTE_ON, 0, 60, 1, 1.5);
+                     r.play(pl, {e, chokeAll()});
+                     pl.p->deactivate(pl.p);
+                 }});
+    m.push_back({"note-id-reused", "4.4", "note-id-reused", "a second NOTE_ON with the id of a held note", [](Rig& r) {
+                     auto& pl = r.create(kInstrument);
+                     pl.p->activate(pl.p, 44100, 1, 64);
+                     EventList e;
+                     e.note(CLAP_EVENT_NOTE_ON, 0, 60, 7, 0.8);
+                     e.note(CLAP_EVENT_NOTE_ON, 5, 64, 7, 0.8);
+                     r.play(pl, {e, chokeAll()});
+                     pl.p->deactivate(pl.p);
+                 }});
+    m.push_back({"off-unknown-id", "4.4", "off-unknown-id", "an off with a note id no note carried", [](Rig& r) {
+                     auto& pl = r.create(kInstrument);
+                     pl.p->activate(pl.p, 44100, 1, 64);
+                     EventList e;
+                     e.note(CLAP_EVENT_NOTE_OFF, 0, 60, 4242, 0);
+                     r.play(pl, {e});
+                     pl.p->deactivate(pl.p);
+                 }});
+    return m;
+}
+} // namespace
+
+int main(int argc, char** argv)
+{
+    if (argc != 3)
+    {
+        std::fprintf(stderr, "usage: bad-host <sixteen-conformance.clap> <mode>|--list\n");
+        return 2;
+    }
+    const auto all = modes();
+    if (std::strcmp(argv[2], "--list") == 0)
+    {
+        for (const auto& m : all)
+            std::printf("%-22s %-5s %s\n", m.name, m.section ? m.section : "-", m.what);
+        return 0;
+    }
+    const Mode* mode = nullptr;
+    for (const auto& m : all)
+        if (std::strcmp(m.name, argv[2]) == 0)
+            mode = &m;
+    if (! mode)
+    {
+        std::fprintf(stderr, "unknown mode %s (--list)\n", argv[2]);
+        return 2;
+    }
+    // A second handle of the same file keeps the library, and so its report, loaded after the rig closes its own.
+    Library keep;
+    std::string error;
+    if (! keep.open(argv[1], error) || ! keep.reportFn())
+    {
+        std::fprintf(stderr, "cannot load %s: %s\n", argv[1], error.c_str());
+        return 2;
+    }
+    {
+        Rig r(argv[1]);
+        mode->run(r);
+        r.destroyAll();
+        if (std::strcmp(mode->name, "no-deinit") == 0)
+            r.lib.abandon();
+        else
+            r.lib.deinit();
+    }
+    const auto* rep = keep.reportFn()(SIXTEEN_CONFORMANCE_FINAL);
+    std::printf("mode %s: %s\n", mode->name, mode->what);
+    bool found = false;
+    for (uint32_t i = 0; i < rep->violation_count; ++i)
+    {
+        const auto& v = rep->violations[i];
+        std::printf("  SPEC %-5s %-24s %s %s (%ux)\n", v.section, v.code, v.plugin_id, v.message, v.count);
+        found = found || (mode->section && std::strcmp(v.section, mode->section) == 0 && std::strcmp(v.code, mode->code) == 0);
+    }
+    if (! mode->section)
+    {
+        std::printf("%s\n", rep->violation_count == 0 ? "no violations, as expected" : "violations, but none were expected");
+        return rep->violation_count == 0 ? 0 : 1;
+    }
+    std::printf("expected SPEC %s %s: %s\n", mode->section, mode->code, found ? "reported" : "NOT reported");
+    return found ? 0 : 1;
+}

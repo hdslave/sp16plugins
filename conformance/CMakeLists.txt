@@ -69,3 +69,47 @@ target_compile_options(sixteen_kit_host PRIVATE ${SIXTEEN_WARNINGS})
 add_executable(sixteen-check check/main.cpp check/render.cpp check/groups.cpp check/elf_check.cpp)
 target_link_libraries(sixteen-check PRIVATE sixteen_kit_host)
 target_compile_options(sixteen-check PRIVATE ${SIXTEEN_WARNINGS})
+
+# ---- Self-tests --------------------------------------------------------------------------------------------------
+add_executable(sixteen-bad-host tests/bad_host.cpp)
+target_link_libraries(sixteen-bad-host PRIVATE sixteen_kit_host)
+target_compile_options(sixteen-bad-host PRIVATE ${SIXTEEN_WARNINGS})
+
+add_executable(sixteen-kit-unit-tests tests/unit_tests.cpp check/elf_check.cpp)
+target_link_libraries(sixteen-kit-unit-tests PRIVATE sixteen_kit_host)
+target_compile_options(sixteen-kit-unit-tests PRIVATE ${SIXTEEN_WARNINGS})
+
+set(SIXTEEN_CHECK_JOBS 3 CACHE STRING "Check processes sixteen-check runs at once in the self-tests")
+set(SIXTEEN_CHECK_ARGS -j ${SIXTEEN_CHECK_JOBS})
+if(CMAKE_CROSSCOMPILING)
+  list(APPEND SIXTEEN_CHECK_ARGS --unit --timeout 1800)
+endif()
+
+add_test(NAME kit-unit-tests COMMAND sixteen-kit-unit-tests)
+# The checker passes the strict plug-in, and the plug-in reports no host violations by the checker.
+add_test(NAME check-strict-plugin COMMAND sixteen-check ${SIXTEEN_CHECK_ARGS} --expect-fail ""
+         $<TARGET_FILE:sixteen_conformance>)
+add_test(NAME check-strict-plugin-no-fork COMMAND sixteen-check --no-fork --expect-fail ""
+         $<TARGET_FILE:sixteen_conformance>)
+# Each broken plug-in fails exactly its sections.
+foreach(variant IN LISTS SIXTEEN_BROKEN_VARIANTS)
+  string(REPLACE "|" ";" fields "${variant}")
+  list(GET fields 0 name)
+  list(GET fields 2 sections)
+  string(REPLACE "-" "_" cname "${name}")
+  add_test(NAME check-broken-${name} COMMAND sixteen-check ${SIXTEEN_CHECK_ARGS} --expect-fail ${sections}
+           $<TARGET_FILE:sixteen_conformance_broken_${cname}>)
+endforeach()
+if(CMAKE_CROSSCOMPILING)
+  # Only the unit's binary checks see the extra export.
+  add_test(NAME check-broken-export COMMAND sixteen-check ${SIXTEEN_CHECK_ARGS} --expect-fail 1.2
+           $<TARGET_FILE:sixteen_conformance_broken_export>)
+endif()
+# Each broken host mode shows up in the strict plug-in's report; "good" shows nothing.
+set(SIXTEEN_BAD_HOST_MODES good init-twice deinit-live no-deinit process-main activate-audio no-start
+    deactivate-processing held-note activate-args big-block unsorted midi-to-clap clap-to-midi no-transport
+    transport-flags param-late gesture flush-main-active render-after-close render-unrequested canvas-size v1-with-v2
+    touch-outside foreign-preset input-not-silent velocity note-id-reused off-unknown-id)
+foreach(mode IN LISTS SIXTEEN_BAD_HOST_MODES)
+  add_test(NAME bad-host-${mode} COMMAND sixteen-bad-host $<TARGET_FILE:sixteen_conformance> ${mode})
+endforeach()
