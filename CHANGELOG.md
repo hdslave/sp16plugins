@@ -12,7 +12,20 @@
     breaches show in the strict plug-in's report;
   - CMake builds for macOS, Linux and the unit (`cmake/sp16-unit.cmake`).
 - The CLAP 1.2.9 headers in `third_party/clap/` (unmodified, MIT).
-- SPEC 7.2: a `params-v1:` writer writes each value with 17 significant digits.
+- The standard, corrected against CLAP 1.2 after an independent review:
+  - the block transport is `clap_process.transport`; bundled presets come from the preset-discovery factory; sleep
+    follows the process status as CLAP defines it (TAIL through `clap.tail`), with one stated departure: a host may
+    put a CONTINUE plug-in to sleep after about 5 s of quiet;
+  - plug-ins implement `clap.audio-ports`; notes go to the first CLAP-dialect note port; `note_id` -1, the
+    wildcards and what stop, choke and scene changes send are defined; expression events, events at any frame and
+    `PARAM_MOD` are allowed; momentary parameters are advised against;
+  - `request_restart`, latency, any number of instances, one main thread per instance, `stop_processing` before
+    every stop, `CLAP_PROCESS_ERROR`, the CPU features of the unit, and the host extensions a plug-in may rely on
+    (section 14);
+  - `params-v1:` (17 significant digits, number forms, ids) and the user-preset file (canonical base64, ASCII-only
+    case, replacing keeps the file name, temporary names, listing) pinned down; the release ZIP layout made exact.
+- [docs/hosts.md](docs/hosts.md): freesp16 v2, the v1 plug-in branch and hdslaveOS-16 compared with the standard,
+  section by section.
 
 ## 0.1 (2026-11-28, draft)
 
