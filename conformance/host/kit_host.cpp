@@ -307,15 +307,16 @@ void requestCallback(const clap_host_t* h)
 }
 } // namespace
 
-Host::Host(bool offerExtensions, std::thread::id mainThread, std::thread::id audioThread)
-    : offer_(offerExtensions), main_(mainThread), audio_(audioThread)
+Host::Host(Offer offer, std::thread::id mainThread, std::thread::id audioThread)
+    : offer_(offer), main_(mainThread), audio_(audioThread)
 {
+    const bool plain = offer != Offer::All; // a plug-in must not depend on the host's strings either
     host_.clap_version = CLAP_VERSION;
     host_.host_data = this;
-    host_.name = "sixteen-check";
-    host_.vendor = "sixteen-clap";
+    host_.name = plain ? "x" : "sixteen-check";
+    host_.vendor = plain ? "" : "sixteen-clap";
     host_.url = "";
-    host_.version = "0.2.0";
+    host_.version = plain ? "0" : "0.2.0";
     host_.get_extension = &Host::getExtension;
     host_.request_restart = requestRestart;
     host_.request_process = requestProcess;
@@ -324,12 +325,14 @@ Host::Host(bool offerExtensions, std::thread::id mainThread, std::thread::id aud
 
 const void* Host::getExtension(const clap_host_t* h, const char* id)
 {
-    if (! self(h).offer_ || ! id)
+    if (self(h).offer_ == Offer::None || ! id)
         return nullptr;
     if (! std::strcmp(id, CLAP_EXT_PARAMS))
         return &hostParams;
     if (! std::strcmp(id, CLAP_EXT_LOG))
         return &hostLog;
+    if (self(h).offer_ != Offer::All)
+        return nullptr;
     if (! std::strcmp(id, CLAP_EXT_THREAD_CHECK))
         return &hostThreadCheck;
     if (! std::strcmp(id, CLAP_EXT_STATE))

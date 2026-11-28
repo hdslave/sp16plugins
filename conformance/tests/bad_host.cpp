@@ -56,7 +56,7 @@ class Rig
         }
         if (init)
             lib.init();
-        host = std::make_unique<Host>(true, main, audio.id());
+        host = std::make_unique<Host>(Host::Offer::All, main, audio.id());
     }
 
     struct Plugin
@@ -132,11 +132,20 @@ class Rig
     int64_t steady = 0;
 };
 
+// SPEC 4.5: a wildcard has port, channel, key and note_id all -1.
 EventList chokeAll()
 {
     EventList e;
-    e.note(CLAP_EVENT_NOTE_CHOKE, 0, -1, -1, 0);
+    e.note(CLAP_EVENT_NOTE_CHOKE, 0, -1, -1, 0, -1, -1);
     return e;
+}
+
+// SPEC 3.6: read the latency after each activation.
+void activate(Rig::Plugin& pl)
+{
+    pl.p->activate(pl.p, 44100, 1, 64);
+    if (const auto* lat = static_cast<const clap_plugin_latency_t*>(pl.p->get_extension(pl.p, CLAP_EXT_LATENCY)))
+        lat->get(pl.p);
 }
 
 const void* screen2(Rig::Plugin& pl)
@@ -178,10 +187,17 @@ void cleanSession(Rig& r)
     for (const char* id : {kStereoFx, kMonoFx})
     {
         auto& fx = r.create(id);
-        fx.p->activate(fx.p, 44100, 1, 64);
-        r.play(fx, {EventList{}, EventList{}});
-        if (const auto* lat = static_cast<const clap_plugin_latency_t*>(fx.p->get_extension(fx.p, CLAP_EXT_LATENCY)))
-            lat->get(fx.p);
+        activate(fx);
+        EventList longer;
+        longer.param(0, 3, 1); // the mono effect's Delay: asks for a restart
+        r.play(fx, {longer, EventList{}});
+        if (r.host->restartRequests.exchange(0) > 0) // honour it: deactivate, re-read, activate (SPEC 3.6)
+        {
+            fx.p->deactivate(fx.p);
+            readPorts(fx.p, fx.ports);
+            activate(fx);
+            r.play(fx, {EventList{}});
+        }
         fx.p->deactivate(fx.p);
     }
     // The version 2 screen, a preset, a state round trip and an edit while inactive.
@@ -306,6 +322,48 @@ std::vector<Mode> modes()
                      EventList e;
                      e.note(CLAP_EVENT_NOTE_ON, 0, 60, 1, 0.8);
                      r.play(pl, {e});
+                     pl.p->deactivate(pl.p);
+                 }});
+    m.push_back({"transport-event-only", "5", "transport-missing",
+                 "the transport as a CLAP_EVENT_TRANSPORT event, clap_process.transport null", [](Rig& r) {
+                     auto& pl = r.create(kStereoFx);
+                     pl.p->activate(pl.p, 44100, 1, 64);
+                     EventList e;
+                     e.transport(transport());
+                     r.audio.run([&] {
+                         pl.p->start_processing(pl.p);
+                         r.processHere(pl, e, 64, nullptr);
+                         pl.p->stop_processing(pl.p);
+                     });
+                     pl.p->deactivate(pl.p);
+                 }});
+    m.push_back({"wildcard-partial", "4.5", "wildcard-fields", "an all-notes choke on port 0 channel 0 (not all -1)",
+                 [](Rig& r) {
+                     auto& pl = r.create(kInstrument);
+                     pl.p->activate(pl.p, 44100, 1, 64);
+                     EventList e;
+                     e.note(CLAP_EVENT_NOTE_ON, 0, 60, 1, 0.8);
+                     EventList c;
+                     c.note(CLAP_EVENT_NOTE_CHOKE, 0, -1, -1, 0, 0, 0);
+                     r.play(pl, {e, c});
+                     pl.p->deactivate(pl.p);
+                 }});
+    m.push_back({"latency-not-read", "3.6", "latency-not-read", "processes an effect with latency without reading it",
+                 [](Rig& r) {
+                     auto& pl = r.create(kMonoFx);
+                     pl.p->activate(pl.p, 44100, 1, 64);
+                     r.play(pl, {EventList{}});
+                     pl.p->deactivate(pl.p);
+                 }});
+    m.push_back({"restart-ignored", "3.6", "restart-ignored", "keeps processing for 11 s after request_restart",
+                 [](Rig& r) {
+                     auto& pl = r.create(kMonoFx);
+                     activate(pl);
+                     EventList longer;
+                     longer.param(0, 3, 1);
+                     std::vector<EventList> blocks(7600);
+                     blocks[0] = longer;
+                     r.play(pl, blocks);
                      pl.p->deactivate(pl.p);
                  }});
     m.push_back({"no-transport", "5", "transport-missing", "blocks without the transport", [](Rig& r) {

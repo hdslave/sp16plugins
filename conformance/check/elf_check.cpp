@@ -254,8 +254,10 @@ ElfReport checkUnitBinary(const std::string& path)
         }
     else
         add("FAIL", "1.3", "no dynamic section");
+    // SPEC 1.3 (0.2): ld-linux.so.3, the dynamic loader, provides __tls_get_addr for thread-local storage, which a
+    // statically linked C++ runtime uses.
     static const std::set<std::string> allowed = {"libc.so.6", "libm.so.6", "libpthread.so.0", "libdl.so.2",
-                                                  "librt.so.1"};
+                                                  "librt.so.1", "ld-linux.so.3"};
     std::string list, extra;
     for (const auto& n : needed)
     {
@@ -266,7 +268,7 @@ ElfReport checkUnitBinary(const std::string& path)
     if (extra.empty())
         add("PASS", "1.3", "needs only listed libraries: " + (list.empty() ? std::string("none") : list));
     else
-        add("FAIL", "1.3", "needs " + extra + " (SPEC 1.3: only libc, libm, libpthread, libdl, librt; C++ runtime static)");
+        add("FAIL", "1.3", "needs " + extra + " (SPEC 1.3: only libc, libm, libpthread, libdl, librt, ld-linux; C++ runtime static)");
     if (textrel)
         add("INFO", "1.3", "has text relocations (DT_TEXTREL)");
 

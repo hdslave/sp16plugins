@@ -316,9 +316,11 @@ const ParamDef stereoFxParams[] = {
 const ParamDef monoFxParams[] = {
     {1, "Gain", 0, 2, 1, kAuto},
     {2, "Color", 0, 1, 0.5, kAuto},
+    {3, "Delay", 0, 1, 0, kStep}, // 37 or 74 frames of latency: a change while active asks for a restart
 };
 
-constexpr uint32_t kMonoLatency = 37;
+constexpr uint32_t kMonoLatency = 37, kMonoLatencyLong = 74;
+constexpr uint64_t kRestartPatience = 10 * 44100; // frames processed after request_restart before it counts as ignored
 constexpr int kMaxParams = 9;
 
 const char* const instrumentFeatures[] = {CLAP_PLUGIN_FEATURE_INSTRUMENT, CLAP_PLUGIN_FEATURE_SYNTHESIZER, nullptr};
@@ -347,7 +349,7 @@ const Desc descs[] = {
      Kind::StereoFx, stereoFxParams, 4},
     {CONF_DESC(SIXTEEN_CONFORMANCE_MONO_FX_ID, "Conformance Mono FX", effectFeatures,
                "Strict test mono effect with latency"),
-     Kind::MonoFx, monoFxParams, 2},
+     Kind::MonoFx, monoFxParams, 3},
 };
 constexpr uint32_t kDescCount = 4;
 
@@ -406,8 +408,12 @@ struct Inst
     std::array<int32_t, kSeenIds> seenIds{};
     int seenNext = 0;
     std::array<bool, kMaxParams> gestureOpen{};
-    std::array<float, 64> delay{}; // mono fx, kMonoLatency used
+    std::array<float, kMonoLatencyLong> delay{}; // mono fx: `latency` of them used
     uint32_t delayPos = 0;
+    uint32_t latency = kMonoLatency;           // fixed from activate to deactivate
+    std::atomic<bool> restartPending{false};   // request_restart made while active, no activation since
+    uint64_t framesSinceRestart = 0;
+    bool expectLatencyRead = false;            // activated, latency.get not called yet (SPEC 3.6)
     uint32_t keyMask = 0;
     std::atomic<uint32_t> keyMaskShown{0};
 
@@ -549,6 +555,15 @@ bool applyParam(Inst& in, bool audio, const clap_event_param_value_t& e)
         v = std::min(def.max, std::max(def.min, v));
     }
     in.values[static_cast<std::size_t>(i)].store(v, std::memory_order_relaxed);
+    if (in.desc->kind == Kind::MonoFx && def.id == 3 && in.active)
+    {
+        const uint32_t wanted = v >= 0.5 ? kMonoLatencyLong : kMonoLatency;
+        if (wanted != in.latency && ! in.restartPending.exchange(true))
+        {
+            in.framesSinceRestart = 0;
+            in.host->request_restart(in.host); // [thread-safe]
+        }
+    }
     return true;
 }
 
@@ -662,8 +677,13 @@ void noteEvent(Inst& in, const clap_event_note_t& e, uint16_t type)
                 "CLAP note event for a note port that supports only the MIDI dialect (SPEC 4.1: send MIDI)");
         return;
     }
-    if (e.port_index != 0 || e.channel != 0)
-        AUDIO_V(in, "4.1", "note-port-channel", "note event on port %d channel %d (SPEC 4.1: port 0, channel 0)",
+    const bool wildcard = type != CLAP_EVENT_NOTE_ON && e.key == -1 && e.note_id == -1;
+    if (wildcard && (e.port_index != -1 || e.channel != -1))
+        AUDIO_V(in, "4.5", "wildcard-fields",
+                "all-notes %s with port %d channel %d (SPEC 4.5: port, channel, key and note_id all -1)",
+                type == CLAP_EVENT_NOTE_OFF ? "off" : "choke", e.port_index, e.channel);
+    else if (! wildcard && e.key >= 0 && (e.port_index != 0 || e.channel != 0))
+        AUDIO_V(in, "4.1", "note-port-channel", "note event on port %d channel %d (the plug-in's note port 0, channel 0)",
                 e.port_index, e.channel);
     if (! std::isfinite(e.velocity) || e.velocity < 0 || e.velocity > 1)
         AUDIO_V(in, "4.3", "velocity", "note velocity %g outside 0..1", e.velocity);
@@ -1084,21 +1104,24 @@ clap_process_status process(const clap_plugin_t* p, const clap_process_t* pr)
     }
     if (! checkBuffers(in, pr))
         return CLAP_PROCESS_ERROR;
+    if (in.expectLatencyRead)
+    {
+        AUDIO_V(in, "3.6", "latency-not-read",
+                "process after activate without reading clap.latency (SPEC 3.6: the latency reported after each activation)");
+        in.expectLatencyRead = false;
+    }
+    if (in.restartPending.load() && (in.framesSinceRestart += pr->frames_count) >= kRestartPatience &&
+        in.framesSinceRestart - pr->frames_count < kRestartPatience)
+        AUDIO_V(in, "3.6", "restart-ignored",
+                "still processing 10 s after request_restart (SPEC 3.6: deactivate, re-read, activate)");
     bool transportEvent = false;
     checkEvents(in, pr, transportEvent);
 
+    // SPEC 5: clap_process.transport, never null, describes frame 0; CLAP_EVENT_TRANSPORT events are only for changes
+    // inside a block.
     const auto* transportStruct = pr->transport;
     if (! transportStruct)
-    {
-        for (uint32_t i = 0; i < pr->in_events->size(pr->in_events); ++i)
-        {
-            const auto* h = pr->in_events->get(pr->in_events, i);
-            if (h && h->time == 0 && h->space_id == CLAP_CORE_EVENT_SPACE_ID && h->type == CLAP_EVENT_TRANSPORT)
-                transportStruct = reinterpret_cast<const clap_event_transport_t*>(h);
-        }
-        if (! transportStruct)
-            AUDIO_V(in, "5", "transport-missing", "a block without the transport (SPEC 5: one per block at frame 0)");
-    }
+        AUDIO_V(in, "5", "transport-missing", "clap_process.transport is null (SPEC 5: the transport of frame 0, never null)");
     (void)transportEvent;
     const TransportRead t = readTransport(in, transportStruct);
     const double beatStep = t.hasTempo ? t.tempo / 60.0 / in.rate : 0.0;
@@ -1162,7 +1185,7 @@ clap_process_status process(const clap_plugin_t* p, const clap_process_t* pr)
             const double gain = value(in, 1), color = value(in, 2);
             const double delayed = in.delay[in.delayPos];
             in.delay[in.delayPos] = pr->audio_inputs[0].data32[0][i];
-            in.delayPos = (in.delayPos + 1) % kMonoLatency;
+            in.delayPos = (in.delayPos + 1) % in.latency;
             const double s = (1 - color) * delayed * gain + color * std::tanh(delayed * gain * 2) / 2;
             out.data32[0][i] = static_cast<float>(s);
             peak = std::max(peak, std::fabs(s));
@@ -1210,14 +1233,7 @@ clap_process_status process(const clap_plugin_t* p, const clap_process_t* pr)
     else if (kind == Kind::StereoFx)
         status = CLAP_PROCESS_CONTINUE_IF_NOT_QUIET;
     else
-    {
-        // The delay line may still hold sound while the output is quiet: keep going until it is empty, so a host that
-        // sleeps on TAIL with quiet output (SPEC 11.1) loses nothing.
-        bool pending = false;
-        for (uint32_t k = 0; k < kMonoLatency && ! pending; ++k)
-            pending = in.delay[k] != 0.0f;
-        status = pending ? CLAP_PROCESS_CONTINUE : CLAP_PROCESS_TAIL;
-    }
+        status = CLAP_PROCESS_TAIL; // the host keeps processing for clap.tail frames of quiet (SPEC 11.1)
     (void)peak;
     if (status == CLAP_PROCESS_SLEEP)
         rec.sleeps.fetch_add(1, std::memory_order_relaxed);
@@ -1314,6 +1330,9 @@ bool pluginActivate(const clap_plugin_t* p, double rate, uint32_t minFrames, uin
     in.voices = {};
     in.delay = {};
     in.delayPos = 0;
+    in.latency = value(in, 3) >= 0.5 ? kMonoLatencyLong : kMonoLatency;
+    in.restartPending.store(false);
+    in.expectLatencyRead = in.desc->kind == Kind::MonoFx;
     in.gestureOpen = {};
     in.lastStatus = CLAP_PROCESS_CONTINUE;
     in.activating = false;
@@ -1677,7 +1696,7 @@ bool notePortsGet(const clap_plugin_t* p, uint32_t index, bool input, clap_note_
     else
     {
         info->supported_dialects = CLAP_NOTE_DIALECT_CLAP | CLAP_NOTE_DIALECT_MIDI;
-        info->preferred_dialect = CLAP_NOTE_DIALECT_CLAP;
+        info->preferred_dialect = CLAP_NOTE_DIALECT_MIDI; // SPEC 4.1: CLAP events all the same
     }
     copyText(info->name, sizeof info->name, "Notes");
     return true;
@@ -1719,7 +1738,8 @@ uint32_t latencyGet(const clap_plugin_t* p)
     mainCall(in, "latency.get", "10");
     if (! in.active && ! in.activating)
         MAIN_V(in, "10", "latency-inactive", "latency.get on an instance that is neither active nor being activated (CLAP)");
-    return kMonoLatency;
+    in.expectLatencyRead = false;
+    return in.latency;
 }
 
 const clap_plugin_latency_t latencyExt = {latencyGet};
@@ -1727,7 +1747,7 @@ const clap_plugin_latency_t latencyExt = {latencyGet};
 uint32_t tailGet(const clap_plugin_t* p)
 {
     checkLibrary(inst(p), "tail.get");
-    return kMonoLatency;
+    return inst(p).latency; // a pure delay: quiet for its length means it has nothing left
 }
 
 const clap_plugin_tail_t tailExt = {tailGet};

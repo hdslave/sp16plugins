@@ -32,9 +32,10 @@ endfunction()
 
 sixteen_conformance_plugin(sixteen_conformance sixteen-conformance CONF_BROKEN_NONE exports)
 
-# Each variant breaks one rule; its CTest expects exactly these SPEC sections to fail.
+# Each variant breaks one rule; its CTest expects exactly these SPEC sections to fail, and warnings in the fourth
+# field (SPEC 3.2: a block-size dependence is a warning).
 set(SIXTEEN_BROKEN_VARIANTS
-    "block-size|CONF_BROKEN_BLOCK_SIZE|3.2"
+    "block-size|CONF_BROKEN_BLOCK_SIZE||3.2"
     "state|CONF_BROKEN_STATE|7.1"
     "dirty|CONF_BROKEN_DIRTY|9.1"
     "id-release|CONF_BROKEN_ID_RELEASE|4.4"
@@ -96,9 +97,14 @@ foreach(variant IN LISTS SIXTEEN_BROKEN_VARIANTS)
   string(REPLACE "|" ";" fields "${variant}")
   list(GET fields 0 name)
   list(GET fields 2 sections)
+  list(LENGTH fields count)
+  set(warnings "")
+  if(count GREATER 3)
+    list(GET fields 3 warnings)
+  endif()
   string(REPLACE "-" "_" cname "${name}")
-  add_test(NAME check-broken-${name} COMMAND sixteen-check ${SIXTEEN_CHECK_ARGS} --expect-fail ${sections}
-           $<TARGET_FILE:sixteen_conformance_broken_${cname}>)
+  add_test(NAME check-broken-${name} COMMAND sixteen-check ${SIXTEEN_CHECK_ARGS} --expect-fail "${sections}"
+           --expect-warn "${warnings}" $<TARGET_FILE:sixteen_conformance_broken_${cname}>)
 endforeach()
 if(CMAKE_CROSSCOMPILING)
   # Only the unit's binary checks see the extra export.
@@ -108,7 +114,7 @@ endif()
 # Each broken host mode shows up in the strict plug-in's report; "good" shows nothing.
 set(SIXTEEN_BAD_HOST_MODES good init-twice deinit-live no-deinit process-main activate-audio no-start
     deactivate-processing held-note activate-args big-block unsorted midi-to-clap clap-to-midi no-transport
-    transport-flags param-late gesture flush-main-active render-after-close render-unrequested canvas-size v1-with-v2
+    transport-event-only transport-flags wildcard-partial latency-not-read restart-ignored param-late gesture flush-main-active render-after-close render-unrequested canvas-size v1-with-v2
     touch-outside foreign-preset input-not-silent velocity note-id-reused off-unknown-id)
 foreach(mode IN LISTS SIXTEEN_BAD_HOST_MODES)
   add_test(NAME bad-host-${mode} COMMAND sixteen-bad-host $<TARGET_FILE:sixteen_conformance> ${mode})

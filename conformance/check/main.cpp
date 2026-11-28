@@ -37,7 +37,7 @@ struct Options
     int jobs = 1;
     int timeout = 600;
     bool expect = false;
-    std::set<std::string> expected;
+    std::set<std::string> expected, expectedWarnings;
 };
 
 struct Group
@@ -223,6 +223,7 @@ int usage()
                  "  --timeout SECONDS      per check process (default 600)\n"
                  "  --no-fork              run everything in this process (a crash ends the run)\n"
                  "  --expect-fail S1,S2    succeed only if exactly these SPEC sections fail (the kit's self-tests)\n"
+                 "  --expect-warn S1,S2    and only if these sections have warnings\n"
                  "  --verbose              print the plug-in's log; --quiet: print only FAIL and WARN lines\n");
     return 2;
 }
@@ -244,7 +245,7 @@ std::set<std::string> splitList(const std::string& s)
 struct Printed
 {
     int pass = 0, fail = 0, warn = 0, skip = 0, info = 0;
-    std::set<std::string> failing;
+    std::set<std::string> failing, warned;
 };
 
 void printResult(const Options& o, Printed& p, const std::string& status, const std::string& section,
@@ -258,7 +259,10 @@ void printResult(const Options& o, Printed& p, const std::string& status, const 
         p.failing.insert(section);
     }
     else if (status == "WARN")
+    {
         ++p.warn;
+        p.warned.insert(section);
+    }
     else if (status == "SKIP")
         ++p.skip;
     else
@@ -294,6 +298,11 @@ int main(int argc, char** argv)
         {
             o.expect = true;
             o.expected = splitList(value());
+        }
+        else if (a == "--expect-warn")
+        {
+            o.expect = true;
+            o.expectedWarnings = splitList(value());
         }
         else if (a == "--verbose")
             o.verbose = true;
@@ -493,11 +502,17 @@ int main(int argc, char** argv)
         std::printf("the checker itself broke the SPEC %zu way(s) as a host (see above)\n", hostViolations.size());
     if (o.expect)
     {
-        const bool ok = printed.failing == o.expected && hostViolations.empty();
-        std::string want;
+        bool warned = true;
+        for (const auto& w : o.expectedWarnings)
+            warned = warned && printed.warned.count(w);
+        const bool ok = printed.failing == o.expected && warned && hostViolations.empty();
+        std::string want, warn;
         for (const auto& f : o.expected)
             want += (want.empty() ? "" : ", ") + f;
-        std::printf("expected failing sections: %s -> %s\n", want.empty() ? "none" : want.c_str(), ok ? "as expected" : "NOT as expected");
+        for (const auto& f : o.expectedWarnings)
+            warn += (warn.empty() ? "" : ", ") + f;
+        std::printf("expected failing sections: %s; expected warnings in: %s -> %s\n", want.empty() ? "none" : want.c_str(),
+                    warn.empty() ? "-" : warn.c_str(), ok ? "as expected" : "NOT as expected");
         return ok ? 0 : 1;
     }
     return printed.fail || ! hostViolations.empty() ? 1 : 0;

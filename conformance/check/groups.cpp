@@ -71,16 +71,17 @@ Scenario basic(const Instance& in, double length)
     return sc;
 }
 
-std::unique_ptr<Instance> make(Session& s, const std::string& id, bool extensions = true)
+std::unique_ptr<Instance> make(Session& s, const std::string& id, kit::Host::Offer offer = kit::Host::Offer::All)
 {
-    return Instance::create(s, id, extensions);
+    return Instance::create(s, id, offer);
 }
 
 // Renders on a fresh instance after `prepare` (main thread, inactive). False when anything failed (reported).
 bool renderFresh(Session& s, const std::string& id, const Scenario& sc, const RenderOptions& opt, Audio& out,
-                 const char* section, const std::function<bool(Instance&)>& prepare = {})
+                 const char* section, const std::function<bool(Instance&)>& prepare = {},
+                 kit::Host::Offer offer = kit::Host::Offer::All)
 {
-    auto in = make(s, id);
+    auto in = make(s, id, offer);
     if (! in)
         return false;
     if (prepare && ! prepare(*in))
@@ -104,9 +105,9 @@ std::string diffText(const Diff& d)
     return d.identical ? "bit-identical" : fmt("largest difference %.3g at %s", d.maxAbs, seconds(d.at).c_str());
 }
 
-// PASS when b matches a; FAIL when not, unless two fresh renders of the reference differ too (then WARN).
+// PASS when b matches a; `mismatch` (FAIL) when not, unless two fresh renders of the reference differ too (then WARN).
 void judgeSame(Session& s, const char* section, const std::string& id, const std::string& what, const Audio& a,
-               const Audio& b, const std::function<bool(Audio&)>& again)
+               const Audio& b, const std::function<bool(Audio&)>& again, Status mismatch = Status::Fail)
 {
     const Diff d = compare(a, b);
     if (d.maxAbs <= kSameTolerance)
@@ -122,7 +123,7 @@ void judgeSame(Session& s, const char* section, const std::string& id, const std
                 diffText(compare(a, a2)) + ")");
         return;
     }
-    add(s, Status::Fail, section, id, what + ": " + diffText(d));
+    add(s, mismatch, section, id, what + ": " + diffText(d) + fmt(" (tolerance %g)", kSameTolerance));
 }
 
 bool isReverseDomain(const std::string& id)
@@ -147,6 +148,12 @@ std::string versionText(const clap_version_t& v)
     return fmt("%u.%u.%u", v.major, v.minor, v.revision);
 }
 } // namespace
+
+Scenario in2Scenario(Session& s, const std::string& id)
+{
+    auto probe = make(s, id);
+    return probe ? basic(*probe, 1.0) : Scenario{};
+}
 
 // ---- 1: the library and its descriptors ---------------------------------------------------------------------------
 
@@ -215,8 +222,10 @@ void groupBasics(Session& s, const std::string& id)
                                                     : "none"));
 
     // 3.3 main output
-    if (! in->hasPorts || ports.out.empty())
-        add(s, Status::Fail, "3.3", id, "no audio output port (clap.audio-ports)");
+    if (! in->hasPorts)
+        add(s, Status::Fail, "3.3", id, "no clap.audio-ports (SPEC 3: MUST); checked with a legacy stereo fallback");
+    if (ports.out.empty())
+        add(s, Status::Fail, "3.3", id, "no audio output port");
     else
     {
         const auto& out = ports.out[static_cast<std::size_t>(in->mainOut)];
@@ -249,10 +258,14 @@ void groupBasics(Session& s, const std::string& id)
     {
         if (! in->dialect)
             add(s, Status::Fail, "4.1", id, "an instrument without a note input port in the CLAP or MIDI dialect");
+        else if (in->legacyNotes)
+            add(s, Status::Warn, "4.1", id,
+                "no clap.note-ports: notes as CLAP events on port 0 (legacy; SPEC 4.1: plug-ins SHOULD have note ports)");
         else
             add(s, Status::Pass, "4.1", id,
-                in->dialect == CLAP_NOTE_DIALECT_CLAP ? "note port 0 supports the CLAP dialect: notes as CLAP events"
-                                                      : "note port 0 supports only MIDI: notes as MIDI, port 0, channel 0");
+                fmt(in->dialect == CLAP_NOTE_DIALECT_CLAP ? "note port %d supports the CLAP dialect: notes as CLAP events"
+                                                          : "note port %d supports MIDI but not CLAP: notes as MIDI 1.0, channel 0",
+                    in->notePort));
     }
 
     // 6.1 parameters
@@ -368,12 +381,14 @@ void groupBasics(Session& s, const std::string& id)
     if (in->activate())
     {
         add(s, Status::Pass, "3.2", id, "activate(44100, 1, 64)");
-        if (const auto* lat = in->ext<clap_plugin_latency_t>(CLAP_EXT_LATENCY))
-        {
-            const uint32_t frames = lat->get ? lat->get(in->plugin()) : 0;
-            add(s, frames > 8192 ? Status::Warn : Status::Info, "3.6", id,
-                fmt("reports %u frame(s) of latency%s", frames, frames > 8192 ? " (SPEC 3.6: hosts compensate at least 8192)" : ""));
-        }
+        if (in->ext<clap_plugin_latency_t>(CLAP_EXT_LATENCY))
+            add(s, in->latency > 8192 ? Status::Warn : Status::Info, "3.6", id,
+                fmt("reports %u frame(s) of latency%s", in->latency,
+                    in->latency > 8192 ? " (SPEC 3.6: hosts compensate at least 8192)" : ""));
+        if (in->ext<clap_plugin_tail_t>(CLAP_EXT_TAIL))
+            add(s, Status::Info, "11.1", id,
+                in->tail >= 0x7fffffffu ? std::string("reports an infinite tail: a host never stops it on TAIL")
+                                        : fmt("reports a tail of %u frame(s)", in->tail));
         in->deactivate();
     }
     in.reset();
@@ -391,22 +406,55 @@ void groupBasics(Session& s, const std::string& id)
             add(s, Status::Info, "3", id, fmt("1 s render: %llu process calls, peak %.3g", static_cast<unsigned long long>(a.calls), peak(a)));
     }
 
-    // 13.3: a host that offers no extension at all
-    if (auto bare = make(s, id, false))
+    // 13.3: a host that offers only clap.log and clap.params, with other name, vendor and version strings.
+    const Scenario plain = in2Scenario(s, id);
+    Audio full, bare;
+    if (renderFresh(s, id, plain, {}, full, "13.3") &&
+        renderFresh(s, id, plain, {}, bare, "13.3", {}, kit::Host::Offer::LogAndParams))
+        judgeSame(s, "13.3", id,
+                  "with a host that offers only clap.log and clap.params (and other host strings) it sounds the same",
+                  full, bare, [&](Audio& o) { return renderFresh(s, id, plain, {}, o, "13.3"); });
+
+    // 3.7: any number of instances, never activated, state-only, destroyed and made again from state at any time.
     {
-        const Audio b = render(*bare, basic(*bare, 1.0));
-        if (b.error)
-            add(s, Status::Fail, "13.3", id, "with a host that offers no extensions: " + b.errorText);
-        else if (b.nonFinite)
-            add(s, Status::Fail, "13.3", id, "with a host that offers no extensions the output is not finite");
-        else
-            add(s, Status::Pass, "13.3", id,
-                fmt("works with a host that offers no extensions (peak %.3g; with the full host %.3g)", peak(b), peak(a)));
-        if (bare->host().misbehavingLogs.load())
-            add(s, Status::Info, "13.3", id, "it logged itself as misbehaving");
+        std::vector<std::unique_ptr<Instance>> many;
+        for (int i = 0; i < 6; ++i)
+            if (auto x = make(s, id))
+                many.push_back(std::move(x));
+        bool ok = many.size() == 6;
+        std::vector<uint8_t> saved;
+        if (ok)
+        {
+            const Scenario sc = basic(*many[0], 0.3);
+            ok = ! render(*many[0], sc, {Blocks{}, false, true}).error; // stays active while the others come and go
+            if (const auto* st = many[1]->ext<clap_plugin_state_t>(CLAP_EXT_STATE)) // a state-only instance
+            {
+                kit::OStream o;
+                ok = st->save(many[1]->plugin(), o.clap()) && ok;
+                saved = o.data;
+                kit::IStream i(saved);
+                ok = st->load(many[1]->plugin(), i.clap()) && ok;
+            }
+            many[2].reset(); // destroyed, never activated
+            if (auto again = make(s, id))
+            {
+                if (const auto* st = again->ext<clap_plugin_state_t>(CLAP_EXT_STATE))
+                {
+                    kit::IStream i(saved);
+                    ok = st->load(again->plugin(), i.clap()) && ok;
+                }
+                ok = ! render(*again, sc, {}).error && ok;
+            }
+            else
+                ok = false;
+            ok = ! render(*many[3], sc, {}).error && ok;
+            many[0]->deactivate();
+        }
+        many.clear();
+        add(s, ok ? Status::Pass : Status::Fail, "3.7", id,
+            ok ? "six instances at once: one playing, one state-only, one destroyed unused, one made again from state"
+               : "fails with several instances (never activated, state-only, or made again from state)");
     }
-    else
-        add(s, Status::Fail, "13.3", id, "cannot be made or initialised by a host that offers no extensions");
 }
 
 // ---- 3.2: the same output whatever the block sizes ---------------------------------------------------------------
@@ -455,7 +503,8 @@ void groupBlocks(Session& s, const std::string& id)
         Audio b;
         if (! renderFresh(s, id, sc, o, b, "3.2"))
             continue;
-        judgeSame(s, "3.2", id, v.name() + " blocks against 64-frame blocks", a, b, again);
+        // SPEC 3.2: a plug-in MUST accept 1 to 64 frames and time by frames; a different output is a warning.
+        judgeSame(s, "3.2", id, v.name() + " blocks against 64-frame blocks", a, b, again, Status::Warn);
     }
 }
 
@@ -559,9 +608,9 @@ void groupNotes(Session& s, const std::string& id)
                 add(s, Status::Fail, "4.4", id, std::string("two notes of one key without ids") + dialect +
                                                     ": still sounding after an off for each");
             else if (sustains && peak(t, frames(off2 - 0.2), frames(off2)) > thr)
-                add(s, Status::Warn, "4.4", id,
+                add(s, Status::Fail, "4.4", id,
                     std::string("two notes of one key without ids") + dialect +
-                        ": the first off released only one of them (SPEC 4.4: release by key)");
+                        ": the first off released only one (SPEC 4.4: -1 applies to every held note of the key)");
             else
                 add(s, Status::Pass, "4.4", id, std::string("two notes of one key without ids") + dialect + ": handled");
         }

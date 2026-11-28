@@ -164,11 +164,11 @@ bool hasFeature(const clap_plugin_descriptor_t* d, const char* feature)
 }
 } // namespace
 
-std::unique_ptr<Instance> Instance::create(Session& s, const std::string& id, bool hostExtensions)
+std::unique_ptr<Instance> Instance::create(Session& s, const std::string& id, kit::Host::Offer offer)
 {
     std::unique_ptr<Instance> in(new Instance(s));
     in->id = id;
-    in->host_ = std::make_unique<kit::Host>(hostExtensions, s.main, s.audio.id());
+    in->host_ = std::make_unique<kit::Host>(offer, s.main, s.audio.id());
     in->host_->printLog = s.verbose;
     const auto* factory = s.lib.pluginFactory();
     if (! factory || ! factory->create_plugin)
@@ -189,35 +189,88 @@ std::unique_ptr<Instance> Instance::create(Session& s, const std::string& id, bo
         in->p_ = nullptr;
         return nullptr;
     }
-    in->hasPorts = kit::readPorts(in->p_, in->ports);
-    for (std::size_t i = 0; i < in->ports.in.size(); ++i)
-        if (in->mainIn < 0 && (in->ports.in[i].flags & CLAP_AUDIO_PORT_IS_MAIN))
-            in->mainIn = static_cast<int>(i);
-    for (std::size_t i = 0; i < in->ports.out.size(); ++i)
-        if (in->mainOut < 0 && (in->ports.out[i].flags & CLAP_AUDIO_PORT_IS_MAIN))
-            in->mainOut = static_cast<int>(i);
-    if (in->mainOut < 0 && ! in->ports.out.empty())
-        in->mainOut = 0;
+    const auto* d = in->p_->desc;
+    const bool instrumentFeature = hasFeature(d, CLAP_PLUGIN_FEATURE_INSTRUMENT);
+    const bool effectFeature = hasFeature(d, CLAP_PLUGIN_FEATURE_AUDIO_EFFECT);
+    // SPEC 4.1: the first input note port with the CLAP dialect gets CLAP events, whatever it prefers; else the first
+    // port with MIDI gets MIDI 1.0; a plug-in without clap.note-ports gets CLAP events on port 0.
     if (const auto* np = in->ext<clap_plugin_note_ports_t>(CLAP_EXT_NOTE_PORTS))
-        if (np->count && np->get && np->count(in->p_, true) > 0)
+    {
+        const uint32_t n = np->count && np->get ? std::min<uint32_t>(np->count(in->p_, true), 32) : 0;
+        int midiPort = -1;
+        for (uint32_t i = 0; i < n && ! in->dialect; ++i)
         {
             clap_note_port_info_t info{};
-            if (np->get(in->p_, 0, true, &info))
+            if (! np->get(in->p_, i, true, &info))
+                continue;
+            if (info.supported_dialects & CLAP_NOTE_DIALECT_CLAP)
             {
-                if (info.supported_dialects & CLAP_NOTE_DIALECT_CLAP)
-                    in->dialect = CLAP_NOTE_DIALECT_CLAP;
-                else if (info.supported_dialects & CLAP_NOTE_DIALECT_MIDI)
-                    in->dialect = CLAP_NOTE_DIALECT_MIDI;
+                in->dialect = CLAP_NOTE_DIALECT_CLAP;
+                in->notePort = static_cast<int16_t>(i);
             }
+            else if (midiPort < 0 && (info.supported_dialects & CLAP_NOTE_DIALECT_MIDI))
+                midiPort = static_cast<int>(i);
         }
-    const auto* d = in->p_->desc;
-    if (hasFeature(d, CLAP_PLUGIN_FEATURE_INSTRUMENT))
+        if (! in->dialect && midiPort >= 0)
+        {
+            in->dialect = CLAP_NOTE_DIALECT_MIDI;
+            in->notePort = static_cast<int16_t>(midiPort);
+        }
+    }
+    else if (instrumentFeature)
+    {
+        in->dialect = CLAP_NOTE_DIALECT_CLAP;
+        in->legacyNotes = true;
+    }
+    in->readPorts();
+    if (instrumentFeature)
         in->role = Role::Instrument;
-    else if (hasFeature(d, CLAP_PLUGIN_FEATURE_AUDIO_EFFECT) || in->mainIn >= 0)
+    else if (effectFeature)
         in->role = Role::Effect;
     else if (in->dialect)
         in->role = Role::Instrument;
+    else if (in->mainIn >= 0)
+        in->role = Role::Effect;
     return in;
+}
+
+void Instance::readPorts()
+{
+    hasPorts = kit::readPorts(p_, ports);
+    if (! hasPorts) // SPEC 3: a plug-in MUST have clap.audio-ports; a host may keep a legacy stereo fallback
+    {
+        ports = {};
+        ports.out.push_back({0, 2, CLAP_AUDIO_PORT_IS_MAIN, "legacy out"});
+        if (hasFeature(p_->desc, CLAP_PLUGIN_FEATURE_AUDIO_EFFECT))
+            ports.in.push_back({0, 2, CLAP_AUDIO_PORT_IS_MAIN, "legacy in"});
+    }
+    mainIn = mainOut = -1;
+    for (std::size_t i = 0; i < ports.in.size(); ++i)
+        if (mainIn < 0 && (ports.in[i].flags & CLAP_AUDIO_PORT_IS_MAIN))
+            mainIn = static_cast<int>(i);
+    for (std::size_t i = 0; i < ports.out.size(); ++i)
+        if (mainOut < 0 && (ports.out[i].flags & CLAP_AUDIO_PORT_IS_MAIN))
+            mainOut = static_cast<int>(i);
+    if (mainIn < 0 && ! ports.in.empty())
+        mainIn = 0;
+    if (mainOut < 0 && ! ports.out.empty())
+        mainOut = 0;
+}
+
+void Instance::pump()
+{
+    host_->pump(p_);
+    if (host_->restartRequests.load() > restartsHonoured)
+    {
+        restartsHonoured = host_->restartRequests.load();
+        const bool was = active_;
+        if (was)
+            deactivate();
+        readPorts();
+        params();
+        if (was)
+            activate();
+    }
 }
 
 Instance::~Instance()
@@ -243,6 +296,11 @@ bool Instance::activate()
         return false;
     }
     active_ = true;
+    // SPEC 3.6: the latency reported after each activation; SPEC 11.1: the tail.
+    const auto* lat = ext<clap_plugin_latency_t>(CLAP_EXT_LATENCY);
+    latency = lat && lat->get ? lat->get(p_) : 0;
+    const auto* t = ext<clap_plugin_tail_t>(CLAP_EXT_TAIL);
+    tail = t && t->get ? t->get(p_) : 0;
     return true;
 }
 
@@ -251,7 +309,7 @@ void Instance::deactivate()
     if (active_)
         p_->deactivate(p_);
     active_ = false;
-    pump();
+    host_->pump(p_);
 }
 
 std::vector<Instance::Param> Instance::params() const
@@ -497,15 +555,18 @@ Audio render(Instance& in, const Scenario& scenario, const RenderOptions& opt)
                         const uint16_t type = e.type == Ev::NoteOn    ? CLAP_EVENT_NOTE_ON
                                               : e.type == Ev::NoteOff ? CLAP_EVENT_NOTE_OFF
                                                                       : CLAP_EVENT_NOTE_CHOKE;
-                        list.note(type, t, static_cast<int16_t>(e.key), e.id, e.type == Ev::NoteOn ? e.value : 0.0);
+                        const bool wildcard = e.type != Ev::NoteOn && e.key < 0 && e.id < 0; // SPEC 4.5: all -1
+                        list.note(type, t, static_cast<int16_t>(e.key), e.id, e.type == Ev::NoteOn ? e.value : 0.0,
+                                  wildcard ? -1 : 0, wildcard ? -1 : in.notePort);
                     }
                     else if (e.type == Ev::NoteOn)
                         list.midi(t, 0x90, static_cast<uint8_t>(e.key & 0x7f),
-                                  static_cast<uint8_t>(std::clamp(static_cast<int>(std::lround(e.value * 127)), 1, 127)));
+                                  static_cast<uint8_t>(std::clamp(static_cast<int>(std::lround(e.value * 127)), 1, 127)),
+                                  static_cast<uint16_t>(in.notePort));
                     else if (e.key < 0) // SPEC 4.5: all-notes-off CC 123, choke (all-sound-off) CC 120
-                        list.midi(t, 0xB0, e.type == Ev::NoteOff ? 123 : 120, 0);
+                        list.midi(t, 0xB0, e.type == Ev::NoteOff ? 123 : 120, 0, static_cast<uint16_t>(in.notePort));
                     else
-                        list.midi(t, 0x80, static_cast<uint8_t>(e.key & 0x7f), 64);
+                        list.midi(t, 0x80, static_cast<uint8_t>(e.key & 0x7f), 64, static_cast<uint16_t>(in.notePort));
                     break;
                 }
             }
@@ -630,19 +691,23 @@ Audio render(Instance& in, const Scenario& scenario, const RenderOptions& opt)
             played += playing ? n : 0;
             pos += n;
 
+            if (host.tailChanges.exchange(0) > 0) // SPEC 11.1: re-read the tail after clap_host_tail.changed
+                if (const auto* te = in.ext<clap_plugin_tail_t>(CLAP_EXT_TAIL))
+                    in.tail = te->get ? te->get(plugin) : 0;
+            // Quiet: output peak at most 1e-6, no note held and (an effect) silent input.
+            const bool quiet = blockPeak <= kSilence && held.empty() && ! inputSounds;
+            quietFrames = quiet ? quietFrames + n : 0;
             if (! opt.sleep)
                 continue;
             bool sleep = false;
-            const bool quiet = blockPeak <= kSilence && held.empty();
-            if (status == CLAP_PROCESS_SLEEP)
+            if (status == CLAP_PROCESS_SLEEP) // SPEC 11.1: until a wake
                 sleep = true;
-            else if (status == CLAP_PROCESS_CONTINUE_IF_NOT_QUIET || status == CLAP_PROCESS_TAIL)
+            else if (status == CLAP_PROCESS_CONTINUE_IF_NOT_QUIET) // after one quiet block
                 sleep = quiet;
-            else
-            {
-                quietFrames = quiet ? quietFrames + n : 0;
-                sleep = quietFrames >= frames(5.0); // SPEC 11.1: about 5 s of quiet output
-            }
+            else if (status == CLAP_PROCESS_TAIL) // after clap.tail frames of quiet; never for an infinite tail
+                sleep = quiet && in.tail < 0x7fffffffu && quietFrames >= std::max<uint64_t>(in.tail, n);
+            else // CONTINUE: after 3450 blocks of 64 frames of quiet (SPEC 11.1, a departure from CLAP)
+                sleep = quietFrames >= kContinueQuietFrames;
             if (sleep && pos < scenario.length)
             {
                 plugin->stop_processing(plugin); // SPEC 10.2: before the plug-in sleeps

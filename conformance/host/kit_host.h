@@ -78,7 +78,13 @@ class AudioThread
 class Host
 {
   public:
-    Host(bool offerExtensions, std::thread::id mainThread, std::thread::id audioThread);
+    enum class Offer
+    {
+        All,          // every host extension the kit has
+        LogAndParams, // only clap.log and clap.params, the two a plug-in may depend on, and other host strings
+        None
+    };
+    Host(Offer offer, std::thread::id mainThread, std::thread::id audioThread);
     Host(const Host&) = delete;
     Host& operator=(const Host&) = delete;
     const clap_host_t* clap() const { return &host_; }
@@ -95,7 +101,7 @@ class Host
     // Calls on_main_thread if the plug-in asked for it. Main thread only.
     void pump(const clap_plugin_t* plugin);
 
-    bool offersExtensions() const { return offer_; }
+    Offer offer() const { return offer_; }
     std::thread::id mainThread() const { return main_; }
     std::thread::id audioThread() const { return audio_; }
 
@@ -106,7 +112,7 @@ class Host
   private:
     static const void* getExtension(const clap_host_t* h, const char* id);
     clap_host_t host_{};
-    bool offer_;
+    Offer offer_;
     std::thread::id main_, audio_;
     std::mutex lock_;
     std::vector<std::string> log_, threadErrors_;

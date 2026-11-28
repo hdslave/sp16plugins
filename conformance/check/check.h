@@ -22,7 +22,8 @@ constexpr uint32_t kMaxBlock = 64; // SPEC 3.2
 // Float rounding that depends on how a loop is split (vector tails, summation order) stays far below that, while real
 // block-size dependence (events moved to a block start, per-block smoothing or control rate) shows up far above it.
 constexpr double kSameTolerance = 1e-4;
-constexpr double kSilence = 1e-6;  // the host's "quiet output" for sleep (SPEC 11.1): peak below -120 dBFS
+constexpr double kSilence = 1e-6;  // the host's "quiet output" for sleep (SPEC 11.1): peak at most -120 dBFS
+constexpr uint64_t kContinueQuietFrames = 3450ull * 64; // SPEC 11.1: CONTINUE may stop after 3450 64-frame blocks
 constexpr double kSounding = 1e-4; // "would have sounded" (SPEC 11.1): peak above -80 dBFS
 
 enum class Status
@@ -80,7 +81,8 @@ class Instance
 {
   public:
     ~Instance();
-    static std::unique_ptr<Instance> create(Session& s, const std::string& id, bool hostExtensions = true);
+    static std::unique_ptr<Instance> create(Session& s, const std::string& id,
+                                            kit::Host::Offer offer = kit::Host::Offer::All);
     const clap_plugin_t* plugin() const { return p_; }
     kit::Host& host() { return *host_; }
     Session& session() { return s_; }
@@ -91,10 +93,13 @@ class Instance
             e = static_cast<const T*>(p_->get_extension(p_, compat));
         return e;
     }
-    bool activate();   // activate(44100, 1, 64); reports a failure
+    bool activate();   // activate(44100, 1, 64), then reads latency and tail; reports a failure
     void deactivate(); // main thread
     bool active() const { return active_; }
-    void pump() { host_->pump(p_); }
+    // Main-thread housekeeping: on_main_thread when asked, and request_restart (SPEC 3.6): deactivate, re-read the
+    // ports, note ports, latency and parameters, activate again.
+    void pump();
+    void readPorts();
 
     // Parameters (main thread).
     struct Param
@@ -107,9 +112,14 @@ class Instance
     double value(clap_id id) const;
 
     kit::Ports ports;
-    bool hasPorts = false;
-    int mainIn = -1, mainOut = -1;
-    uint32_t dialect = 0; // CLAP_NOTE_DIALECT_CLAP or _MIDI, 0 without a usable note input
+    bool hasPorts = false;      // false: no clap.audio-ports (the legacy stereo fallback is used)
+    int mainIn = -1, mainOut = -1; // the IS_MAIN port, else port 0 (SPEC 3)
+    uint32_t dialect = 0;       // CLAP_NOTE_DIALECT_CLAP or _MIDI, 0 without a usable note input (SPEC 4.1)
+    int16_t notePort = 0;       // the note port the notes go to
+    bool legacyNotes = false;   // no clap.note-ports: CLAP events on port 0
+    uint32_t latency = 0;       // clap.latency after the last activation
+    uint32_t tail = 0;          // clap.tail (0 without it); re-read after clap_host_tail.changed
+    int restartsHonoured = 0;
     Role role = Role::Other;
     std::string id;
 
