@@ -1,0 +1,105 @@
+# SPDX-License-Identifier: MIT
+#
+# A cross toolchain for SIXTEEN CLAP plug-ins on the SP-16 (SPEC 1.3): GCC for 32-bit ARMv7-A (Cortex-A9 with NEON,
+# the softfp calling convention) against a glibc 2.13 sysroot from Debian 7 "wheezy" armel, so that what it builds
+# needs no newer C library than the unit has.
+#
+#   /opt/sp16/toolchain   binutils and GCC for C and C++, commands prefixed arm-linux-gnueabi-
+#   /opt/sp16/sysroot     wheezy armel's libc6, libc6-dev and linux-libc-dev
+#   qemu-arm              runs ARM programs (a cross-built checker, tests) on the build machine
+#   sixteen-check-glibc   lists a binary's libraries and glibc versions and fails on any the unit lacks
+#   cmake, ninja, python3 for the template (template/cmake/sixteen-unit.cmake, template/package.sh)
+#
+#   docker build -t sixteen-toolchain toolchain
+#
+# STATUS: written, not yet built or tested. The template's unit build was checked in another image with the same
+# paths, GCC 11.4.0 and a wheezy glibc 2.13 sysroot. Building this one downloads Debian packages from
+# archive.debian.org and the GNU sources from ftp.gnu.org, and compiles GCC (allow an hour or more).
+FROM debian:bookworm-slim
+
+ARG BINUTILS_VERSION=2.40
+ARG GCC_VERSION=11.4.0
+# Optional SHA-256 sums of the two GNU tarballs. Set them once you have checked a download: the GPG check below takes
+# its keyring from the same server as the sources.
+ARG BINUTILS_SHA256=
+ARG GCC_SHA256=
+ARG DEBIAN_ARCHIVE=http://archive.debian.org/debian
+ARG JOBS=3
+
+ENV TARGET=arm-linux-gnueabi \
+    PREFIX=/opt/sp16/toolchain \
+    SYSROOT=/opt/sp16/sysroot
+
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends \
+      build-essential bison flex texinfo file wget ca-certificates xz-utils gpgv \
+      libgmp-dev libmpfr-dev libmpc-dev zlib1g-dev \
+      debootstrap debian-archive-keyring \
+      cmake ninja-build python3 qemu-user \
+ && rm -rf /var/lib/apt/lists/*
+
+# 1. The sysroot. debootstrap --foreign only downloads and unpacks; it never runs ARM code. The three packages a
+#    sysroot needs are then unpacked from its download folder. Wheezy's archive keys have expired, so the Release file
+#    is checked against Debian's keyring of retired keys. Absolute symbolic links (libm.so -> /lib/...) are made
+#    relative, so they point inside the sysroot rather than at the build machine's own libraries.
+RUN debootstrap --foreign --arch=armel --variant=minbase \
+      --keyring=/usr/share/keyrings/debian-archive-removed-keys.gpg \
+      --include=libc6-dev,linux-libc-dev wheezy /tmp/wheezy "$DEBIAN_ARCHIVE" \
+ && mkdir -p "$SYSROOT" \
+ && for package in libc6 libc6-dev linux-libc-dev; do \
+      dpkg-deb -x /tmp/wheezy/var/cache/apt/archives/${package}_*_armel.deb "$SYSROOT"; \
+    done \
+ && cd "$SYSROOT" \
+ && find . -type l -lname '/*' | while read -r link; do ln -sfnr "$SYSROOT$(readlink "$link")" "$link"; done \
+ && test -f "$SYSROOT/lib/arm-linux-gnueabi/libc-2.13.so" \
+ && rm -rf /tmp/wheezy
+
+# 2. The GNU sources, checked against their signatures.
+RUN cd /tmp \
+ && wget -q https://ftp.gnu.org/gnu/gnu-keyring.gpg \
+      https://ftp.gnu.org/gnu/binutils/binutils-$BINUTILS_VERSION.tar.xz \
+      https://ftp.gnu.org/gnu/binutils/binutils-$BINUTILS_VERSION.tar.xz.sig \
+      https://ftp.gnu.org/gnu/gcc/gcc-$GCC_VERSION/gcc-$GCC_VERSION.tar.xz \
+      https://ftp.gnu.org/gnu/gcc/gcc-$GCC_VERSION/gcc-$GCC_VERSION.tar.xz.sig \
+ && gpgv --keyring /tmp/gnu-keyring.gpg binutils-$BINUTILS_VERSION.tar.xz.sig binutils-$BINUTILS_VERSION.tar.xz \
+ && gpgv --keyring /tmp/gnu-keyring.gpg gcc-$GCC_VERSION.tar.xz.sig gcc-$GCC_VERSION.tar.xz \
+ && if [ -n "$BINUTILS_SHA256" ]; then echo "$BINUTILS_SHA256  binutils-$BINUTILS_VERSION.tar.xz" | sha256sum -c; fi \
+ && if [ -n "$GCC_SHA256" ]; then echo "$GCC_SHA256  gcc-$GCC_VERSION.tar.xz" | sha256sum -c; fi \
+ && tar -xJf binutils-$BINUTILS_VERSION.tar.xz \
+ && tar -xJf gcc-$GCC_VERSION.tar.xz \
+ && rm -f *.tar.xz *.sig gnu-keyring.gpg
+
+# 3. binutils for the target, looking for libraries in the sysroot.
+RUN mkdir /tmp/build-binutils && cd /tmp/build-binutils \
+ && /tmp/binutils-$BINUTILS_VERSION/configure --target=$TARGET --prefix=$PREFIX --with-sysroot=$SYSROOT \
+      --disable-nls --disable-werror --disable-multilib \
+ && make -j$JOBS \
+ && make install \
+ && rm -rf /tmp/build-binutils /tmp/binutils-$BINUTILS_VERSION
+
+# 4. GCC, C and C++, built against the finished glibc of the sysroot in one pass. The defaults match SPEC 1.3; the
+#    template's toolchain file passes the same flags again, so a plug-in does not depend on them. --enable-multiarch
+#    makes GCC look in wheezy's lib/arm-linux-gnueabi folders.
+ENV PATH=$PREFIX/bin:$PATH
+RUN mkdir /tmp/build-gcc && cd /tmp/build-gcc \
+ && /tmp/gcc-$GCC_VERSION/configure --target=$TARGET --prefix=$PREFIX --with-sysroot=$SYSROOT \
+      --enable-languages=c,c++ \
+      --with-arch=armv7-a --with-tune=cortex-a9 --with-fpu=neon --with-float=softfp \
+      --with-glibc-version=2.13 \
+      --enable-multiarch --enable-threads=posix --enable-shared --enable-__cxa_atexit \
+      --disable-multilib --disable-nls --disable-bootstrap --disable-libsanitizer --disable-libquadmath \
+      --disable-libitm --disable-libvtv --disable-libssp --disable-libgomp --disable-libstdcxx-pch \
+ && make -j$JOBS all-gcc all-target-libgcc all-target-libstdc++-v3 \
+ && make install-gcc install-target-libgcc install-target-libstdc++-v3 \
+ && rm -rf /tmp/build-gcc /tmp/gcc-$GCC_VERSION
+
+# 5. The check script, and a smoke test: a C++ shared object with the template's flags needs nothing newer than 2.13.
+COPY sixteen-check-glibc /usr/local/bin/sixteen-check-glibc
+RUN chmod 755 /usr/local/bin/sixteen-check-glibc \
+ && printf '#include <string>\nextern "C" __attribute__((visibility("default"))) int probe(int n) { return (int)std::to_string(n).size(); }\n' > /tmp/probe.cpp \
+ && $TARGET-g++ -march=armv7-a -mtune=cortex-a9 -mfpu=neon -mfloat-abi=softfp -fPIC -shared \
+      -static-libstdc++ -static-libgcc -o /tmp/probe.so /tmp/probe.cpp \
+ && sixteen-check-glibc /tmp/probe.so \
+ && rm -f /tmp/probe.cpp /tmp/probe.so
+
+WORKDIR /work
