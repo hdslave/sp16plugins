@@ -607,7 +607,7 @@ Audio render(Instance& in, const Scenario& scenario, const RenderOptions& opt)
             clap_event_transport_t tr{};
             tr.header = {sizeof(clap_event_transport_t), 0, CLAP_CORE_EVENT_SPACE_ID, CLAP_EVENT_TRANSPORT, 0};
             tr.flags = CLAP_TRANSPORT_HAS_TEMPO | CLAP_TRANSPORT_HAS_BEATS_TIMELINE | CLAP_TRANSPORT_HAS_TIME_SIGNATURE |
-                       (playing ? CLAP_TRANSPORT_IS_PLAYING : 0u);
+                       (playing ? static_cast<uint32_t>(CLAP_TRANSPORT_IS_PLAYING) : 0u);
             const double beats = static_cast<double>(played) * scenario.tempo / 60.0 / kRate;
             tr.tempo = scenario.tempo;
             tr.tempo_inc = 0;

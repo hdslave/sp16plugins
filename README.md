@@ -29,9 +29,16 @@ runtime, `clap_entry` only), ship it as the release ZIP of section 2.5, and offe
 
 ## For host authors
 
-Implement [SPEC.md](SPEC.md) and keep to the CLAP 1.2 thread rules (section 10). A conformance kit, a strict test
-plug-in a host runs to prove it follows the rules and a checker a plug-in runs to prove it works in any host that
-does, is planned for version 0.2.
+Implement [SPEC.md](SPEC.md) and keep to the CLAP 1.2 thread rules (section 10). Then prove it with the conformance
+kit in [conformance/](conformance/README.md):
+
+- load `sixteen-conformance.clap` (four strict plug-ins: an instrument with state, presets and both screen versions, a
+  parameters-only instrument with a MIDI note port, a stereo and a mono effect) in your host's test suite, drive it
+  as a user would, and read `sixteen_conformance_report()`: every rule your host broke, with its SPEC section;
+- run `sixteen-check` on the plug-ins you ship or test with, to see what they rely on.
+
+For plug-in authors the same kit has `sixteen-check <file.clap> --unit`, which drives every plug-in in the file as a
+strict host and checks the binary for the unit; run it in CI under `qemu-arm` in the SP-16 toolchain image.
 
 ## Where the hosts stand (2026-11-28)
 
