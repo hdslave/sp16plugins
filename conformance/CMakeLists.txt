@@ -47,6 +47,8 @@ set(SIXTEEN_BROKEN_VARIANTS
     "preset|CONF_BROKEN_PRESET|8.1"
     "knobs|CONF_BROKEN_KNOBS|6.3"
     "choke|CONF_BROKEN_CHOKE|4.4,4.5"
+    "choke-release|CONF_BROKEN_CHOKE_RELEASE|4.4,4.5"
+    "echo|CONF_GOOD_ECHO|"
     "v1-paint|CONF_BROKEN_V1_PAINT|9.2")
 set(SIXTEEN_BROKEN_TARGETS "")
 foreach(variant IN LISTS SIXTEEN_BROKEN_VARIANTS)
@@ -107,15 +109,21 @@ foreach(variant IN LISTS SIXTEEN_BROKEN_VARIANTS)
            --expect-warn "${warnings}" $<TARGET_FILE:sixteen_conformance_broken_${cname}>)
 endforeach()
 if(CMAKE_CROSSCOMPILING)
-  # Only the unit's binary checks see the extra export.
+  # Only the unit's binary checks see these: one export too many (SPEC 1.2), and code built for VFPv4 (SPEC 1.3).
   add_test(NAME check-broken-export COMMAND sixteen-check ${SIXTEEN_CHECK_ARGS} --expect-fail 1.2
            $<TARGET_FILE:sixteen_conformance_broken_export>)
+  sixteen_conformance_plugin(sixteen_conformance_broken_vfpv4 sixteen-conformance-broken-vfpv4 CONF_BROKEN_NONE exports)
+  target_compile_options(sixteen_conformance_broken_vfpv4 PRIVATE -mfpu=neon-vfpv4)
+  add_test(NAME check-broken-vfpv4 COMMAND sixteen-check ${SIXTEEN_CHECK_ARGS} --expect-fail 1.3
+           $<TARGET_FILE:sixteen_conformance_broken_vfpv4>)
 endif()
 # Each broken host mode shows up in the strict plug-in's report; "good" shows nothing.
 set(SIXTEEN_BAD_HOST_MODES good init-twice deinit-live no-deinit process-main activate-audio no-start
     deactivate-processing held-note activate-args big-block unsorted midi-to-clap clap-to-midi no-transport
-    transport-event-only transport-flags wildcard-partial latency-not-read restart-ignored param-late gesture flush-main-active render-after-close render-unrequested canvas-size v1-with-v2
-    touch-outside foreign-preset input-not-silent velocity note-id-reused off-unknown-id)
+    transport-event-only transport-flags steady-time-backwards wildcard-partial latency-not-read restart-ignored
+    param-mod-unmodulatable gesture flush-main-active render-after-close render-unrequested canvas-size v1-with-v2
+    input-after-close destroy-open unnamed-preset touch-outside foreign-preset input-not-silent velocity note-id-reused
+    off-unknown-id no-host-extensions)
 foreach(mode IN LISTS SIXTEEN_BAD_HOST_MODES)
   add_test(NAME bad-host-${mode} COMMAND sixteen-bad-host $<TARGET_FILE:sixteen_conformance> ${mode})
 endforeach()

@@ -290,6 +290,8 @@ int main(int argc, char** argv)
             o.groups = splitList(value());
         else if (a == "-j")
             o.jobs = std::atoi(value().c_str());
+        else if (a.size() > 2 && a.compare(0, 2, "-j") == 0)
+            o.jobs = std::atoi(a.c_str() + 2);
         else if (a == "--timeout")
             o.timeout = std::atoi(value().c_str());
         else if (a == "--no-fork")
@@ -329,7 +331,7 @@ int main(int argc, char** argv)
             return usage();
         }
 
-    std::printf("sixteen-check %s (SIXTEEN CLAP standard 0.1)\nfile: %s\n", kVersion, o.path.c_str());
+    std::printf("sixteen-check %s (SIXTEEN CLAP standard 0.2)\nfile: %s\n", kVersion, o.path.c_str());
     Printed printed;
     ElfReport elf;
     if (o.unit)

@@ -228,15 +228,19 @@ ElfReport checkUnitBinary(const std::string& path)
             const std::string archName = arch < 18 ? archNames[arch] : "#" + std::to_string(arch);
             std::string cpu = "CPU arch " + archName + ", FP arch " + std::to_string(fp) + ", Advanced SIMD " +
                               std::to_string(simd);
+            // SPEC 1.3: VFPv4 (fused multiply-add) and ARMv8 instructions are not allowed. The build attributes say
+            // what the compiler was allowed to use; the instructions themselves are not scanned.
             if (arch > 10 || fp > 4 || simd > 1)
-                add("WARN", "1.3",
-                    cpu + ": more than the unit's Cortex-A9 has (ARMv7-A, VFPv3, NEONv1); SPEC 1.3 does not name the CPU");
+                add("FAIL", "1.3",
+                    cpu + ": built for more than the unit's Cortex-A9 (ARMv7-A, VFPv3, NEONv1): VFPv4 or ARMv8 code may be in it");
             else
-                add("INFO", "1.3", cpu);
+                add("PASS", "1.3", cpu + ": within ARMv7-A, VFPv3 and NEON (from the build attributes; instructions not scanned)");
         }
     }
     else
-        add("WARN", "1.3", "no .ARM.attributes section: the float ABI is known only from the ELF header");
+        add("WARN", "1.3",
+            "no .ARM.attributes section: the float ABI is known only from the ELF header, and whether the code uses VFPv4 "
+            "or ARMv8 instructions cannot be told (instructions are not scanned)");
 
     // Libraries.
     std::set<std::string> needed;

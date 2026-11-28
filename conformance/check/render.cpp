@@ -237,7 +237,7 @@ std::unique_ptr<Instance> Instance::create(Session& s, const std::string& id, ki
 void Instance::readPorts()
 {
     hasPorts = kit::readPorts(p_, ports);
-    if (! hasPorts) // SPEC 3: a plug-in MUST have clap.audio-ports; a host may keep a legacy stereo fallback
+    if (! hasPorts) // SPEC 3.3: a plug-in MUST have clap.audio-ports; a host may keep a legacy stereo fallback
     {
         ports = {};
         ports.out.push_back({0, 2, CLAP_AUDIO_PORT_IS_MAIN, "legacy out"});
@@ -296,7 +296,7 @@ bool Instance::activate()
         return false;
     }
     active_ = true;
-    // SPEC 3.6: the latency reported after each activation; SPEC 11.1: the tail.
+    // SPEC 3.6: the latency reported after each activation; SPEC 11.3: the tail.
     const auto* lat = ext<clap_plugin_latency_t>(CLAP_EXT_LATENCY);
     latency = lat && lat->get ? lat->get(p_) : 0;
     const auto* t = ext<clap_plugin_tail_t>(CLAP_EXT_TAIL);
@@ -483,9 +483,9 @@ Audio render(Instance& in, const Scenario& scenario, const RenderOptions& opt)
     if (scenario.finalChoke && notes && scenario.length > 0)
         events.push_back({scenario.length - 1, Ev::Choke, -1, -1});
     std::stable_sort(events.begin(), events.end(), [](const Event& x, const Event& y) { return x.frame < y.frame; });
-    std::set<uint64_t> boundaries; // block starts the host keeps for its own edits (SPEC 6.1: frame 0)
+    std::set<uint64_t> boundaries; // the transport changes at a block start (SPEC 5: it describes frame 0)
     for (const auto& e : events)
-        if (e.type != Ev::NoteOn && e.type != Ev::NoteOff && e.type != Ev::Choke)
+        if (e.type == Ev::Play || e.type == Ev::Stop)
             boundaries.insert(e.frame);
 
     kit::Buffers buffers;
@@ -571,7 +571,7 @@ Audio render(Instance& in, const Scenario& scenario, const RenderOptions& opt)
                 }
             }
             if (playing && ! wasPlaying)
-                wake = true; // SPEC 11.2: the transport starting
+                wake = true; // SPEC 11.5: the transport starting
 
             // Audio inputs.
             bool inputSounds = false;
@@ -592,16 +592,16 @@ Audio render(Instance& in, const Scenario& scenario, const RenderOptions& opt)
                             v = channels == 1 ? 0.5f * (testSignal(f, 0) + testSignal(f, 1)) // SPEC 3.5
                                               : testSignal(f, c);
                         d[i] = v;
-                        zero = zero && v == 0.0f;
+                        zero = zero && std::fabs(v) <= kSilence; // SPEC 11: silent input is at most 1e-6
                     }
-                    if (zero && c < 64)
-                        mask |= 1ull << c;
+                    if (zero && c < 64 && std::all_of(d, d + n, [](float x) { return x == 0.0f; }))
+                        mask |= 1ull << c; // constant_mask only for exact silence
                     inputSounds = inputSounds || ! zero;
                 }
                 buffers.inputs()[p].constant_mask = mask; // SPEC 3.4: silence with constant_mask set
             }
             if (inputSounds)
-                wake = true; // SPEC 11.2: an effect's input that is not silent
+                wake = true; // SPEC 11.5: an effect's input that is not silent
 
             // The transport for frame 0 of the block (SPEC 5).
             clap_event_transport_t tr{};
@@ -691,7 +691,7 @@ Audio render(Instance& in, const Scenario& scenario, const RenderOptions& opt)
             played += playing ? n : 0;
             pos += n;
 
-            if (host.tailChanges.exchange(0) > 0) // SPEC 11.1: re-read the tail after clap_host_tail.changed
+            if (host.tailChanges.exchange(0) > 0) // SPEC 11.3: re-read the tail after clap_host_tail.changed
                 if (const auto* te = in.ext<clap_plugin_tail_t>(CLAP_EXT_TAIL))
                     in.tail = te->get ? te->get(plugin) : 0;
             // Quiet: output peak at most 1e-6, no note held and (an effect) silent input.
@@ -702,11 +702,11 @@ Audio render(Instance& in, const Scenario& scenario, const RenderOptions& opt)
             bool sleep = false;
             if (status == CLAP_PROCESS_SLEEP) // SPEC 11.1: until a wake
                 sleep = true;
-            else if (status == CLAP_PROCESS_CONTINUE_IF_NOT_QUIET) // after one quiet block
+            else if (status == CLAP_PROCESS_CONTINUE_IF_NOT_QUIET) // SPEC 11.2: after one quiet block
                 sleep = quiet;
-            else if (status == CLAP_PROCESS_TAIL) // after clap.tail frames of quiet; never for an infinite tail
+            else if (status == CLAP_PROCESS_TAIL) // SPEC 11.3: clap.tail frames of quiet; never an infinite tail
                 sleep = quiet && in.tail < 0x7fffffffu && quietFrames >= std::max<uint64_t>(in.tail, n);
-            else // CONTINUE: after 3450 blocks of 64 frames of quiet (SPEC 11.1, a departure from CLAP)
+            else // CONTINUE: after 3450 blocks of 64 frames of quiet (SPEC 11.4, a departure from CLAP)
                 sleep = quietFrames >= kContinueQuietFrames;
             if (sleep && pos < scenario.length)
             {

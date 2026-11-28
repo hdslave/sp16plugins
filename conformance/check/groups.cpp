@@ -206,7 +206,7 @@ void groupDiscover(Session& s)
         add(s, Status::Info, "8.1", "", "the file has a preset discovery factory");
 }
 
-// ---- 3, 4.1, 6, 13.3: ports, parameters, remote controls, activation ------------------------------------------
+// ---- 3, 4.1, 6, 14: ports, parameters, remote controls, activation, the host extensions a plug-in may require -----
 
 void groupBasics(Session& s, const std::string& id)
 {
@@ -221,20 +221,23 @@ void groupBasics(Session& s, const std::string& id)
             : in->dialect == CLAP_NOTE_DIALECT_MIDI ? "MIDI dialect"
                                                     : "none"));
 
-    // 3.3 main output
+    // 3.3 audio ports, 3.4 / 3.5 the main output
+    const char* outSection = in->role == Role::Effect ? "3.5" : "3.4";
     if (! in->hasPorts)
-        add(s, Status::Fail, "3.3", id, "no clap.audio-ports (SPEC 3: MUST); checked with a legacy stereo fallback");
+        add(s, Status::Fail, "3.3", id, "no clap.audio-ports (SPEC 3.3: MUST); checked with a legacy stereo fallback");
+    else
+        add(s, Status::Pass, "3.3", id, "clap.audio-ports; the main ports are IS_MAIN, else port 0");
     if (ports.out.empty())
-        add(s, Status::Fail, "3.3", id, "no audio output port");
+        add(s, Status::Fail, outSection, id, "no audio output port");
     else
     {
         const auto& out = ports.out[static_cast<std::size_t>(in->mainOut)];
         if (out.channels == 1 || out.channels == 2)
-            add(s, Status::Pass, "3.3", id, fmt("main output \"%s\", %u channel(s)", out.name.c_str(), out.channels));
+            add(s, Status::Pass, outSection, id, fmt("main output \"%s\", %u channel(s)", out.name.c_str(), out.channels));
         else
-            add(s, Status::Fail, "3.3", id, fmt("main output has %u channels (SPEC 3.3: 1 or 2)", out.channels));
+            add(s, Status::Fail, outSection, id, fmt("main output has %u channels (1 or 2)", out.channels));
         if (ports.out.size() > 1)
-            add(s, Status::Warn, "3.3", id, fmt("%zu output ports; SPEC 3.3 names one (hosts use the main one)", ports.out.size()));
+            add(s, Status::Info, "3.3", id, fmt("%zu output ports; only the main one is heard", ports.out.size()));
     }
     // 3.4 / 3.5 inputs
     if (in->role == Role::Effect)
@@ -248,7 +251,7 @@ void groupBasics(Session& s, const std::string& id)
                 fmt("main input with %u channel(s)%s", ch, ch == 1 ? " (fed (L + R) / 2)" : ""));
         }
         if (ports.in.size() > 1)
-            add(s, Status::Info, "3.5", id, fmt("%zu other input(s), fed silence", ports.in.size() - 1));
+            add(s, Status::Info, "3.3", id, fmt("%zu other input(s), fed silence", ports.in.size() - 1));
     }
     else if (! ports.in.empty())
         add(s, Status::Info, "3.4", id, fmt("an instrument with %zu audio input(s): fed silence with constant_mask set", ports.in.size()));
@@ -315,11 +318,15 @@ void groupBasics(Session& s, const std::string& id)
             }
             params.push_back({info, v});
         }
-        int automatable = 0, readonly = 0;
+        int automatable = 0, readonly = 0, pageable = 0;
         for (const auto& p : params)
         {
             automatable += (p.info.flags & CLAP_PARAM_IS_AUTOMATABLE) ? 1 : 0;
             readonly += (p.info.flags & CLAP_PARAM_IS_READONLY) ? 1 : 0;
+            pageable += (p.info.flags & CLAP_PARAM_IS_AUTOMATABLE) &&
+                                ! (p.info.flags & (CLAP_PARAM_IS_HIDDEN | CLAP_PARAM_IS_READONLY))
+                            ? 1
+                            : 0;
         }
         if (! bad)
             add(s, Status::Pass, "6.1", id,
@@ -329,9 +336,9 @@ void groupBasics(Session& s, const std::string& id)
         const auto* rc = in->ext<clap_plugin_remote_controls_t>(CLAP_EXT_REMOTE_CONTROLS, CLAP_EXT_REMOTE_CONTROLS_COMPAT);
         if (! rc)
             add(s, Status::Warn, "6.2", id,
-                fmt("no clap.remote-controls (SPEC 6.2: SHOULD); a host offers the %d automatable parameter(s), six per "
-                    "page (%d page(s))",
-                    automatable, (automatable + 5) / 6));
+                fmt("no clap.remote-controls (SPEC 6.2: SHOULD); a host offers the %d automatable, visible, writable "
+                    "parameter(s), six per page (%d page(s))",
+                    pageable, (pageable + 5) / 6));
         else
         {
             const uint32_t pages = rc->count ? rc->count(in->plugin()) : 0;
@@ -386,7 +393,7 @@ void groupBasics(Session& s, const std::string& id)
                 fmt("reports %u frame(s) of latency%s", in->latency,
                     in->latency > 8192 ? " (SPEC 3.6: hosts compensate at least 8192)" : ""));
         if (in->ext<clap_plugin_tail_t>(CLAP_EXT_TAIL))
-            add(s, Status::Info, "11.1", id,
+            add(s, Status::Info, "11.3", id,
                 in->tail >= 0x7fffffffu ? std::string("reports an infinite tail: a host never stops it on TAIL")
                                         : fmt("reports a tail of %u frame(s)", in->tail));
         in->deactivate();
@@ -406,14 +413,19 @@ void groupBasics(Session& s, const std::string& id)
             add(s, Status::Info, "3", id, fmt("1 s render: %llu process calls, peak %.3g", static_cast<unsigned long long>(a.calls), peak(a)));
     }
 
-    // 13.3: a host that offers only clap.log and clap.params, with other name, vendor and version strings.
+    // 14.2: a host that offers only clap.log and clap.params; 14.3: other host name, vendor, url and version strings.
     const Scenario plain = in2Scenario(s, id);
-    Audio full, bare;
-    if (renderFresh(s, id, plain, {}, full, "13.3") &&
-        renderFresh(s, id, plain, {}, bare, "13.3", {}, kit::Host::Offer::LogAndParams))
-        judgeSame(s, "13.3", id,
-                  "with a host that offers only clap.log and clap.params (and other host strings) it sounds the same",
-                  full, bare, [&](Audio& o) { return renderFresh(s, id, plain, {}, o, "13.3"); });
+    Audio full, bare, strings;
+    if (renderFresh(s, id, plain, {}, full, "14.2"))
+    {
+        const auto again = [&](Audio& o) { return renderFresh(s, id, plain, {}, o, "14.2"); };
+        if (renderFresh(s, id, plain, {}, bare, "14.2", {}, kit::Host::Offer::LogAndParams))
+            judgeSame(s, "14.2", id, "with a host that offers only clap.log and clap.params it sounds the same", full,
+                      bare, again);
+        if (renderFresh(s, id, plain, {}, strings, "14.3", {}, kit::Host::Offer::OtherStrings))
+            judgeSame(s, "14.3", id, "with other host name, vendor, url and version strings it sounds the same", full,
+                      strings, again);
+    }
 
     // 3.7: any number of instances, never activated, state-only, destroyed and made again from state at any time.
     {
@@ -644,44 +656,48 @@ void groupNotes(Session& s, const std::string& id)
         else
             add(s, Status::Fail, "4.5", id, what + " (all-notes-off) left notes sounding");
     }
-    if (renderFresh(s, id, choke, {}, c, "4.5"))
-    {
-        const uint64_t cq = quietFrom(c, thr, frames(0.8));
-        const std::string what = clap ? "NOTE_CHOKE with key -1" : "CC 120";
-        // How loud it is 20 to 200 ms after the choke, against the same time after an off for each note.
-        const double afterChoke = peak(c, frames(0.82), frames(1.0)), afterOff = e.l.empty() ? 0 : peak(e, frames(0.82), frames(1.0));
-        if (cq <= frames(0.8) + frames(0.02))
-            add(s, Status::Pass, "4.5", id, what + fmt(" silences every note at once (quiet after %.1f ms)", (cq - frames(0.8)) * 1000.0 / kRate));
-        else if (cq <= frames(0.8 + slack))
-            add(s, Status::Warn, "4.5", id,
-                what + fmt(" takes %.0f ms to become quiet (SPEC 4.5: at once); 20-200 ms after it the peak is %.3g, "
-                           "after an off for each note %.3g (%s)",
-                           (cq - frames(0.8)) * 1000.0 / kRate, afterChoke, afterOff,
-                           afterChoke < 0.5 * afterOff ? "the notes stop; an effect tail in the plug-in rings on"
-                                                       : "the choke sounds like a release"));
+    // A choke stops the voices at once, though an effect stage inside the plug-in (its reverb) may ring on (SPEC 4.5).
+    // From 4 blocks (256 frames) after the choke, over the next 1024 frames, the voices count as stopped when the
+    // level is 12 dB below the level just before the choke, or when the output differs from a release of the same
+    // notes by at least half the release's level (a choke handled like a release does not differ at all).
+    const auto judgeChoke = [&](const Audio& ch, const Audio& rel, double at, const char* section, const std::string& what) {
+        const uint64_t f = frames(at);
+        const double before = peak(ch, f > 1024 ? f - 1024 : 0, f);
+        const double after = peak(ch, f + 256, f + 256 + 1024), afterRelease = peak(rel, f + 256, f + 256 + 1024);
+        const double gap = compare(ch, rel, f + 256, f + 256 + 1024).maxAbs;
+        const uint64_t cq = quietFrom(ch, thr, f);
+        const double ms = static_cast<double>(cq - f) * 1000.0 / kRate;
+        if (before <= thr)
+            add(s, Status::Skip, section, id, what + ": nothing sounds when the choke comes");
+        else if (cq <= f + frames(0.02))
+            add(s, Status::Pass, section, id, what + fmt(" silences at once (quiet after %.1f ms)", ms));
+        else if (cq > frames(at + slack))
+            add(s, Status::Fail, section, id, what + " left notes sounding");
+        else if (after <= 0.25 * before || gap >= 0.5 * afterRelease)
+            add(s, Status::Pass, section, id,
+                what + fmt(" stops the voices at once (6-29 ms after it: peak %.3g, %.3g before; a release there peaks "
+                           "%.3g and differs by %.3g); an effect inside the plug-in rings on for %.0f ms, as SPEC 4.5 allows",
+                           after, before, afterRelease, gap, ms));
         else
-            add(s, Status::Fail, "4.5", id, what + " left notes sounding");
-    }
+            add(s, Status::Fail, section, id,
+                what + fmt(" sounds like a release (6-29 ms after it: peak %.3g, %.3g before; a release there peaks %.3g "
+                           "and differs by only %.3g; quiet after %.0f ms)",
+                           after, before, afterRelease, gap, ms));
+    };
+    if (renderFresh(s, id, choke, {}, c, "4.5") && ! e.l.empty())
+        judgeChoke(c, e, 0.8, "4.5", clap ? "NOTE_CHOKE with port, channel, key and note_id -1" : "CC 120");
 
-    // 4.4: a choke with the note's id.
+    // 4.4: a choke with the note's id, against an off with it.
     if (clap)
     {
-        Scenario ch;
-        ch.playing = false;
-        ch.length = frames(0.5 + slack + 1.0);
+        Scenario ch, rel;
+        ch.playing = rel.playing = false;
+        ch.length = rel.length = frames(0.5 + slack + 1.0);
         ch.on(0.05, 60, 5).choke(0.5, 60, 5);
-        Audio cc;
-        if (renderFresh(s, id, ch, {}, cc, "4.4"))
-        {
-            const uint64_t cq = quietFrom(cc, thr, frames(0.5));
-            if (cq <= frames(0.52))
-                add(s, Status::Pass, "4.4", id, "a NOTE_CHOKE with the note's id silences it at once");
-            else if (cq <= frames(0.5 + slack))
-                add(s, Status::Warn, "4.4", id,
-                    fmt("a NOTE_CHOKE with the note's id takes %.0f ms to silence it", (cq - frames(0.5)) * 1000.0 / kRate));
-            else
-                add(s, Status::Fail, "4.4", id, "a NOTE_CHOKE with the note's id left it sounding");
-        }
+        rel.on(0.05, 60, 5).off(0.5, 60, 5);
+        Audio cc, rr;
+        if (renderFresh(s, id, ch, {}, cc, "4.4") && renderFresh(s, id, rel, {}, rr, "4.4"))
+            judgeChoke(cc, rr, 0.5, "4.4", "a NOTE_CHOKE with the note's id");
     }
 
     // 4.3: the edges of the key and velocity ranges.
@@ -746,15 +762,29 @@ void groupState(Session& s, const std::string& id)
     std::map<clap_id, std::string> names;
     for (const auto& p : a->params())
         names[p.info.id] = p.info.name;
+    int sprung = 0;
+    std::string sprungNames;
+    std::map<clap_id, double> defaults;
+    for (const auto& p : a->params())
+        defaults[p.info.id] = p.info.default_value;
     for (const auto& [pid, v] : edits)
     {
         const double got = a->value(pid);
-        if (! (std::fabs(got - v) <= 1e-6 * std::max(1.0, std::fabs(v))))
+        if (std::fabs(got - v) <= 1e-6 * std::max(1.0, std::fabs(v)))
+            continue;
+        if (got == defaults[pid]) // back at its default by itself: a momentary trigger
         {
-            if (unseen++ < 4)
-                example += (example.empty() ? "" : "; ") + fmt("%u \"%s\": set %g, get_value %g", pid, names[pid].c_str(), v, got);
+            if (sprung++ < 4)
+                sprungNames += (sprungNames.empty() ? "" : ", ") + fmt("%u \"%s\"", pid, names[pid].c_str());
         }
+        else if (unseen++ < 4)
+            example += (example.empty() ? "" : "; ") + fmt("%u \"%s\": set %g, get_value %g", pid, names[pid].c_str(), v, got);
     }
+    if (sprung)
+        add(s, Status::Warn, "6.6", id,
+            fmt("%d parameter(s) spring back to their default after an edit (%s): momentary triggers, which a host saves "
+                "at rest (SPEC 6.6: SHOULD NOT)",
+                sprung, sprungNames.c_str()));
     if (unseen)
         add(s, Status::Warn, "6.1", id,
             fmt("after params.flush (inactive, main thread) get_value of %d of %zu edited parameter(s) does not show the "
@@ -1021,7 +1051,9 @@ void groupPresets(Session& s, const std::string& id)
         provider->destroy(provider);
     }
 
-    // SPEC 8.1: list the presets that name this plug-in or name none.
+    // SPEC 8.1: list the presets that name this plug-in, and in a file with a single plug-in those that name none.
+    const auto* plugins = s.lib.pluginFactory();
+    const bool single = plugins && plugins->get_plugin_count && plugins->get_plugin_count(plugins) == 1;
     std::vector<FoundPreset> listed;
     int named = 0, none = 0, other = 0;
     for (const auto& p : found)
@@ -1030,14 +1062,17 @@ void groupPresets(Session& s, const std::string& id)
         if (names)
             ++named;
         else if (! p.namesAny)
+        {
             ++none;
+            if (! single)
+                continue;
+        }
         else
         {
             ++other;
             continue;
         }
-        if (names || load)
-            listed.push_back(p);
+        listed.push_back(p);
     }
     if (found.empty())
     {
@@ -1045,12 +1080,14 @@ void groupPresets(Session& s, const std::string& id)
         return;
     }
     add(s, Status::Info, "8.1", id,
-        fmt("%zu bundled preset(s) found; for this plug-in %d name it, %d name none, %d name another plug-in (not listed)",
-            found.size(), named, none, other));
+        fmt("%zu bundled preset(s) found; for this plug-in %d name it, %d name none (%s), %d name another plug-in (not "
+            "listed)",
+            found.size(), named, none, single ? "listed: the file has one plug-in" : "not listed: the file has several",
+            other));
     if (! load)
     {
-        if (named)
-            add(s, Status::Fail, "8.1", id, fmt("%d preset(s) name this plug-in but it has no clap.preset-load", named));
+        if (! listed.empty())
+            add(s, Status::Fail, "8.1", id, fmt("%zu preset(s) are listed for it but it has no clap.preset-load", listed.size()));
         return;
     }
     int failures = 0, tried = 0;
@@ -1442,7 +1479,7 @@ void groupScreen(Session& s, const std::string& id)
             screenV1(s, id, *b, scr);
         }
     if (! v1 && ! v2)
-        add(s, Status::Skip, "9", id, "no org.sixteen.screen: hosts show their own parameter page (SPEC 9.6)");
+        add(s, Status::Skip, "9.6", id, "no org.sixteen.screen: hosts show their own parameter page");
     if (v1 && v2)
         add(s, Status::Info, "9.3", id, "offers versions 2 and 1: a host that has version 2 uses it");
     if (v2 && ! remote)
@@ -1478,11 +1515,12 @@ void groupSleep(Session& s, const std::string& id)
         return;
     if (z.asleep.empty())
     {
-        add(s, Status::Info, "11.1", id, "never slept: no SLEEP, and no 5 s of quiet output");
+        add(s, Status::Info, "11", id, "never slept: no SLEEP, and never quiet long enough for its status");
         return;
     }
-    static const char* const why[] = {"ERROR", "CONTINUE (5 s quiet)", "CONTINUE_IF_NOT_QUIET (quiet)", "TAIL (quiet)",
-                                      "SLEEP"};
+    static const char* const why[] = {"ERROR", "CONTINUE (3450 quiet blocks)", "CONTINUE_IF_NOT_QUIET (a quiet block)",
+                                      "TAIL (its tail of quiet)", "SLEEP"};
+    static const char* const section[] = {"11", "11.4", "11.2", "11.3", "11.1"};
     bool bad = false;
     for (const auto& span : z.asleep)
     {
@@ -1490,9 +1528,10 @@ void groupSleep(Session& s, const std::string& id)
         if (p > kSounding)
         {
             Diff d = compare(n, z, span.from, span.to);
-            add(s, Status::Fail, "11.1", id,
+            const bool known = span.why >= 0 && span.why <= 4;
+            add(s, Status::Fail, known ? section[span.why] : "11", id,
                 fmt("asleep from %s (after %s) but processing on gives peak %.3g at %s", seconds(span.from).c_str(),
-                    span.why >= 0 && span.why <= 4 ? why[span.why] : "?", p, seconds(d.at).c_str()));
+                    known ? why[span.why] : "?", p, seconds(d.at).c_str()));
             bad = true;
             break;
         }
@@ -1509,7 +1548,7 @@ void groupSleep(Session& s, const std::string& id)
             fmt("slept %zu time(s) (%s) and woke %u time(s); the output equals processing every block (%s)", z.asleep.size(),
                 spans.c_str(), z.wakes, diffText(d).c_str()));
     else
-        add(s, Status::Warn, "11.2", id,
+        add(s, Status::Warn, "11.5", id,
             fmt("slept and woke (%s), but after a wake the output differs from processing every block (%s; free-running "
                 "modulation?)",
                 spans.c_str(), diffText(d).c_str()));

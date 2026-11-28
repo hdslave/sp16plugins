@@ -22,9 +22,9 @@ constexpr uint32_t kMaxBlock = 64; // SPEC 3.2
 // Float rounding that depends on how a loop is split (vector tails, summation order) stays far below that, while real
 // block-size dependence (events moved to a block start, per-block smoothing or control rate) shows up far above it.
 constexpr double kSameTolerance = 1e-4;
-constexpr double kSilence = 1e-6;  // the host's "quiet output" for sleep (SPEC 11.1): peak at most -120 dBFS
-constexpr uint64_t kContinueQuietFrames = 3450ull * 64; // SPEC 11.1: CONTINUE may stop after 3450 64-frame blocks
-constexpr double kSounding = 1e-4; // "would have sounded" (SPEC 11.1): peak above -80 dBFS
+constexpr double kSilence = 1e-6;  // the host's "quiet" for sleep (SPEC 11): peak at most -120 dBFS
+constexpr uint64_t kContinueQuietFrames = 3450ull * 64; // SPEC 11.4: CONTINUE may stop after 3450 64-frame blocks
+constexpr double kSounding = 1e-4; // "would have sounded" (SPEC 11): peak above -80 dBFS
 
 enum class Status
 {
@@ -210,7 +210,7 @@ struct Audio
 struct RenderOptions
 {
     Blocks blocks;
-    bool sleep = false;      // honour SLEEP and quiet output the way SPEC 11.1 allows
+    bool sleep = false;      // stop processing the way SPEC 11 allows
     bool keepActive = false; // leave the instance active afterwards
 };
 

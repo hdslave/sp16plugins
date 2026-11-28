@@ -41,7 +41,7 @@ clap_event_transport_t transport(uint32_t flags = CLAP_TRANSPORT_HAS_TEMPO | CLA
 class Rig
 {
   public:
-    explicit Rig(const std::string& path, bool init = true)
+    explicit Rig(const std::string& path, Host::Offer offer = Host::Offer::All)
     {
         std::string error;
         if (! lib.open(path, error))
@@ -54,9 +54,8 @@ class Rig
             std::fprintf(stderr, "%s is not the conformance plug-in (no %s)\n", path.c_str(), SIXTEEN_CONFORMANCE_REPORT_SYMBOL);
             std::exit(2);
         }
-        if (init)
-            lib.init();
-        host = std::make_unique<Host>(Host::Offer::All, main, audio.id());
+        lib.init();
+        host = std::make_unique<Host>(offer, main, audio.id());
     }
 
     struct Plugin
@@ -160,6 +159,8 @@ struct Mode
     const char* code;
     const char* what;
     std::function<void(Rig&)> run;
+    bool warning = false;             // the report shows it as a warning, not a violation
+    Host::Offer offer = Host::Offer::All;
 };
 
 // A clean session with every plug-in, used by "good" and as the frame around the other modes.
@@ -170,6 +171,16 @@ void cleanSession(Rig& r)
     EventList on;
     on.note(CLAP_EVENT_NOTE_ON, 3, 60, 1, 0.8);
     on.note(CLAP_EVENT_NOTE_ON, 10, 60, 2, 0.5);
+    on.param(17, 1, 0.4); // SPEC 6.1: at any frame
+    {
+        clap_event_param_mod_t mod{};
+        mod.header = {sizeof mod, 20, CLAP_CORE_EVENT_SPACE_ID, CLAP_EVENT_PARAM_MOD, 0};
+        mod.param_id = 4; // Tone is CLAP_PARAM_IS_MODULATABLE
+        mod.note_id = -1;
+        mod.port_index = mod.channel = mod.key = -1;
+        mod.amount = 0.2;
+        on.push(mod.header);
+    }
     EventList off;
     off.note(CLAP_EVENT_NOTE_OFF, 7, 60, 1, 0);
     r.play(inst, {on, EventList{}, off, chokeAll()});
@@ -242,8 +253,8 @@ std::vector<Mode> modes()
     m.push_back({"no-deinit", "10.1", "no-deinit", "never calls clap_entry.deinit", [](Rig& r) {
                      cleanSession(r); // and main() then forgets the library without deinit
                  }});
-    m.push_back({"process-main", "10.2", "audio-call-on-main", "start_processing, process and stop on the main thread",
-                 [](Rig& r) {
+    m.push_back({"process-main", "10.2", "audio-call-on-main",
+                 "start_processing, process and stop on the main thread (a warning: CLAP allows it)", [](Rig& r) {
                      auto& pl = r.create(kStereoFx);
                      pl.p->activate(pl.p, 44100, 1, 64);
                      const auto t = transport();
@@ -251,7 +262,8 @@ std::vector<Mode> modes()
                      r.processHere(pl, EventList{}, 64, &t);
                      pl.p->stop_processing(pl.p);
                      pl.p->deactivate(pl.p);
-                 }});
+                 },
+                 true});
     m.push_back({"activate-audio", "10.2", "main-call-off-main", "activate and deactivate on the audio thread", [](Rig& r) {
                      auto& pl = r.create(kStereoFx);
                      r.audio.run([&] { pl.p->activate(pl.p, 44100, 1, 64); });
@@ -355,13 +367,13 @@ std::vector<Mode> modes()
                      r.play(pl, {EventList{}});
                      pl.p->deactivate(pl.p);
                  }});
-    m.push_back({"restart-ignored", "3.6", "restart-ignored", "keeps processing for 11 s after request_restart",
+    m.push_back({"restart-ignored", "3.6", "restart-ignored", "keeps processing for 3 s after request_restart",
                  [](Rig& r) {
                      auto& pl = r.create(kMonoFx);
                      activate(pl);
                      EventList longer;
                      longer.param(0, 3, 1);
-                     std::vector<EventList> blocks(7600);
+                     std::vector<EventList> blocks(2100);
                      blocks[0] = longer;
                      r.play(pl, blocks);
                      pl.p->deactivate(pl.p);
@@ -387,14 +399,31 @@ std::vector<Mode> modes()
                      });
                      pl.p->deactivate(pl.p);
                  }});
-    m.push_back({"param-late", "6.1", "param-not-frame-0", "a host edit at frame 10 of a block", [](Rig& r) {
+    m.push_back({"param-mod-unmodulatable", "6.1", "param-mod", "a PARAM_MOD to a parameter that is not modulatable",
+                 [](Rig& r) {
                      auto& pl = r.create(kStereoFx);
                      pl.p->activate(pl.p, 44100, 1, 64);
+                     clap_event_param_mod_t mod{};
+                     mod.header = {sizeof mod, 0, CLAP_CORE_EVENT_SPACE_ID, CLAP_EVENT_PARAM_MOD, 0};
+                     mod.param_id = 1;
+                     mod.note_id = -1;
+                     mod.port_index = mod.channel = mod.key = -1;
+                     mod.amount = 0.1;
                      EventList e;
-                     e.param(10, 1, 0.5);
+                     e.push(mod.header);
                      r.play(pl, {e});
                      pl.p->deactivate(pl.p);
                  }});
+    m.push_back({"steady-time-backwards", "5", "steady-time", "a steady_time that goes back", [](Rig& r) {
+                     auto& pl = r.create(kStereoFx);
+                     pl.p->activate(pl.p, 44100, 1, 64);
+                     r.play(pl, {EventList{}, EventList{}});
+                     r.steady -= 1000;
+                     r.play(pl, {EventList{}});
+                     pl.p->deactivate(pl.p);
+                 }});
+    m.push_back({"no-host-extensions", "14.1", "host-extensions", "a host without clap.log and clap.params",
+                 [](Rig& r) { r.create(kStereoFx); }, false, Host::Offer::None});
     m.push_back({"gesture", "6.4", "gesture-unmatched", "GESTURE_END without GESTURE_BEGIN", [](Rig& r) {
                      auto& pl = r.create(kStereoFx);
                      pl.p->activate(pl.p, 44100, 1, 64);
@@ -449,6 +478,25 @@ std::vector<Mode> modes()
                          pl.p->get_extension(pl.p, SIXTEEN_EXT_SCREEN_V1));
                      v1->on_open(pl.p);
                      v1->on_close(pl.p);
+                 }});
+    m.push_back({"input-after-close", "9.7", "input-closed", "a touch after on_close", [](Rig& r) {
+                     auto& pl = r.create(kInstrument);
+                     const auto* scr = static_cast<const sixteen_plugin_screen_t*>(screen2(pl));
+                     scr->on_open(pl.p, 640, 240);
+                     scr->on_close(pl.p);
+                     scr->touch(pl.p, SIXTEEN_TOUCH_DOWN, 10, 230);
+                 }});
+    m.push_back({"destroy-open", "9.7", "destroyed-open", "destroys an instance whose page is open", [](Rig& r) {
+                     auto& pl = r.create(kInstrument);
+                     const auto* scr = static_cast<const sixteen_plugin_screen_t*>(screen2(pl));
+                     scr->on_open(pl.p, 640, 240);
+                 }});
+    m.push_back({"unnamed-preset", "8.1", "preset-unnamed", "loads a preset that names no plug-in, in a file of several",
+                 [](Rig& r) {
+                     auto& pl = r.create(kInstrument);
+                     const auto* load =
+                         static_cast<const clap_plugin_preset_load_t*>(pl.p->get_extension(pl.p, CLAP_EXT_PRESET_LOAD));
+                     load->from_location(pl.p, CLAP_PRESET_DISCOVERY_LOCATION_PLUGIN, nullptr, "shared");
                  }});
     m.push_back({"touch-outside", "9.5", "touch-outside", "a touch outside the canvas", [](Rig& r) {
                      auto& pl = r.create(kInstrument);
@@ -535,7 +583,7 @@ int main(int argc, char** argv)
         return 2;
     }
     {
-        Rig r(argv[1]);
+        Rig r(argv[1], mode->offer);
         mode->run(r);
         r.destroyAll();
         if (std::strcmp(mode->name, "no-deinit") == 0)
@@ -550,13 +598,22 @@ int main(int argc, char** argv)
     {
         const auto& v = rep->violations[i];
         std::printf("  SPEC %-5s %-24s %s %s (%ux)\n", v.section, v.code, v.plugin_id, v.message, v.count);
-        found = found || (mode->section && std::strcmp(v.section, mode->section) == 0 && std::strcmp(v.code, mode->code) == 0);
+        found = found || (! mode->warning && mode->section && std::strcmp(v.section, mode->section) == 0 &&
+                          std::strcmp(v.code, mode->code) == 0);
+    }
+    for (uint32_t i = 0; i < rep->warning_count; ++i)
+    {
+        const auto& v = rep->warnings[i];
+        std::printf("  warning SPEC %-5s %-24s %s %s (%ux)\n", v.section, v.code, v.plugin_id, v.message, v.count);
+        found = found || (mode->warning && mode->section && std::strcmp(v.section, mode->section) == 0 &&
+                          std::strcmp(v.code, mode->code) == 0);
     }
     if (! mode->section)
     {
         std::printf("%s\n", rep->violation_count == 0 ? "no violations, as expected" : "violations, but none were expected");
         return rep->violation_count == 0 ? 0 : 1;
     }
-    std::printf("expected SPEC %s %s: %s\n", mode->section, mode->code, found ? "reported" : "NOT reported");
+    std::printf("expected SPEC %s %s%s: %s\n", mode->section, mode->code, mode->warning ? " (a warning)" : "",
+                found ? "reported" : "NOT reported");
     return found ? 0 : 1;
 }

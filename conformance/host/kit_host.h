@@ -81,7 +81,8 @@ class Host
     enum class Offer
     {
         All,          // every host extension the kit has
-        LogAndParams, // only clap.log and clap.params, the two a plug-in may depend on, and other host strings
+        LogAndParams, // only clap.log and clap.params, the two a plug-in may require (SPEC 14.2)
+        OtherStrings, // every extension, other name, vendor, url and version strings (SPEC 14.3)
         None
     };
     Host(Offer offer, std::thread::id mainThread, std::thread::id audioThread);
@@ -131,6 +132,7 @@ class EventList
     void param(uint32_t time, clap_id id, double value);
     void gesture(uint16_t type, uint32_t time, clap_id id);
     void transport(const clap_event_transport_t& t);
+    void push(const clap_event_header_t& e); // any core event of at most the size of the largest kind above
     const clap_input_events_t* clap() const { return &iface_; }
     // Sorts by time, keeping the order of events on one frame (SPEC 4.2).
     void sortByTime();
@@ -143,6 +145,7 @@ class EventList
         clap_event_param_gesture_t gesture;
         clap_event_transport_t transport;
         clap_event_midi_t midi;
+        clap_event_param_mod_t mod;
     };
     std::vector<Storage> items_;
     clap_input_events_t iface_{};

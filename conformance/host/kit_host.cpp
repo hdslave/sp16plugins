@@ -310,12 +310,12 @@ void requestCallback(const clap_host_t* h)
 Host::Host(Offer offer, std::thread::id mainThread, std::thread::id audioThread)
     : offer_(offer), main_(mainThread), audio_(audioThread)
 {
-    const bool plain = offer != Offer::All; // a plug-in must not depend on the host's strings either
+    const bool plain = offer == Offer::OtherStrings; // a plug-in must not depend on the host's strings (SPEC 14.3)
     host_.clap_version = CLAP_VERSION;
     host_.host_data = this;
     host_.name = plain ? "x" : "sixteen-check";
     host_.vendor = plain ? "" : "sixteen-clap";
-    host_.url = "";
+    host_.url = plain ? "about:blank" : "";
     host_.version = plain ? "0" : "0.2.0";
     host_.get_extension = &Host::getExtension;
     host_.request_restart = requestRestart;
@@ -331,7 +331,7 @@ const void* Host::getExtension(const clap_host_t* h, const char* id)
         return &hostParams;
     if (! std::strcmp(id, CLAP_EXT_LOG))
         return &hostLog;
-    if (self(h).offer_ != Offer::All)
+    if (self(h).offer_ == Offer::LogAndParams)
         return nullptr;
     if (! std::strcmp(id, CLAP_EXT_THREAD_CHECK))
         return &hostThreadCheck;
@@ -465,6 +465,13 @@ void EventList::transport(const clap_event_transport_t& t)
 {
     Storage s{};
     s.transport = t;
+    items_.push_back(s);
+}
+
+void EventList::push(const clap_event_header_t& e)
+{
+    Storage s{};
+    std::memcpy(&s, &e, std::min<std::size_t>(e.size, sizeof s));
     items_.push_back(s);
 }
 

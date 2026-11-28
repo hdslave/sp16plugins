@@ -34,6 +34,7 @@ extern "C" {
 #define SIXTEEN_CONFORMANCE_REPORT_VERSION 1u
 #define SIXTEEN_CONFORMANCE_ID_PREFIX "org.sixteen.conformance."
 #define SIXTEEN_CONFORMANCE_MAX_VIOLATIONS 64
+#define SIXTEEN_CONFORMANCE_MAX_WARNINGS 16
 
 /* The plug-ins in the file. */
 #define SIXTEEN_CONFORMANCE_INSTRUMENT_ID "org.sixteen.conformance.instrument"
@@ -48,8 +49,8 @@ enum sixteen_conformance_flags
     /* The host is done with the library: also report what is still open (the entry still initialised, instances
      * not destroyed, notes still held). */
     SIXTEEN_CONFORMANCE_FINAL = 1u << 0,
-    /* After taking the snapshot, clear the counters and the violations (the live state, such as initialised,
-     * instances and held notes, is kept). For a test suite that runs several cases in one process. */
+    /* After taking the snapshot, clear the counters, the violations and the warnings (the live state, such as
+     * initialised, instances and held notes, is kept). For a test suite that runs several cases in one process. */
     SIXTEEN_CONFORMANCE_RESET = 1u << 1
 };
 
@@ -108,8 +109,11 @@ typedef struct sixteen_conformance_report
     uint32_t violation_total; /* every violation, repeats and the ones that did not fit included */
     uint32_t violation_count; /* entries in violations[] */
     uint32_t violations_lost; /* not listed: the list was full, or busy when the audio thread had one */
-    uint32_t reserved;
+    uint32_t warning_count;   /* entries in warnings[] */
     sixteen_conformance_violation_t violations[SIXTEEN_CONFORMANCE_MAX_VIOLATIONS];
+    /* What CLAP allows but the SPEC advises against, or that is worth knowing (for example audio-thread calls on an
+     * instance's main thread, which CLAP permits). Not violations: a host passes with warnings. */
+    sixteen_conformance_violation_t warnings[SIXTEEN_CONFORMANCE_MAX_WARNINGS];
 } sixteen_conformance_report_t;
 
 typedef const sixteen_conformance_report_t* (*sixteen_conformance_report_fn)(uint32_t flags);
