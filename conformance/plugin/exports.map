@@ -1,0 +1,8 @@
+/* SPDX-License-Identifier: MIT. What the conformance plug-in exports (SPEC 1.2, plus the test-only report). */
+{
+  global:
+    clap_entry;
+    sixteen_conformance_report;
+  local:
+    *;
+};

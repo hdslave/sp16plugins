@@ -1,0 +1,223 @@
+// SPDX-License-Identifier: MIT
+//
+// A small CLAP host core for the conformance kit: loading a .clap, one clap_host_t per instance, an audio thread,
+// event lists, audio buffers and state streams. sixteen-check and the kit's broken test host are built on it.
+#pragma once
+
+#include <clap/clap.h>
+#include <sixteen/conformance.h>
+#include <sixteen/screen-v1.h>
+#include <sixteen/screen.h>
+
+#include <atomic>
+#include <condition_variable>
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <thread>
+#include <vector>
+
+namespace sixteen::kit
+{
+
+// The binary inside a .clap: the file itself, or a macOS bundle's Contents/MacOS/<name>.
+std::string resolveBinary(const std::string& path);
+
+class Library
+{
+  public:
+    ~Library();
+    bool open(const std::string& path, std::string& error); // dlopen and find clap_entry
+    bool init();                                            // clap_entry.init, at most once until deinit
+    void deinit();
+    void close(); // deinit if needed, then dlclose
+
+    const clap_plugin_entry_t* entry() const { return entry_; }
+    const clap_plugin_factory_t* pluginFactory() const;
+    const clap_preset_discovery_factory_t* presetFactory() const;
+    // The conformance plug-in's test-only report, or null for any other plug-in.
+    sixteen_conformance_report_fn reportFn() const { return report_; }
+    void* symbol(const char* name) const;
+    const std::string& path() const { return path_; }
+    bool initialized() const { return initialized_; }
+
+  private:
+    void* handle_ = nullptr;
+    const clap_plugin_entry_t* entry_ = nullptr;
+    sixteen_conformance_report_fn report_ = nullptr;
+    std::string path_;
+    bool initialized_ = false;
+};
+
+// Runs jobs on one worker thread, the host's audio thread, and waits for each.
+class AudioThread
+{
+  public:
+    AudioThread();
+    ~AudioThread();
+    AudioThread(const AudioThread&) = delete;
+    AudioThread& operator=(const AudioThread&) = delete;
+    void run(const std::function<void()>& job);
+    std::thread::id id() const { return id_; }
+
+  private:
+    void loop();
+    std::mutex lock_;
+    std::condition_variable wake_;
+    const std::function<void()>* job_ = nullptr;
+    bool done_ = false, quit_ = false;
+    std::thread::id id_;
+    std::thread thread_;
+};
+
+// One clap_host_t. It records what the plug-in asks of it, and the plug-in's own breaches of the host-side thread
+// rules (a [main-thread] host function called elsewhere).
+class Host
+{
+  public:
+    Host(bool offerExtensions, std::thread::id mainThread, std::thread::id audioThread);
+    Host(const Host&) = delete;
+    Host& operator=(const Host&) = delete;
+    const clap_host_t* clap() const { return &host_; }
+
+    std::atomic<bool> callbackPending{false}, processPending{false}, redrawPending{false}, flushPending{false};
+    std::atomic<int> restartRequests{0}, processRequests{0}, redrawRequests{0}, flushRequests{0};
+    std::atomic<int> rescans{0}, latencyChanges{0}, tailChanges{0}, dirtyMarks{0}, remoteChanges{0};
+    std::atomic<int> presetErrors{0}, presetLoads{0};
+    std::atomic<int> misbehavingLogs{0}; // CLAP_LOG_PLUGIN_MISBEHAVING the plug-in logged about itself
+    bool printLog = false;
+
+    std::vector<std::string> takeLog();
+    std::vector<std::string> takeThreadErrors();
+    // Calls on_main_thread if the plug-in asked for it. Main thread only.
+    void pump(const clap_plugin_t* plugin);
+
+    bool offersExtensions() const { return offer_; }
+    std::thread::id mainThread() const { return main_; }
+    std::thread::id audioThread() const { return audio_; }
+
+    void mainOnly(const char* what); // records a breach when not on the main thread
+    void notAudio(const char* what); // records a breach when on the audio thread
+    void addLog(const std::string& line);
+
+  private:
+    static const void* getExtension(const clap_host_t* h, const char* id);
+    clap_host_t host_{};
+    bool offer_;
+    std::thread::id main_, audio_;
+    std::mutex lock_;
+    std::vector<std::string> log_, threadErrors_;
+};
+
+// A list of input events, kept in the order they are pushed.
+class EventList
+{
+  public:
+    EventList();
+    void clear() { items_.clear(); }
+    uint32_t size() const { return static_cast<uint32_t>(items_.size()); }
+    void note(uint16_t type, uint32_t time, int16_t key, int32_t id, double velocity, int16_t channel = 0,
+              int16_t port = 0);
+    void midi(uint32_t time, uint8_t status, uint8_t data1, uint8_t data2, uint16_t port = 0);
+    void param(uint32_t time, clap_id id, double value);
+    void gesture(uint16_t type, uint32_t time, clap_id id);
+    void transport(const clap_event_transport_t& t);
+    const clap_input_events_t* clap() const { return &iface_; }
+    // Sorts by time, keeping the order of events on one frame (SPEC 4.2).
+    void sortByTime();
+
+  private:
+    union Storage {
+        clap_event_header_t header;
+        clap_event_note_t note;
+        clap_event_param_value_t param;
+        clap_event_param_gesture_t gesture;
+        clap_event_transport_t transport;
+        clap_event_midi_t midi;
+    };
+    std::vector<Storage> items_;
+    clap_input_events_t iface_{};
+};
+
+// Output events: counted and kept (parameter values the plug-in reports).
+class OutEvents
+{
+  public:
+    OutEvents();
+    const clap_output_events_t* clap() const { return &iface_; }
+    uint32_t count = 0;
+    std::vector<std::pair<clap_id, double>> params;
+
+  private:
+    clap_output_events_t iface_{};
+};
+
+struct PortInfo
+{
+    clap_id id = 0;
+    uint32_t channels = 0;
+    uint32_t flags = 0;
+    std::string name;
+};
+
+struct Ports
+{
+    std::vector<PortInfo> in, out;
+};
+
+// Reads a plug-in's audio ports (main thread). False when it has no clap.audio-ports.
+bool readPorts(const clap_plugin_t* plugin, Ports& ports);
+
+class Buffers
+{
+  public:
+    void setup(const Ports& ports, uint32_t maxFrames);
+    float* in(std::size_t port, std::size_t channel) { return inData_[port][channel].data(); }
+    float* out(std::size_t port, std::size_t channel) { return outData_[port][channel].data(); }
+    clap_audio_buffer_t* inputs() { return inBuf_.empty() ? nullptr : inBuf_.data(); }
+    clap_audio_buffer_t* outputs() { return outBuf_.empty() ? nullptr : outBuf_.data(); }
+    uint32_t inputCount() const { return static_cast<uint32_t>(inBuf_.size()); }
+    uint32_t outputCount() const { return static_cast<uint32_t>(outBuf_.size()); }
+
+  private:
+    std::vector<std::vector<std::vector<float>>> inData_, outData_;
+    std::vector<std::vector<float*>> inPtr_, outPtr_;
+    std::vector<clap_audio_buffer_t> inBuf_, outBuf_;
+};
+
+// A memory stream for clap.state. maxChunk limits the bytes one read or write call takes (CLAP lets a stream take
+// fewer than asked).
+class OStream
+{
+  public:
+    explicit OStream(std::size_t maxChunk = SIZE_MAX);
+    const clap_ostream_t* clap() const { return &iface_; }
+    std::vector<uint8_t> data;
+
+  private:
+    std::size_t maxChunk_;
+    clap_ostream_t iface_{};
+};
+
+class IStream
+{
+  public:
+    explicit IStream(std::vector<uint8_t> bytes, std::size_t maxChunk = SIZE_MAX);
+    const clap_istream_t* clap() const { return &iface_; }
+
+  private:
+    std::vector<uint8_t> data_;
+    std::size_t pos_ = 0, maxChunk_;
+    clap_istream_t iface_{};
+};
+
+// The params-v1: text of SPEC 7.2. The writer writes each value with 17 significant digits and leaves out values that
+// are not finite; the reader accepts any JSON whitespace and number form. Ids that are not integers in 0..2^32-2 are
+// returned as skipped. Neither depends on the C locale being anything but "C" (the kit never changes it).
+std::string writeParamsV1(const std::vector<std::pair<clap_id, double>>& values);
+bool readParamsV1(const std::string& text, std::vector<std::pair<clap_id, double>>& values, std::string& error,
+                  uint32_t* skippedIds = nullptr);
+
+} // namespace sixteen::kit
