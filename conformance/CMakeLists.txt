@@ -151,8 +151,8 @@ endif()
 add_test(NAME check-elf-only COMMAND sp16plugins-check --elf-only --expect-fail "${elf_only_fails}"
          $<TARGET_FILE:sp16plugins_conformance>)
 if(CMAKE_CROSSCOMPILING)
-  # Only the unit's binary checks see these: one export too many (SPEC 1.2), code built for VFPv4 (SPEC 1.3), and no
-  # clap_entry with a symbol that has no version (1.2, 1.3).
+  # Only the unit's binary checks see these: one export too many (SPEC 1.2), code built for VFPv4 (SPEC 1.3),
+  # code built for ARMv7VE integer divide (SPEC 1.3), and no clap_entry with a symbol that has no version (1.2, 1.3).
   sp16plugins_conformance_plugin(sp16plugins_conformance_broken_export sp16plugins-conformance-broken-export CONF_BROKEN_EXPORT
                              exports-broken)
   add_test(NAME check-broken-export COMMAND sp16plugins-check ${SP16PLUGINS_CHECK_ARGS} --expect-fail 1.2
@@ -161,6 +161,10 @@ if(CMAKE_CROSSCOMPILING)
   target_compile_options(sp16plugins_conformance_broken_vfpv4 PRIVATE -mfpu=neon-vfpv4)
   add_test(NAME check-broken-vfpv4 COMMAND sp16plugins-check ${SP16PLUGINS_CHECK_ARGS} --expect-fail 1.3
            $<TARGET_FILE:sp16plugins_conformance_broken_vfpv4>)
+  sp16plugins_conformance_plugin(sp16plugins_conformance_broken_div sp16plugins-conformance-broken-div CONF_BROKEN_NONE exports)
+  target_compile_options(sp16plugins_conformance_broken_div PRIVATE -march=armv7ve -mfpu=neon)
+  add_test(NAME check-broken-div COMMAND sp16plugins-check --elf-only --expect-fail 1.3
+           $<TARGET_FILE:sp16plugins_conformance_broken_div>)
   sp16plugins_conformance_plugin(sp16plugins_conformance_broken_elf sp16plugins-conformance-broken-elf CONF_BROKEN_ELF none)
   add_test(NAME check-broken-elf COMMAND sp16plugins-check --elf-only --expect-fail 1.2,1.3
            $<TARGET_FILE:sp16plugins_conformance_broken_elf>)

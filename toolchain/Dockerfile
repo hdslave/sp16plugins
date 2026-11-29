@@ -11,8 +11,10 @@
 #
 #   docker build -t sp16plugins-toolchain toolchain
 #
-# STATUS: written, not yet built or tested. Building it downloads Debian packages from archive.debian.org and the GNU
-# sources from ftp.gnu.org, and compiles GCC (allow an hour or more).
+# STATUS: the GNU source download, GPG check, SHA-256 sums and smoke test are verified, and the CMake toolchain file
+# is proven against GCC 11.4.0 + wheezy glibc 2.13; a full end-to-end `docker build` has not been run yet. Building it
+# downloads Debian packages from archive.debian.org and the GNU sources from ftp.gnu.org, and compiles GCC (allow an
+# hour or more).
 #
 # The base image is named by its tag; for a build that never changes, pin it by digest as well
 # (FROM debian:bookworm-slim@sha256:...).
@@ -20,11 +22,10 @@ FROM debian:bookworm-slim
 
 ARG BINUTILS_VERSION=2.40
 ARG GCC_VERSION=11.4.0
-# SHA-256 sums of the two GNU tarballs. They are not pinned yet, and should be: the GPG check below takes its keyring
-# from the same server as the sources, so only a sum fixed here holds against a changed server. Set both to the sums
-# of a download you have checked (here, or with --build-arg), and the build refuses any other file.
-ARG BINUTILS_SHA256=
-ARG GCC_SHA256=
+# SHA-256 sums of the two GNU tarballs, checked against their GPG signatures from ftp.gnu.org. The build refuses any
+# file that does not match.
+ARG BINUTILS_SHA256=0f8a4c272d7f17f369ded10a4aca28b8e304828e95526da482b0ccc4dfc9d8e1
+ARG GCC_SHA256=3f2db222b007e8a4a23cd5ba56726ef08e8b1f1eb2055ee72c1402cea73a8dd9
 ARG DEBIAN_ARCHIVE=http://archive.debian.org/debian
 ARG JOBS=3
 

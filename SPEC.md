@@ -18,10 +18,11 @@ How the hosts that exist today measure up is in [docs/hosts.md](docs/hosts.md).
    UNIQUE binding and default or protected visibility.
 3. For the unit, a `.clap` is a 32-bit little-endian ARM ELF shared object, EABI version 5, soft-float calling
    convention (`softfp`), needing no glibc symbol newer than 2.13. Its code is for ARMv7-A as the unit's Cortex-A9
-   runs it: VFPv3 and NEON instructions are allowed; VFPv4 (fused multiply-add), ARMv8 instructions and the
-   hard-float ABI are not. Undefined weak symbols without a version (`__cxa_pure_virtual`, `_ITM_*`,
-   `__gmon_start__`) are fine. Its `NEEDED` entries are only `libc.so.6`, `libm.so.6`, `libpthread.so.0`, `libdl.so.2`,
-   `librt.so.1` and `ld-linux.so.3`. The C++ runtime (`libstdc++`, `libgcc`) is linked in statically.
+   runs it: VFPv3 and NEON instructions are allowed; VFPv4 (fused multiply-add), ARMv7VE hardware integer divide
+   (`SDIV`/`UDIV`), ARMv8 instructions and the hard-float ABI are not. Undefined weak symbols without a version
+   (`__cxa_pure_virtual`, `_ITM_*`, `__gmon_start__`) are fine. Its `NEEDED` entries are only `libc.so.6`, `libm.so.6`,
+   `libpthread.so.0`, `libdl.so.2`, `librt.so.1` and `ld-linux.so.3`. The C++ runtime (`libstdc++`, `libgcc`) is linked
+   in statically.
 4. On the unit a host MUST refuse a binary that breaks 3 without crashing (it checks the ELF headers before loading
    the binary, or loads it in a separate probe process) and SHOULD say why.
 5. Plug-in ids are reverse-domain strings (`com.example.synth`) and never change. A plug-in's file name SHOULD NOT
@@ -130,9 +131,13 @@ grows by the frames of each block or -1.
    `params.flush` when the plug-in is not processing (10.3). A host MAY send `PARAM_VALUE` at any frame (automation,
    step locks) and `CLAP_EVENT_PARAM_MOD` to parameters flagged `CLAP_PARAM_IS_MODULATABLE`.
 2. **The six encoders.** A host maps the six encoders to the plug-in's `clap.remote-controls` pages: slots 1 to 6 on
-   encoders 1 to 6. A host MAY offer slots 7 and 8 with SHIFT. A plug-in SHOULD provide remote-controls pages. Without
-   them, a host offers the plug-in's parameters that are automatable, not hidden and not read-only, six per page, in
-   the plug-in's order (a host MAY start a new page where the module path changes).
+   encoders 1 to 6. A host MAY offer slots 7 and 8 with SHIFT. A plug-in SHOULD provide remote-controls pages; a
+   plug-in designed for the unit SHOULD place its controls in slots 1 to 6 and leave slots 7 and 8 as
+   `CLAP_INVALID_ID`, because SHIFT access to slots 7 and 8 is optional. A plug-in with a tabbed custom screen (9.1)
+   SHOULD call `clap_host_remote_controls.suggest_page` when switching tabs or opening on a non-default tab so the
+   host's encoders follow its page, and `clap_host_remote_controls.changed` when a page's slots change. Without
+   remote-controls pages, a host offers the plug-in's parameters that are automatable, not hidden and not read-only,
+   six per page, in the plug-in's order (a host MAY start a new page where the module path changes).
 3. **Version 1 knob banks.** When a host shows a plug-in through `org.sixteen.screen/1` (9.3), and the plug-in's
    `knobs()` returns true, its six ids are what the encoders control and its tab name names the page.
 4. A host SHOULD wrap encoder turns in parameter gestures (`CLAP_EVENT_PARAM_GESTURE_BEGIN` / `END`).
@@ -203,29 +208,40 @@ grows by the frames of each block or -1.
 ## 9. The plug-in's screen
 
 A plug-in MAY draw its own picture in the host's page body through the `org.sixteen.screen` extension. The plug-in
-never gets `clap.gui` on the unit. Two versions exist; their headers are in `include/sixteen/`. The extension keeps
-the ids, C names and header path it was published with (`org.sixteen.screen`, `sixteen_*`, `<sixteen/screen.h>`),
+never gets `clap.gui` on the unit. The unit's display is an 800 x 480 pixel touchscreen; a host keeps its own header
+(status row and context bar) above and 6-encoder knob strip below, leaving a body window of up to **780 x 285 pixels**
+for the plug-in's canvas. Two versions of the extension exist; their headers are in `include/sixteen/`. The extension
+keeps the ids, C names and header path it was published with (`org.sixteen.screen`, `sixteen_*`, `<sixteen/screen.h>`),
 which hosts and released plug-ins already use (13.2).
 
-1. **Version 2**, `org.sixteen.screen/2` (`screen.h`): sized structs; a preferred canvas size that the host clamps to
-   32..780 x 32..285 (default 780 x 285) and passes to `on_open`; the first render after `on_open`, and any render after
-   a lost surface, has `force_full` set; a host ignores `request_redraw` while the page is closed, so a plug-in that
-   merges its requests asks again after the next `on_open`; `render` returns dirty rectangles (up to 16); the host
-   renders only when the plug-in asks (`org.sixteen.screen-host/2` `request_redraw`, any thread), after an input the
-   plug-in consumed, or for a new canvas, and throttles redraws under audio load; touch and the big selector knob; the
-   encoders follow `clap.remote-controls` (6.2).
-2. **Version 1**, `org.sixteen.screen/1` (`screen-v1.h`, frozen): a fixed 780 x 285 canvas; `render` returns whether
-   anything changed; the host calls it at its frame rate while the page is open; touch and the selector; `knobs()`
-   names the six encoders' parameters (6.3). The host calls `on_open` when the page opens and `on_close` when it
-   closes; `render`, touch and the selector only between them; `knobs()` at any time on the main thread.
+1. **Version 2**, `org.sixteen.screen/2` (`screen.h`): sized structs; a preferred canvas size (`preferred_size`) that
+   the host clamps to **32..780 x 32..285 pixels** (default **780 x 285** when `preferred_size` is null or returns
+   false) and passes to `on_open`, which is the exact canvas size the plug-in draws into; the first render after
+   `on_open`, and any render after a lost surface, has `force_full` set; a host ignores `request_redraw` while the page
+   is closed, so a plug-in that merges its requests asks again after the next `on_open`; `render` returns dirty
+   rectangles (up to `max_dirty`, at most 16; a host passes a non-null `dirty` array with `max_dirty >= 1`, and a
+   plug-in SHOULD paint nothing and return 0 if `dirty` is null or `max_dirty == 0`); the host renders only when the
+   plug-in asks (`org.sixteen.screen-host/2` `request_redraw`, any thread), after an input the plug-in consumed, or for
+   a new canvas, and throttles redraws under audio load; an animated plug-in MAY use `clap.timer-support` (registered
+   in `on_open` and unregistered in `on_close`) or audio-side changes to call `request_redraw` only when pixels change,
+   and still renders on input and state changes when the host does not offer timers; touch and the big selector knob;
+   the encoders follow `clap.remote-controls` (6.2).
+2. **Version 1**, `org.sixteen.screen/1` (`screen-v1.h`, frozen): a fixed **780 x 285 pixel** canvas; `render` returns
+   whether anything changed; the host calls it at its frame rate while the page is open; touch and the selector;
+   `knobs()` names the six encoders' parameters (6.3). The host calls `on_open` when the page opens and `on_close` when
+   it closes; `render`, touch and the selector only between them; `knobs()` at any time on the main thread.
 3. A host SHOULD support both versions and MUST use version 2 when a plug-in offers both. A plug-in SHOULD implement
    version 2 with `clap.remote-controls`, and MAY also implement version 1 so that hosts without version 2 show its
    page.
 4. Pixels are 32-bit `0xAARRGGBB`, straight alpha. Every call of the extension is on the host's main thread, except
    `request_redraw`. A plug-in SHOULD NOT write outside the canvas's width x height pixels: the rest of each row, up
    to `stride`, is the host's.
-5. A host shows the canvas 1:1 in pixels on the unit (780 x 285 in the body below the status row and the context
-   bar), maps touches inside it to canvas pixels, and keeps its own header and knob strip around it.
+5. **Window presentation.** On the unit's full plug-in page, a host shows a 780 x 285 canvas 1:1 in pixels inside the
+   780 x 285 body area below the status row and context bar, with its own header and knob strip around it. When a
+   canvas is shown in a smaller host zone (for example an effect editor panel) or on a desktop host, the host preserves
+   the canvas's aspect ratio—centring it inside the zone rather than stretching it unevenly—and maps touches through
+   the drawn rectangle to canvas pixels (touches in any letterbox bands outside the drawn rectangle are not sent to the
+   plug-in).
 6. A host without the extension, or for a plug-in without it, shows its own parameter page.
 7. A host MUST NOT call `render`, touch or the selector after `on_close` until the next `on_open`, and calls
    `on_close` before it destroys an instance whose page is open.
@@ -291,7 +307,8 @@ of the block is at most 1e-6 in magnitude.
 
 1. A host MUST offer `clap.log` and `clap.params` (with `rescan` and `clear` doing what CLAP says). It SHOULD offer
    `clap.thread-check`, `clap.state` (`mark_dirty`), `clap.latency`, `clap.tail`, `clap.audio-ports`,
-   `clap.note-ports`, `clap.preset-load`, `clap.remote-controls` and `org.sixteen.screen-host/2`.
+   `clap.note-ports`, `clap.timer-support`, `clap.preset-load`, `clap.remote-controls` and
+   `org.sixteen.screen-host/2`.
 2. A plug-in MUST NOT require any host extension other than `clap.log` and `clap.params`; it checks each pointer
    `get_extension` returns.
 3. A plug-in MUST NOT depend on `clap_host` `name`, `vendor`, `url` or `version`.

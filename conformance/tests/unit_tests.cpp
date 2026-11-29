@@ -201,6 +201,16 @@ int main(int, char** argv)
         {"an absolute path", {{"/Plugins/Synth.clap"}}, false},
         {"a symbolic link", {{"Plugins/Synth.clap"}, {"Plugins/Synth-docs/link", 0120777}}, false},
         {"names that differ only in ASCII case", {{"Plugins/Synth.clap"}, {"Plugins/D/a.txt"}, {"Plugins/D/A.txt"}}, false},
+        {"top folders that differ only in ASCII case",
+         {{"Plugins/Synth.clap"}, {"Plugins/Docs/Sub/a.txt"}, {"Plugins/docs/sub/b.txt"}}, false},
+        {"nested folders that differ only in ASCII case",
+         {{"Plugins/Synth.clap"}, {"Plugins/Docs/Sub/a.txt"}, {"Plugins/Docs/sub/b.txt"}}, false},
+        {"folder entries that differ only in ASCII case",
+         {{"Plugins/Synth.clap"}, {"Plugins/Docs/", 040755}, {"Plugins/docs/", 040755}}, false},
+        {"file and folder that differ only in ASCII case",
+         {{"Plugins/Synth.clap"}, {"Plugins/Docs/a"}, {"Plugins/Docs/A/", 040755}}, false},
+        {"folder and file that differ only in ASCII case",
+         {{"Plugins/Synth.clap"}, {"Plugins/Docs/A/", 040755}, {"Plugins/Docs/a"}}, false},
         {"a macOS bundle", {{"Plugins/Synth.clap/Contents/MacOS/Synth"}}, false},
     };
     const std::string zipPath = "unit_tests_release.zip";

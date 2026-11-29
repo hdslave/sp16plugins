@@ -100,8 +100,8 @@ docker build -t sp16plugins-toolchain sp16plugins/toolchain
 ```
 
 This downloads Debian wheezy's C library and the GNU sources and compiles GCC; allow an hour or more. The recipe
-checks the GNU sources' signatures, but their SHA-256 sums are not pinned yet: once you have checked a download, set
-`BINUTILS_SHA256` and `GCC_SHA256` in the Dockerfile, so that a later build refuses any other file.
+checks both the GPG signatures and the pinned SHA-256 sums (`BINUTILS_SHA256`, `GCC_SHA256`) of the GNU sources, and
+refuses any other file.
 
 ## 5. Build for the unit
 

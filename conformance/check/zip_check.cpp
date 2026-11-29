@@ -84,7 +84,8 @@ std::vector<Finding> checkReleaseZip(const std::string& path)
 
     std::vector<std::string> claps;
     std::map<std::string, std::string> otherFolders; // Plugins/<Folder>/ of the other files: lowercase -> as written
-    std::map<std::string, std::string> names; // lowercase -> as written
+    std::map<std::string, std::string> seenDirs;     // lowercase folder path (no trailing /) -> as written
+    std::map<std::string, std::string> seenFiles;    // lowercase file path -> as written
     std::size_t files = 0;
     std::size_t o = offset;
     for (uint16_t i = 0; i < entries; ++i)
@@ -145,15 +146,47 @@ std::vector<Finding> checkReleaseZip(const std::string& path)
             fail("\"" + name + "\" has an empty, . or .. folder name");
             continue;
         }
-        const std::string key = lower(folder ? name.substr(0, name.size() - 1) : name);
-        if (const auto it = names.find(key); it != names.end() && ! folder)
+        // On FAT32, every folder prefix and file name is case-insensitive in ASCII (SPEC 2.5).
+        bool clash = false;
+        const std::size_t dirLevels = folder ? parts.size() : (parts.empty() ? 0 : parts.size() - 1);
+        std::string prefix;
+        for (std::size_t k = 0; k < dirLevels; ++k)
         {
-            fail(it->second == name ? "\"" + name + "\" is in the ZIP twice"
-                                    : "\"" + it->second + "\" and \"" + name +
-                                          "\" differ only in ASCII case (one name on FAT32)");
-            continue;
+            prefix = k ? prefix + "/" + parts[k] : parts[k];
+            const std::string key = lower(prefix);
+            if (const auto it = seenFiles.find(key); it != seenFiles.end())
+            {
+                fail("\"" + it->second + "\" and \"" + prefix + "/\" have the same name on FAT32");
+                clash = true;
+                break;
+            }
+            if (const auto it = seenDirs.find(key); it != seenDirs.end() && it->second != prefix)
+            {
+                fail("\"" + it->second + "/\" and \"" + prefix + "/\" differ only in ASCII case (one name on FAT32)");
+                clash = true;
+                break;
+            }
+            seenDirs.emplace(key, prefix);
         }
-        names.emplace(key, name);
+        if (clash)
+            continue;
+        if (! folder)
+        {
+            const std::string key = lower(name);
+            if (const auto it = seenFiles.find(key); it != seenFiles.end())
+            {
+                fail(it->second == name ? "\"" + name + "\" is in the ZIP twice"
+                                        : "\"" + it->second + "\" and \"" + name +
+                                              "\" differ only in ASCII case (one name on FAT32)");
+                continue;
+            }
+            if (const auto it = seenDirs.find(key); it != seenDirs.end())
+            {
+                fail("\"" + it->second + "/\" and \"" + name + "\" have the same name on FAT32");
+                continue;
+            }
+            seenFiles.emplace(key, name);
+        }
 
         // Where it goes: only Plugins/, nothing at the root, in other root folders or in Presets/.
         if (parts.front() != "Plugins")

@@ -225,14 +225,17 @@ ElfReport checkUnitBinary(const std::string& path)
                                                     "v6T2", "v6K", "v7", "v6-M", "v6S-M", "v7E-M", "v8-A", "v8-R",
                                                     "v8-M.baseline", "v8-M.mainline"};
             const uint64_t arch = a.count(6) ? a[6] : 0, fp = a.count(10) ? a[10] : 0, simd = a.count(12) ? a[12] : 0;
+            const uint64_t divUse = a.count(44) ? a[44] : 0; // Tag_DIV_use: 2 = allowed in ARMv7-A (ARMv7VE, not Cortex-A9)
             const std::string archName = arch < 18 ? archNames[arch] : "#" + std::to_string(arch);
             std::string cpu = "CPU arch " + archName + ", FP arch " + std::to_string(fp) + ", Advanced SIMD " +
-                              std::to_string(simd);
-            // SPEC 1.3: VFPv4 (fused multiply-add) and ARMv8 instructions are not allowed. The build attributes say
-            // what the compiler was allowed to use; the instructions themselves are not scanned.
-            if (arch > 10 || fp > 4 || simd > 1)
+                              std::to_string(simd) + (divUse == 2 ? ", integer divide (ARMv7VE)" : "");
+            // SPEC 1.3: VFPv4 (fused multiply-add), ARMv7VE hardware integer divide (SDIV/UDIV) and ARMv8 instructions
+            // are not allowed on Cortex-A9. The build attributes say what the compiler was allowed to use; the
+            // instructions themselves are not scanned.
+            if (arch > 10 || fp > 4 || simd > 1 || divUse == 2)
                 add("FAIL", "1.3",
-                    cpu + ": built for more than the unit's Cortex-A9 (ARMv7-A, VFPv3, NEONv1): VFPv4 or ARMv8 code may be in it");
+                    cpu + ": built for more than the unit's Cortex-A9 (ARMv7-A, VFPv3, NEONv1): VFPv4, integer divide or "
+                          "ARMv8 code may be in it");
             else
                 add("PASS", "1.3", cpu + ": within ARMv7-A, VFPv3 and NEON (from the build attributes; instructions not scanned)");
         }

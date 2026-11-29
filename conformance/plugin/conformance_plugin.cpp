@@ -14,7 +14,7 @@
 //   org.sp16plugins.conformance.mono-fx      a mono effect with clap.latency and clap.tail
 //
 // Every host call is checked against SPEC.md (and the CLAP 1.2 thread and state rules SPEC 10 refers to) and every
-// breach is recorded with its SPEC section. sp16plugins_conformance_report() (include/sixteen/conformance.h) returns
+// breach is recorded with its SPEC section. sp16plugins_conformance_report() (include/sp16plugins/conformance.h) returns
 // what was seen. The audio is simple, deterministic and the same for any block sizes, so sp16plugins-check passes it.
 //
 // Built with CONF_BROKEN set to one of the CONF_BROKEN_* values, the plug-in breaks a rule on purpose; the kit's
@@ -2707,7 +2707,7 @@ const void* entryFactory(const char* id)
 
 extern "C" CLAP_EXPORT const clap_plugin_entry_t clap_entry = {CLAP_VERSION_INIT, entryInit, entryDeinit, entryFactory};
 
-// Test only: see include/sixteen/conformance.h. Not part of the plug-in ABI of SPEC 1.2.
+// Test only: see include/sp16plugins/conformance.h. Not part of the plug-in ABI of SPEC 1.2.
 extern "C" CLAP_EXPORT const sp16plugins_conformance_report_t* sp16plugins_conformance_report(uint32_t flags)
 {
     return rec.report(flags);

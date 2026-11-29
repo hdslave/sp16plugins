@@ -1241,8 +1241,40 @@ void groupTransport(Session& s, const std::string& id)
     slow.tempo = 90;
     Audio z;
     if (renderFresh(s, id, slow, {}, z, "5"))
-        add(s, Status::Info, "5", id,
-            compare(x, z).maxAbs > kSameTolerance ? "the output follows the tempo" : "the output does not depend on the tempo");
+    {
+        if (compare(x, z).maxAbs > kSameTolerance)
+            add(s, Status::Info, "5", id, "with default parameters, the output follows the tempo");
+        else
+        {
+            std::string presetFollows;
+            int checkedPresets = 0;
+            const auto presets = listed(s, id, discoverPresets(s, id, {}));
+            for (const auto& pr : presets)
+            {
+                if (pr.key.empty() || checkedPresets >= 8)
+                    continue;
+                ++checkedPresets;
+                const auto apply = [&](Instance& in) { return loadPreset(in, pr.key); };
+                Audio px, pz;
+                if (renderFresh(s, id, sc, {}, px, "5", apply) && renderFresh(s, id, slow, {}, pz, "5", apply) &&
+                    compare(px, pz).maxAbs > kSameTolerance)
+                {
+                    presetFollows = pr.name.empty() ? pr.key : pr.name;
+                    break;
+                }
+            }
+            if (! presetFollows.empty())
+                add(s, Status::Info, "5", id,
+                    "with default parameters, the output does not depend on the tempo; with preset \"" + presetFollows +
+                        "\" it follows the tempo");
+            else if (checkedPresets > 0)
+                add(s, Status::Info, "5", id,
+                    fmt("with default parameters and %d bundled preset(s) checked, the output does not depend on the tempo",
+                        checkedPresets));
+            else
+                add(s, Status::Info, "5", id, "with default parameters, the output does not depend on the tempo");
+        }
+    }
 }
 
 // ---- 7: state -----------------------------------------------------------------------------------------------------

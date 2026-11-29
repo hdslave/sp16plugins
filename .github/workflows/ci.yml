@@ -1,0 +1,60 @@
+# SPDX-License-Identifier: MIT
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  desktop:
+    name: Desktop (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build kit and template
+        run: cmake --build build --parallel
+
+      - name: Test kit and template
+        run: ctest --test-dir build --output-on-failure --parallel 3
+
+  unit-arm:
+    name: Unit ARM (glibc 2.13 / qemu-arm)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build or restore toolchain image
+        uses: docker/build-push-action@v6
+        with:
+          context: toolchain
+          load: true
+          tags: sp16plugins-toolchain:ci
+          cache-from: type=gha,scope=sp16plugins-toolchain
+          cache-to: type=gha,mode=max,scope=sp16plugins-toolchain
+
+      - name: Build, test and package unit build under qemu-arm
+        run: |
+          docker run --rm -v "$PWD":/work -w /work sp16plugins-toolchain:ci sh -eu -c '
+            cmake -S . -B build-unit -G Ninja \
+              -DCMAKE_TOOLCHAIN_FILE=template/cmake/sp16plugins-unit.cmake
+            cmake --build build-unit
+            ctest --test-dir build-unit --output-on-failure -j 3
+            ./template/package.sh build-unit/template/template-plugins.clap template/release-docs /tmp/template-plugins.zip
+            qemu-arm -L /opt/sp16/sysroot build-unit/conformance/sp16plugins-check --zip /tmp/template-plugins.zip
+          '
