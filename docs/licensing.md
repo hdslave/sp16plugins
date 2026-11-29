@@ -1,0 +1,50 @@
+# Licensing your plug-in
+
+What you may ship, and under which terms. This is practical guidance, not legal advice.
+
+## Your plug-in
+
+Your plug-in is yours: release it under any licence you choose, open or closed, free or paid. The standard asks
+nothing of its licence, and hosts load plug-ins whatever their licence.
+
+## What you build on
+
+| Part | Licence | What it asks of you |
+|---|---|---|
+| `include/sixteen/screen.h`, `screen-v1.h` | MIT | keep the copyright notice and licence text with copies |
+| CLAP headers (`third_party/clap`) | MIT | the same |
+| the template (`template/`) | MIT | the same, if your plug-in keeps code from it |
+| libstdc++ and libgcc, linked into your `.clap` | GPL version 3 with the GCC Runtime Library Exception | nothing, for a plug-in compiled with GCC in the ordinary way |
+| glibc, libm and the other C libraries | LGPL, already on the unit | link them dynamically, as the toolchain does; never link glibc statically |
+
+MIT lets you use these files in a closed plug-in too. Put the notices in your release's docs folder, as the
+template's `release-docs/LICENSES.txt` does for the template, CLAP and `screen.h`. If you start from the template and
+replace all of its code, its notice can go; the CLAP and `screen.h` notices stay as long as you compile with those
+headers.
+
+## Fonts and art
+
+- **Your own** drawings, icons and fonts are simplest. The template's 5 x 7 font was drawn for it and is MIT like the
+  rest.
+- **Fonts under the SIL Open Font License (OFL)** may be embedded in a plug-in, closed or open. Ship the OFL text and
+  the font's copyright notice in your docs folder. If you modify the font (subsetting can count as modifying), check
+  whether it has Reserved Font Names: a modified font may not use them.
+- **Other art** only when its licence allows shipping it in software, and with whatever notice it asks for.
+- **No brand names or logos** of other companies on your page or in plug-in and preset names, and do not copy the
+  look or art of the host app or the device.
+
+## Code from other projects
+
+- Code under permissive licences such as MIT, BSD or zlib can go into a plug-in of any licence, with its notices.
+  Read other licences, such as Apache 2.0, for their own conditions.
+- Code under the GPL or AGPL (including host apps under those licences) only if your plug-in is released under a
+  licence those allow, which in practice means the GPL or AGPL itself, with its source. Do not copy such code into a
+  closed or MIT plug-in. Everything a plug-in needs from a host is in SPEC.md and the MIT headers of this repository,
+  so there is no need to.
+- Do not ship anything taken from the unit's firmware or from disassembled software.
+
+## Checklist
+
+- [ ] A licence file for your plug-in in the docs folder.
+- [ ] The notices of CLAP, `screen.h`, the template if you kept its code, and every font, library and piece of art.
+- [ ] No code from projects whose licence does not allow your plug-in's licence.
