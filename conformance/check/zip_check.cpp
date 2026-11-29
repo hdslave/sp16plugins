@@ -56,7 +56,7 @@ std::vector<Finding> checkReleaseZip(const std::string& path)
     std::size_t eocd = SIZE_MAX;
     for (std::size_t o = d.size() >= 22 ? d.size() - 22 : SIZE_MAX; o != SIZE_MAX && d.size() - o <= 22 + 65535; --o)
     {
-        if (u32(d, o) == 0x06054b50u)
+        if (u32(d, o) == 0x06054b50u && u16(d, o + 20) == d.size() - o - 22)
         {
             eocd = o;
             break;
@@ -76,34 +76,37 @@ std::vector<Finding> checkReleaseZip(const std::string& path)
         fail("a ZIP64 archive, which this check does not read");
         return out;
     }
-    if (disk != 0 || static_cast<uint64_t>(offset) + size > eocd)
+    const auto directoryEnd = static_cast<uint64_t>(offset) + size;
+    if (disk != 0 || u16(d, eocd + 6) != 0 || u16(d, eocd + 8) != entries || directoryEnd > eocd)
     {
         fail("a split or damaged ZIP (its central directory is not where the end record says)");
         return out;
     }
 
     std::vector<std::string> claps;
-    std::map<std::string, std::string> otherFolders; // Plugins/<Folder>/ of the other files: lowercase -> as written
+    std::map<std::string, std::string> otherFolders; // Plugins/<Folder>/ of support files: lowercase -> as written
+    std::string docsFolder;
     std::map<std::string, std::string> seenDirs;     // lowercase folder path (no trailing /) -> as written
     std::map<std::string, std::string> seenFiles;    // lowercase file path -> as written
     std::size_t files = 0;
     std::size_t o = offset;
     for (uint16_t i = 0; i < entries; ++i)
     {
-        if (o + 46 > eocd || u32(d, o) != 0x02014b50u)
+        if (directoryEnd - o < 46 || u32(d, o) != 0x02014b50u)
         {
             fail("a damaged central directory");
             return out;
         }
         const uint16_t madeBy = u16(d, o + 4), nameLen = u16(d, o + 28), extraLen = u16(d, o + 30), commentLen = u16(d, o + 32);
         const uint32_t external = u32(d, o + 38);
-        if (o + 46 + nameLen > eocd)
+        const std::size_t recordSize = 46u + nameLen + extraLen + commentLen;
+        if (recordSize > directoryEnd - o)
         {
             fail("a damaged central directory");
             return out;
         }
         const std::string name(reinterpret_cast<const char*>(d.data() + o + 46), nameLen);
-        o += 46u + nameLen + extraLen + commentLen;
+        o += recordSize;
 
         const bool folder = ! name.empty() && name.back() == '/';
         // Unix mode bits: for archives made on Unix or macOS (Info-ZIP, bsdtar, Archive Utility).
@@ -113,7 +116,7 @@ std::vector<Finding> checkReleaseZip(const std::string& path)
             fail("\"" + name + "\" is a symbolic link (members are regular files)");
             continue;
         }
-        if (type && type != 0100000u && type != 040000u)
+        if (type && type != (folder ? 040000u : 0100000u))
         {
             fail("\"" + name + "\" is not a regular file or a folder");
             continue;
@@ -121,6 +124,11 @@ std::vector<Finding> checkReleaseZip(const std::string& path)
         if (name.find('\\') != std::string::npos)
         {
             fail("\"" + name + "\" has a backslash (paths use /)");
+            continue;
+        }
+        if (name.find('\0') != std::string::npos)
+        {
+            fail("a ZIP path contains a NUL byte");
             continue;
         }
         if (name.empty() || name[0] == '/' || (name.size() > 1 && name[1] == ':'))
@@ -188,15 +196,15 @@ std::vector<Finding> checkReleaseZip(const std::string& path)
             seenFiles.emplace(key, name);
         }
 
-        // Where it goes: only Plugins/, nothing at the root, in other root folders or in Presets/.
-        if (parts.front() != "Plugins")
+        const bool documentation = parts.front() == "PluginDocs";
+        if (parts.front() != "Plugins" && ! documentation)
         {
             if (parts.size() == 1 && ! folder)
                 fail("\"" + name + "\" is at the stick's root");
             else if (lower(parts.front()) == "presets")
                 fail("\"" + name + "\" is in Presets/, the user's presets");
             else
-                fail("\"" + parts.front() + "/\" is a root folder other than Plugins/");
+                fail("\"" + parts.front() + "/\" is a root folder other than Plugins/ or PluginDocs/");
             continue;
         }
         for (std::size_t k = 1; k + 1 < parts.size() || (folder && k < parts.size()); ++k)
@@ -206,7 +214,27 @@ std::vector<Finding> checkReleaseZip(const std::string& path)
                 clean = false;
                 break;
             }
-        if (! clean || folder)
+        if (! clean)
+            continue;
+        if (documentation)
+        {
+            if (parts.size() == 1 && folder)
+                continue; // the shared root's directory entry
+            const std::size_t depth = folder ? 2 : 3;
+            if (parts.size() < depth || parts[1].size() <= 5 || parts[1].compare(parts[1].size() - 5, 5, "-docs") != 0)
+                fail("\"" + name + "\" must be under PluginDocs/<Name>-docs/");
+            else if (! folder && endsWithClap(parts.back()))
+                fail("\"" + name + "\" is a .clap in PluginDocs/; install binaries under Plugins/");
+            else if (! docsFolder.empty() && docsFolder != parts[1])
+                fail("documentation belongs to a single folder under PluginDocs/");
+            else
+            {
+                docsFolder = parts[1];
+                files += ! folder;
+            }
+            continue;
+        }
+        if (folder)
             continue;
         ++files;
         if (endsWithClap(parts.back()))
@@ -237,7 +265,8 @@ std::vector<Finding> checkReleaseZip(const std::string& path)
     if (out.empty())
         out.push_back({"PASS", "2.5",
                        "one .clap, \"" + claps[0] + "\", and " + std::to_string(files - 1) + " other file(s)" +
-                           (otherFolders.empty() ? std::string() : " under Plugins/" + otherFolders.begin()->second + "/") +
+                           (otherFolders.empty() ? std::string() : ", support in Plugins/" + otherFolders.begin()->second + "/") +
+                           (docsFolder.empty() ? std::string() : ", docs in PluginDocs/" + docsFolder + "/") +
                            " (" + std::to_string(entries) + " entries)"});
     return out;
 }

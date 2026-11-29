@@ -3,11 +3,12 @@
 #
 # Makes the release ZIP of a plug-in for the unit (SPEC 2.5):
 #
-#   ./package.sh [--name <Name>] <unit .clap> <docs folder> <out.zip>
+#   ./package.sh [--name <Name>] [--data <folder>] <unit .clap> <docs folder> <out.zip>
 #
 # The ZIP unzips at the root of the stick and holds exactly
 #   Plugins/<file>.clap        the plug-in, built with cmake/sp16plugins-unit.cmake
-#   Plugins/<Name>-docs/...    every file of <docs folder>: readme, licences, data
+#   PluginDocs/<Name>-docs/... manuals and licences from <docs folder>
+#   Plugins/<file>/...        optional runtime files supplied with --data
 # and nothing else. <Name> is the plug-in's name as users see it; without --name it is the .clap file's name. It
 # refuses a .clap that is not a 32-bit ARM ELF file (a desktop build), a docs folder with a .clap in it, and two names
 # in the ZIP that differ only in ASCII case (FAT32 takes them for one). Needs python3 for the ZIP (its zipfile
@@ -15,15 +16,18 @@
 set -eu
 
 usage() {
-  echo "usage: $0 [--name <Name>] <unit .clap> <docs folder> <out.zip>" >&2
+  echo "usage: $0 [--name <Name>] [--data <folder>] <unit .clap> <docs folder> <out.zip>" >&2
   exit 2
 }
 name=
-if [ "${1:-}" = "--name" ]; then
-  [ $# -ge 2 ] || usage
-  name=$2
-  shift 2
-fi
+data=
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --name) [ $# -ge 2 ] || usage; name=$2; shift 2 ;;
+    --data) [ $# -ge 2 ] && [ -n "$2" ] || usage; data=$2; shift 2 ;;
+    *) break ;;
+  esac
+done
 [ $# -eq 3 ] || usage
 clap=$1
 docs=$2
@@ -41,6 +45,10 @@ if [ ! -d "$docs" ]; then
   echo "no such folder: $docs" >&2
   exit 1
 fi
+if [ -n "$data" ] && [ ! -d "$data" ]; then
+  echo "no such runtime data folder: $data" >&2
+  exit 1
+fi
 
 # The ELF header: magic 7f 45 4c 46, class 1 (32-bit), data 1 (little-endian), machine 40 (ARM) at byte 18.
 header=$(od -An -tx1 -N20 "$clap" | tr -d ' \n')
@@ -54,27 +62,46 @@ if [ "$(printf '%s' "$header" | cut -c37-40)" != "2800" ]; then
 fi
 
 file=$(basename "$clap" .clap)
-python3 - "$clap" "$docs" "$out" "$file" "${name:-$file}" <<'PY'
+python3 - "$clap" "$docs" "$data" "$out" "$file" "${name:-$file}" <<'PY'
 import os
+import stat
 import sys
 import zipfile
 
-clap, docs, out, file, name = sys.argv[1:]
+clap, docs, data, out, file, name = sys.argv[1:]
 if not name or name.startswith(".") or any(c in '/\\:*?"<>|' or ord(c) < 0x20 or ord(c) == 0x7F for c in name):
     sys.exit("not a folder name the stick can hold: %r" % name)
+if os.path.realpath(out) == os.path.realpath(clap) or (os.path.exists(out) and os.path.samefile(clap, out)):
+    sys.exit("the output ZIP would overwrite the plug-in binary")
 entries = [(clap, "Plugins/%s.clap" % file)]
-for root, dirs, files in os.walk(docs):
-    dirs[:] = sorted(d for d in dirs if not d.startswith("."))
-    for f in sorted(files):
-        if f.startswith("."):  # .DS_Store and other hidden files stay out
-            continue
-        if f.endswith(".clap"):
-            sys.exit("the docs folder holds a .clap (%s): a release ZIP has exactly one" % f)
-        path = os.path.join(root, f)
-        rel = os.path.relpath(path, docs).replace(os.sep, "/")
-        if "\\" in rel:
-            sys.exit("a name with a backslash: %s" % rel)
-        entries.append((path, "Plugins/%s-docs/%s" % (name, rel)))
+
+def add_folder(source, target):
+    source = os.path.realpath(source)
+    output = os.path.realpath(out)
+    if os.path.commonpath([output, source]) == source:
+        sys.exit("put the output ZIP outside the input folder: %s" % source)
+    for root, dirs, files in os.walk(source):
+        dirs[:] = sorted(d for d in dirs if not d.startswith("."))
+        for folder in dirs:
+            path = os.path.join(root, folder)
+            if os.path.islink(path) or folder.lower().endswith(".clap"):
+                sys.exit("a symbolic link or .clap bundle in the input: %s" % path)
+        for f in sorted(files):
+            if f.startswith("."):  # .DS_Store and other hidden files stay out
+                continue
+            path = os.path.join(root, f)
+            if f.lower().endswith(".clap"):
+                sys.exit("the input folder holds a .clap (%s): a release ZIP has exactly one" % path)
+            if not stat.S_ISREG(os.lstat(path).st_mode):
+                sys.exit("not a regular file: %s" % path)
+            rel = os.path.relpath(path, source).replace(os.sep, "/")
+            if "\\" in rel:
+                sys.exit("a name with a backslash: %s" % rel)
+            entries.append((path, target + "/" + rel))
+
+add_folder(docs, "PluginDocs/%s-docs" % name)
+if data:
+    add_folder(data, "Plugins/%s" % file)
 
 # On FAT32, names that differ only in ASCII case are the same name (SPEC 2.5): refuse two such files or folders.
 def fold(s):
@@ -92,7 +119,7 @@ with zipfile.ZipFile(out, "w") as z:
     for path, arc in entries:
         info = zipfile.ZipInfo(arc, date_time=(1980, 1, 1, 0, 0, 0))  # a fixed date: the same files, the same ZIP
         info.compress_type = zipfile.ZIP_DEFLATED
-        info.external_attr = 0o644 << 16
+        info.external_attr = (stat.S_IFREG | 0o644) << 16
         with open(path, "rb") as fh:
             z.writestr(info, fh.read())
 print("wrote %s:" % out)

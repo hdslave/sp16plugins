@@ -13,7 +13,7 @@ Installing
 Unzip this file at the root of the USB stick you start your host app from with the boot menu. It adds
 
   Plugins/template-plugins.clap
-  Plugins/template-plugins-docs/   (this folder)
+  PluginDocs/template-plugins-docs/   (this folder)
 
 and nothing else. To remove the plug-ins, delete those two.
 

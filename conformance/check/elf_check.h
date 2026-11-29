@@ -29,8 +29,8 @@ struct ElfReport
 // knows whether the file is the conformance plug-in.
 ElfReport checkUnitBinary(const std::string& path);
 
-// SPEC 2.5: a release ZIP holds one .clap at Plugins/<File>.clap or Plugins/<Folder>/<File>.clap, its other files only
-// under one Plugins/<Folder>/, regular files with clean relative paths and no names that differ only in ASCII case.
+// SPEC 2.5: one .clap under Plugins/, one optional support folder there and one optional PluginDocs/<Name>-docs/.
+// Regular files with clean relative paths and no names that differ only in ASCII case.
 std::vector<Finding> checkReleaseZip(const std::string& path);
 
 } // namespace sp16plugins::check
