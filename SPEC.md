@@ -19,7 +19,8 @@ How the hosts that exist today measure up is in [docs/hosts.md](docs/hosts.md).
 3. For the unit, a `.clap` is a 32-bit little-endian ARM ELF shared object, EABI version 5, soft-float calling
    convention (`softfp`), needing no glibc symbol newer than 2.13. Its code is for ARMv7-A as the unit's Cortex-A9
    runs it: VFPv3 and NEON instructions are allowed; VFPv4 (fused multiply-add), ARMv8 instructions and the
-   hard-float ABI are not. Its `NEEDED` entries are only `libc.so.6`, `libm.so.6`, `libpthread.so.0`, `libdl.so.2`,
+   hard-float ABI are not. Undefined weak symbols without a version (`__cxa_pure_virtual`, `_ITM_*`,
+   `__gmon_start__`) are fine. Its `NEEDED` entries are only `libc.so.6`, `libm.so.6`, `libpthread.so.0`, `libdl.so.2`,
    `librt.so.1` and `ld-linux.so.3`. The C++ runtime (`libstdc++`, `libgcc`) is linked in statically.
 4. On the unit a host MUST refuse a binary that breaks 3 without crashing (it checks the ELF headers before loading
    the binary, or loads it in a separate probe process) and SHOULD say why.
@@ -43,7 +44,8 @@ How the hosts that exist today measure up is in [docs/hosts.md](docs/hosts.md).
    `Plugins/<File>.clap` or `Plugins/<Folder>/<File>.clap`. Its other files (documentation, licences, data it reads,
    preset files of a FILE location) go only under one folder of its own, `Plugins/<Folder>/`
    (`Plugins/<Name>-docs/` for documentation, where `<Name>` is the plug-in's name as users see it, which may differ
-   from the file name). Members are regular files with relative paths: no `..`, no `\`, no
+   from the file name). When the `.clap` is in a folder of its own, its other files MAY sit in that same folder.
+   Entries for folders are allowed. Members are regular files with relative paths: no `..`, no `\`, no
    links; names that differ only in ASCII case are the same name (FAT32). It writes nothing else: nothing at the
    stick's root, in any other root folder, and nothing in `Presets/` (the user's).
 6. **User presets.** `<shared>/Presets/Plugins/` (section 8.3).
@@ -86,10 +88,10 @@ How the hosts that exist today measure up is in [docs/hosts.md](docs/hosts.md).
    and choke repeat, or -1. An off or choke with `note_id` -1 applies to every held note of its port, channel and key
    (CLAP's wildcard rules). A host MAY send a second note-on for a key that is still held. A plug-in MUST cope with
    several notes of one key at once.
-5. **Wildcards** have port, channel, key and `note_id` all -1. A `NOTE_OFF` wildcard releases every note
-   (all-notes-off: tails ring); a `NOTE_CHOKE` wildcard silences every note at once (an effect stage inside the
-plug-in, such as its reverb, may still ring out). In the MIDI dialect they are CC
-   123 and CC 120 with value 0. A host sends:
+5. **Wildcards** have port, channel, key and `note_id` all -1. A `NOTE_OFF` wildcard releases every note (all-notes-off:
+   tails ring); a `NOTE_CHOKE` wildcard silences every note at once (an effect stage inside the plug-in, such as its
+   reverb, may still ring out). "At once" allows a fade of up to about 20 ms to avoid a click. In the MIDI dialect they
+   are CC 123 and CC 120 with value 0. A host sends:
    - a release (wildcard `NOTE_OFF`) when the sequencer stops for the first time, and for the outgoing scene of a
      scene change;
    - a choke when the sequencer is stopped a second time, for a choke group or a held track (by id or wildcard), and
@@ -102,6 +104,9 @@ plug-in, such as its reverb, may still ring out). In the MIDI dialect they are C
 8. **Expression.** A host MAY send pitch bend and pressure as `CLAP_EVENT_NOTE_EXPRESSION` (`TUNING` in semitones,
    `PRESSURE` 0..1) with key -1 for the whole channel, or in the MIDI dialect as pitch bend (±2 semitones) and channel
    pressure, and MAY send MIDI CCs to a port in the MIDI dialect. A plug-in MUST NOT require any of them.
+9. **`NOTE_END`.** A plug-in SHOULD send `CLAP_EVENT_NOTE_END` when a voice it started has finished (its release or
+   choke is over), with the note's port, channel, key and `note_id`. A host MAY use it to know that nothing sounds
+   (11) and to free its record of the note.
 
 ## 5. Transport
 
@@ -132,6 +137,11 @@ grows by the frames of each block or -1.
 6. **Momentary parameters.** CLAP has no momentary parameter: a host saves a parameter's current value with the
    project, in `params-v1:` and in presets. A plug-in SHOULD NOT use a parameter as a momentary trigger (a value that
    springs back by itself); a trigger is a note, or a parameter whose value the plug-in keeps.
+7. **Edits from the plug-in.** A plug-in that changes a parameter itself (from its screen, its own controls or its
+   logic) reports it in its output events as `CLAP_EVENT_PARAM_VALUE`, wrapped in `PARAM_GESTURE_BEGIN` / `END` for
+   a drag. A host shows the new value, marks the plug-in's state unsaved, and treats it like its own edit (undo and
+   motion recording are the host's choice). When the plug-in calls `request_flush`, the host calls `flush` (10.3)
+   or `process` soon after, so it can send them.
 
 ## 7. State
 
@@ -189,11 +199,12 @@ grows by the frames of each block or -1.
 A plug-in MAY draw its own picture in the host's page body through the `org.sixteen.screen` extension. The plug-in
 never gets `clap.gui` on the unit. Two versions exist; their headers are in `include/sixteen/`.
 
-1. **Version 2**, `org.sixteen.screen/2` (`screen.h`): sized structs; a preferred canvas size that the host clamps
-   to 32..780 x 32..285 (default 780 x 285) and passes to `on_open`; the first render after `on_open`, and any render
-   after a lost surface, has `force_full` set; `render` returns dirty rectangles (up to 16); the host renders
-   only when the plug-in asks (`org.sixteen.screen-host/2` `request_redraw`, any thread), after an input the plug-in
-   consumed, or for a new canvas, and throttles redraws under audio load; touch and the big selector knob; the
+1. **Version 2**, `org.sixteen.screen/2` (`screen.h`): sized structs; a preferred canvas size that the host clamps to
+   32..780 x 32..285 (default 780 x 285) and passes to `on_open`; the first render after `on_open`, and any render after
+   a lost surface, has `force_full` set; a host ignores `request_redraw` while the page is closed, so a plug-in that
+   merges its requests asks again after the next `on_open`; `render` returns dirty rectangles (up to 16); the host
+   renders only when the plug-in asks (`org.sixteen.screen-host/2` `request_redraw`, any thread), after an input the
+   plug-in consumed, or for a new canvas, and throttles redraws under audio load; touch and the big selector knob; the
    encoders follow `clap.remote-controls` (6.2).
 2. **Version 1**, `org.sixteen.screen/1` (`screen-v1.h`, frozen): a fixed 780 x 285 canvas; `render` returns whether
    anything changed; the host calls it at its frame rate while the page is open; touch and the selector; `knobs()`
@@ -229,6 +240,8 @@ A host follows the thread and state rules of the CLAP 1.2 headers. In particular
    effect). It MAY call `process` again for the next block or stop processing until the next wake (11.2); a plug-in
    MUST NOT rely on either.
 6. A plug-in MUST NOT block, allocate without bound or wait for another thread inside `process`.
+7. `state.load`, `state.save`, `preset-load` and the screen's calls arrive on the main thread while the plug-in is
+   active and processing (CLAP allows it); a plug-in hands what the audio thread needs over to it itself.
 
 ## 11. Sleep
 
@@ -245,7 +258,10 @@ of the block is at most 1e-6 in magnitude.
    from costing CPU on the unit: a host MAY stop after 3450 quiet blocks of 64 frames (about 5 s) with no note held
    and silent input. A plug-in that must keep running without notes or input calls `request_process`.
 5. A host wakes a sleeping plug-in for a note, a parameter edit, a state or preset load, `request_process`, the
-   transport starting, or (an effect) input that is not silent.
+   transport starting, or (an effect) input that is not silent. It calls `start_processing` and then `process`, whose
+   events include the one that woke it.
+6. Sleeping MUST NOT change what is heard: a plug-in returns a sleeping status only when its output would stay quiet
+   until the next wake.
 
 ## 12. BYPASS
 
