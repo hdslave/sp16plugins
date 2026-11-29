@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "plugin_base.h"
 
-#include <cassert>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -14,7 +13,6 @@ void installGlue(clap_plugin_t& p); // the CLAP entry points, at the end of this
 
 PluginBase::PluginBase(const clap_host_t* host, const PluginDef& def) : host_(host), def_(def)
 {
-    assert(def_.paramCount <= kMaxParams && "raise kMaxParams in plugin_base.h");
     for (uint32_t i = 0; i < def_.paramCount; ++i)
     {
         values_[i].store(def_.params[i].def);
@@ -100,6 +98,10 @@ void PluginBase::editFromScreen(uint32_t index, double v, Gesture gesture)
     // else: the host has not called process or flush for a long while; the value is set, only its report is lost.
     if (hostParams_ && hostParams_->request_flush)
         hostParams_->request_flush(host_); // the host then calls process or flush, which sends the queue
+    // flush does not apply the value to the sound: a sleeping plug-in would hear it only at its next wake, and glide
+    // to it then. Ask to process now, so it sounds as if the plug-in had never slept (SPEC 11.6). Any thread (CLAP).
+    if (active_ && host_->request_process)
+        host_->request_process(host_);
 }
 
 void PluginBase::sendScreenEdits(const clap_output_events_t* out)
@@ -132,10 +134,20 @@ void PluginBase::sendScreenEdits(const clap_output_events_t* out)
     queueRead_.store(r, std::memory_order_release);
 }
 
+// The flag and the values it is about are different atomics. The two fences make sure that either render reads the
+// new value, or the change finds the flag cleared and asks again; without them, an ARM processor may let both miss,
+// and the page keeps showing the old value.
 void PluginBase::screenChanged()
 {
+    std::atomic_thread_fence(std::memory_order_seq_cst);
     if (hostScreen_ && ! redrawAsked_.exchange(true, std::memory_order_relaxed))
         hostScreen_->request_redraw(host_);
+}
+
+void PluginBase::screenRendered()
+{
+    redrawAsked_.store(false, std::memory_order_relaxed);
+    std::atomic_thread_fence(std::memory_order_seq_cst);
 }
 
 // ---- The saved state (clap.state) ------------------------------------------------------------------------------
@@ -239,10 +251,9 @@ struct Glue
     {
         auto& s = self(p);
         // Host extensions are asked for here, on the main thread. A plug-in may rely on clap.log and clap.params at
-        // most; this one also works when any of these is missing (SPEC 13, Versions of this standard).
+        // most; this one also works when any of these is missing (SPEC 14.2).
         const clap_host_t* h = s.host_;
         s.hostParams_ = static_cast<const clap_host_params_t*>(h->get_extension(h, CLAP_EXT_PARAMS));
-        s.hostLog_ = static_cast<const clap_host_log_t*>(h->get_extension(h, CLAP_EXT_LOG));
         s.hostPresetLoad_ = static_cast<const clap_host_preset_load_t*>(h->get_extension(h, CLAP_EXT_PRESET_LOAD));
         if (! s.hostPresetLoad_)
             s.hostPresetLoad_ =
@@ -259,9 +270,10 @@ struct Glue
         s.sampleRate_ = rate;
         for (uint32_t i = 0; i < s.def_.paramCount; ++i)
             s.applied_[i] = s.value(i);
-        return s.onActivate(rate);
+        s.active_ = s.onActivate(rate);
+        return s.active_;
     }
-    static void deactivate(const clap_plugin_t*) {}
+    static void deactivate(const clap_plugin_t* p) { self(p).active_ = false; }
     static bool startProcessing(const clap_plugin_t*) { return true; }
     static void stopProcessing(const clap_plugin_t*) {}
     static void reset(const clap_plugin_t* p) { self(p).onReset(); }

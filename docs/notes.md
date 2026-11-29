@@ -61,7 +61,8 @@ v->velocity = static_cast<float>(n.velocity);
 - Keep the port, channel, key and note id of every voice: offs and chokes find voices by them.
 
 When all voices are busy, the template steals the oldest released voice, else the oldest one, and reports the
-stolen voice's end to the host (below).
+stolen voice's end to the host (below). The stolen voice fades out over 64 frames, like a choke, so that stealing
+does not click.
 
 ## Note off and choke: matching voices
 
@@ -84,15 +85,16 @@ What that means in practice:
 | port, channel, key and note id all -1, `NOTE_OFF` | all notes off: release everything |
 | port, channel, key and note id all -1, `NOTE_CHOKE` | silence everything at once |
 
-**Off** starts the release: the note fades as its envelope says. **Choke** stops the sound now. A cut to zero clicks,
-so the template fades over 64 frames (1.5 ms); keep any fade that short. Hosts choke for choke groups, for a track or
-instance they stop, and when they bypass or remove your plug-in, so a choke must also end any tail your instrument
-makes itself.
+**Off** starts the release: the note fades as its envelope says. **Choke** stops the note at once, within about
+20 ms (SPEC 4.5); a cut to zero clicks, so the template fades over 64 frames (1.5 ms). Hosts choke for choke groups,
+for a track or instance they stop, and when they bypass or remove your plug-in. An effect stage inside your
+instrument, such as its reverb, may still ring out after a choke.
 
 ## Telling the host a voice ended
 
 When a voice falls silent, the template sends `CLAP_EVENT_NOTE_END` with the note's own port, channel, key and id.
-CLAP hosts that modulate per voice use it; others ignore it.
+CLAP hosts that modulate per voice use it; others ignore it. Output events must be in frame order (CLAP's
+`process.h`); the voices of one block end in any order, so the template collects their ends and sends them sorted.
 
 ```cpp
 clap_event_note_t end{};
@@ -115,8 +117,8 @@ if (p->transport && (p->transport->flags & CLAP_TRANSPORT_HAS_TEMPO))
 ```
 
 SIXTEEN hosts always pass a transport; check the pointer anyway, since desktop CLAP hosts may pass none. A change
-inside the block (a tempo change, the sequencer starting) arrives as a `CLAP_EVENT_TRANSPORT` event at its frame;
-handle it like any other event:
+inside the block (a tempo change, the sequencer starting) may arrive as a `CLAP_EVENT_TRANSPORT` event at its frame
+(SPEC 5); handle it like any other event:
 
 ```cpp
 case CLAP_EVENT_TRANSPORT: // a change of tempo inside the block
@@ -133,7 +135,7 @@ The template uses the tempo for its vibrato: one cycle per eighth note, starting
 | Field | Flag | Use |
 |---|---|---|
 | `tempo` (beats per minute) | `CLAP_TRANSPORT_HAS_TEMPO` | tempo-locked LFOs, delays, arpeggios |
-| `song_pos_beats`, `bar_start`, `bar_number` | `CLAP_TRANSPORT_HAS_BEATS_TIMELINE` | where the sequencer is; divide by `CLAP_BEATTIME_FACTOR` for beats |
+| `song_pos_beats`, `bar_start`, `bar_number` | `CLAP_TRANSPORT_HAS_BEATS_TIMELINE` | where the sequencer is; divide `song_pos_beats` and `bar_start` by `CLAP_BEATTIME_FACTOR` for beats (`bar_number` counts bars) |
 | `tsig_num`, `tsig_denom` | `CLAP_TRANSPORT_HAS_TIME_SIGNATURE` | bar lengths |
 | (none) | `CLAP_TRANSPORT_IS_PLAYING` | whether the sequencer runs |
 
@@ -149,9 +151,7 @@ position. An instrument that must keep running without notes calls the host's `r
 
 ## Checking
 
-The checker's notes group plays single notes and releases them by id and by key, plays two notes of one key, sends
-all-notes-off and the wildcard choke, chokes one note by id, and plays keys 0 and 127. The transport group checks that
-fields with clear flags change nothing.
+Run the checker's groups for this guide ([what they check](../conformance/README.md#sixteen-check-for-plug-in-authors)):
 
 ```sh
 sixteen-check --only notes,transport my-synth/build/template-plugins.clap

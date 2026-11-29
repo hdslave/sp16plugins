@@ -5,7 +5,6 @@
 // steps the stored value in a straight line (SPEC 6, Parameters and the encoders).
 #pragma once
 
-#include <cctype>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>

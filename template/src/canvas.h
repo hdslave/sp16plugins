@@ -17,7 +17,6 @@ struct Rect
     bool empty() const { return w <= 0 || h <= 0; }
     Rect intersect(const Rect& o) const;
     Rect unite(const Rect& o) const;
-    Rect inset(int d) const { return {x + d, y + d, w - 2 * d, h - 2 * d}; }
 };
 
 class Canvas
@@ -34,7 +33,6 @@ class Canvas
     void disc(int cx, int cy, int radius, uint32_t argb);
     // Text in the template's own 5 x 7 pixel font, each font pixel drawn as scale x scale. Returns the x after it.
     int text(int x, int y, const char* s, int scale, uint32_t argb);
-    static int textWidth(const char* s, int scale);
     static int textHeight(int scale) { return 7 * scale; }
 
   private:

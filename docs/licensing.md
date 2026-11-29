@@ -18,9 +18,11 @@ nothing of its licence, and hosts load plug-ins whatever their licence.
 | glibc, libm and the other C libraries | LGPL, already on the unit | link them dynamically, as the toolchain does; never link glibc statically |
 
 MIT lets you use these files in a closed plug-in too. Put the notices in your release's docs folder, as the
-template's `release-docs/LICENSES.txt` does for the template, CLAP and `screen.h`. If you start from the template and
-replace all of its code, its notice can go; the CLAP and `screen.h` notices stay as long as you compile with those
-headers.
+template's `release-docs/LICENSES.txt` does for the template, CLAP and the two screen headers. `screen-v1.h` is under
+this repository's notice, the same as the template's: keep that notice as long as you compile `screen-v1.h` in, even
+if you replace all of the template's code. The CLAP and `screen.h` notices stay as long as you compile with those
+headers. The few glibc objects linked into the `.clap` itself (`crti.o`, `crtn.o` and what it needs of
+`libc_nonshared.a`) carry glibc's exception for linking them into other programs: nothing to ship for them.
 
 ## Fonts and art
 
@@ -46,5 +48,6 @@ headers.
 ## Checklist
 
 - [ ] A licence file for your plug-in in the docs folder.
-- [ ] The notices of CLAP, `screen.h`, the template if you kept its code, and every font, library and piece of art.
+- [ ] The notices of CLAP and `screen.h`, this repository's notice if you kept template code or compile `screen-v1.h`
+  in, and the notices of every font, library and piece of art.
 - [ ] No code from projects whose licence does not allow your plug-in's licence.

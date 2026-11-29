@@ -97,11 +97,15 @@ synth_.editFromScreen(synthIndex(kResonance), resonance, g);
 ```
 
 `editFromScreen` runs on the main thread. It stores the value (heard from the next block), queues a notice for the
-host, and asks the host to flush:
+host, and asks the host to flush. While the plug-in is active it also asks to process: `flush` sends the notice but
+does not apply the value to the sound, so a sleeping plug-in would hear it only at its next wake, and glide to it
+then (SPEC 11.6).
 
 ```cpp
 if (hostParams_ && hostParams_->request_flush)
     hostParams_->request_flush(host_); // the host then calls process or flush, which sends the queue
+if (active_ && host_->request_process)
+    host_->request_process(host_); // any thread (CLAP)
 ```
 
 The queue is emptied on the audio thread at the start of `process` or in `flush`, where the plug-in may write output
@@ -113,13 +117,12 @@ reader, so neither side ever waits for the other.
 - Do not change a parameter's value inside `process` on your own (for example, to follow an LFO). Parameters are the
   user's settings; modulate a copy.
 - Do not block the main thread waiting for the audio thread, or the other way round.
-- Do not count on any host extension besides `clap.log` and `clap.params`, and keep working without those too
-  (SPEC 13, Versions of this standard). The checker runs every plug-in once with a host that offers no extensions.
+- Do not require any host extension besides `clap.log` and `clap.params` (SPEC 14.2), and check every pointer
+  `get_extension` returns. The checker runs every plug-in once with a host that offers only those two.
 
 ## Checking
 
-The checker's basics group reads every parameter's id, range, default and value and every remote-controls page;
-the blocks and sleep groups edit a parameter in mid-play; the state group edits all of them through `flush`.
+Run the checker's groups for this guide ([what they check](../conformance/README.md#sixteen-check-for-plug-in-authors)):
 
 ```sh
 sixteen-check --only basics,blocks,state my-synth/build/template-plugins.clap

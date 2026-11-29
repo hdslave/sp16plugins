@@ -39,7 +39,6 @@ const ParamInfo kFilterParams[] = {
     {kMix, "Mix", 0, 1, 1, kAuto, units::percentText, units::percentFromText},
     {kGain, "Gain", -24, 12, 0, kAuto, units::dbText, nullptr},
 };
-constexpr uint32_t kFilterParamCount = sizeof kFilterParams / sizeof kFilterParams[0];
 
 constexpr clap_id kNone = CLAP_INVALID_ID;
 const RemotePage kFilterPages[] = {
@@ -56,7 +55,7 @@ const clap_plugin_descriptor_t kFilterDescriptor = {
 
 namespace
 {
-const PluginDef kFilterDef = {&kFilterDescriptor, kFilterParams, kFilterParamCount, kFilterPages, 1, true, 1};
+const PluginDef kFilterDef = {&kFilterDescriptor, kFilterParams, paramCountOf(kFilterParams), kFilterPages, 1, true, 1};
 
 class Filter final : public PluginBase
 {
@@ -112,14 +111,17 @@ class Filter final : public PluginBase
     clap_process_status onProcess(const clap_process_t* p) override
     {
         if (p->audio_inputs_count < 1 || p->audio_outputs_count < 1 || ! p->audio_inputs[0].data32 ||
-            ! p->audio_outputs[0].data32 || p->audio_outputs[0].channel_count < 1)
+            ! p->audio_outputs[0].data32 || p->audio_inputs[0].channel_count < 1 ||
+            p->audio_outputs[0].channel_count < 1)
             return CLAP_PROCESS_ERROR;
+        // The ports are stereo, but a host may give one channel on either side (SPEC 3.5): a mono input feeds both
+        // channels, and a mono output gets their mean.
         const auto& in = p->audio_inputs[0];
         const auto& out = p->audio_outputs[0];
         const float* inL = in.data32[0];
         const float* inR = in.channel_count > 1 ? in.data32[1] : inL;
         float* outL = out.data32[0];
-        float* outR = out.channel_count > 1 ? out.data32[1] : outL;
+        float* outR = out.channel_count > 1 ? out.data32[1] : nullptr;
 
         bool silent = true; // was the input silent for the whole block?
         slices(
@@ -142,8 +144,13 @@ class Filter final : public PluginBase
                         const float wet = mode_ == 0 ? low : mode_ == 1 ? band : high;
                         y[ch] = gain * (x[ch] + mix * (wet - x[ch]));
                     }
-                    outL[i] = y[0];
-                    outR[i] = y[1];
+                    if (outR)
+                    {
+                        outL[i] = y[0];
+                        outR[i] = y[1];
+                    }
+                    else
+                        outL[i] = 0.5f * (y[0] + y[1]);
                 }
             },
             [&](const clap_event_header_t* e) { paramEvent(e); });

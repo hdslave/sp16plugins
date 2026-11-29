@@ -1,21 +1,30 @@
 #!/bin/sh
 # SPDX-License-Identifier: MIT
 #
-# Makes the release ZIP of a plug-in for the unit (SPEC 2, Files and folders):
+# Makes the release ZIP of a plug-in for the unit (SPEC 2.5):
 #
-#   ./package.sh <unit .clap> <docs folder> <out.zip>
+#   ./package.sh [--name <Name>] <unit .clap> <docs folder> <out.zip>
 #
 # The ZIP unzips at the root of the stick and holds exactly
-#   Plugins/<name>.clap        the plug-in, built with cmake/sixteen-unit.cmake
-#   Plugins/<name>-docs/...    every file of <docs folder>: readme, licences, data
-# and nothing else. It refuses a .clap that is not a 32-bit ARM ELF file (a desktop build) and a docs folder with a
-# .clap in it. Needs python3 for the ZIP (its zipfile module), which writes the same ZIP for the same files.
+#   Plugins/<file>.clap        the plug-in, built with cmake/sixteen-unit.cmake
+#   Plugins/<Name>-docs/...    every file of <docs folder>: readme, licences, data
+# and nothing else. <Name> is the plug-in's name as users see it; without --name it is the .clap file's name. It
+# refuses a .clap that is not a 32-bit ARM ELF file (a desktop build), a docs folder with a .clap in it, and two names
+# in the ZIP that differ only in ASCII case (FAT32 takes them for one). Needs python3 for the ZIP (its zipfile
+# module), which writes the same ZIP for the same files.
 set -eu
 
-if [ $# -ne 3 ]; then
-  echo "usage: $0 <unit .clap> <docs folder> <out.zip>" >&2
+usage() {
+  echo "usage: $0 [--name <Name>] <unit .clap> <docs folder> <out.zip>" >&2
   exit 2
+}
+name=
+if [ "${1:-}" = "--name" ]; then
+  [ $# -ge 2 ] || usage
+  name=$2
+  shift 2
 fi
+[ $# -eq 3 ] || usage
 clap=$1
 docs=$2
 out=$3
@@ -44,14 +53,16 @@ if [ "$(printf '%s' "$header" | cut -c37-40)" != "2800" ]; then
   exit 1
 fi
 
-name=$(basename "$clap" .clap)
-python3 - "$clap" "$docs" "$out" "$name" <<'PY'
+file=$(basename "$clap" .clap)
+python3 - "$clap" "$docs" "$out" "$file" "${name:-$file}" <<'PY'
 import os
 import sys
 import zipfile
 
-clap, docs, out, name = sys.argv[1:]
-entries = [(clap, "Plugins/%s.clap" % name)]
+clap, docs, out, file, name = sys.argv[1:]
+if not name or name.startswith(".") or any(c in '/\\:*?"<>|' or ord(c) < 0x20 or ord(c) == 0x7F for c in name):
+    sys.exit("not a folder name the stick can hold: %r" % name)
+entries = [(clap, "Plugins/%s.clap" % file)]
 for root, dirs, files in os.walk(docs):
     dirs[:] = sorted(d for d in dirs if not d.startswith("."))
     for f in sorted(files):
@@ -61,7 +72,21 @@ for root, dirs, files in os.walk(docs):
             sys.exit("the docs folder holds a .clap (%s): a release ZIP has exactly one" % f)
         path = os.path.join(root, f)
         rel = os.path.relpath(path, docs).replace(os.sep, "/")
+        if "\\" in rel:
+            sys.exit("a name with a backslash: %s" % rel)
         entries.append((path, "Plugins/%s-docs/%s" % (name, rel)))
+
+# On FAT32, names that differ only in ASCII case are the same name (SPEC 2.5): refuse two such files or folders.
+def fold(s):
+    return "".join(chr(ord(c) + 32) if "A" <= c <= "Z" else c for c in s)
+seen = {}
+for _, arc in entries:
+    parts = arc.split("/")
+    for n in range(1, len(parts) + 1):
+        member = "/".join(parts[:n])
+        other = seen.setdefault(fold(member), member)
+        if other != member:
+            sys.exit("%s and %s differ only in case: they would be one name on the stick" % (other, member))
 
 with zipfile.ZipFile(out, "w") as z:
     for path, arc in entries:

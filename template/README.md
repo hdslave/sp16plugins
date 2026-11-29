@@ -1,7 +1,8 @@
 # Plug-in template
 
-A starter project for a SIXTEEN CLAP plug-in: one `.clap` file with two plug-ins that follow [SPEC.md](../SPEC.md).
-Copy it to begin your own; [docs/getting-started.md](../docs/getting-started.md) walks through every step.
+A starter project for a SIXTEEN CLAP plug-in: one `.clap` file with two plug-ins that follow the standard (`SPEC.md`
+in the sixteen-clap repository). Copy it to begin your own; `docs/getting-started.md` in the sixteen-clap repository
+walks through every step.
 
 - **Template Synth** (`org.example.template-synth`), an instrument: eight voices, note ids and wildcards, an envelope
   timed in frames, vibrato in time with the host's tempo, two encoder pages, a saved state with a version byte, two
@@ -38,5 +39,9 @@ cmake -S . -B build-unit -DCMAKE_TOOLCHAIN_FILE=cmake/sixteen-unit.cmake && cmak
 ./package.sh build-unit/template-plugins.clap release-docs template-plugins-0.1.0.zip
 ```
 
-The unit build needs the cross toolchain of [toolchain/](../toolchain/Dockerfile). MIT, like the rest of this
-repository ([docs/licensing.md](../docs/licensing.md)).
+The unit build runs with the cross toolchain of `toolchain/` in the sixteen-clap repository. A copy of the template
+finds the CLAP and SIXTEEN headers in `external/` (getting-started step 1). Inside the sixteen-clap repository it
+reads `../third_party` and `../include` instead, so a Docker build there must mount the repository root and work in
+`template/` (`-v <repository>:/work -w /work/template`), not mount `template/` alone.
+
+MIT, like the rest of the sixteen-clap repository (see `docs/licensing.md` there).

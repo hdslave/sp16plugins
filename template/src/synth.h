@@ -55,7 +55,7 @@ class SynthScreen
   public:
     explicit SynthScreen(Synth& synth) : synth_(synth) {}
     void open(int width, int height);
-    void close() { dragging_ = false; }
+    void close() { endDrag(); }
     // Paints what changed (everything when full) and lists the rectangles it painted. Returns how many.
     uint32_t paint(Canvas& c, bool full, sixteen_screen_rect_t* dirty, uint32_t maxDirty);
     bool touch(int32_t phase, int32_t x, int32_t y);
@@ -82,6 +82,7 @@ class SynthScreen
     bool differs(Panel panel, const View& a, const View& b) const;
     void draw(Canvas& c, Panel panel, const View& v);
     void padValues(int32_t x, int32_t y, double& cutoff, double& resonance) const;
+    void endDrag();
 
     Synth& synth_;
     int width_ = 0, height_ = 0;
@@ -136,12 +137,15 @@ class Synth final : public PluginBase
     void noteOn(const clap_event_note_t& n, const clap_output_events_t* out);
     void noteOff(const clap_event_note_t& n, bool choke);
     void render(float* left, float* right, uint32_t frames, uint32_t time, const clap_output_events_t* out);
+    uint32_t renderVoice(Voice& v, uint32_t frames, const float* cutoff, const float* resonance, float* mix,
+                         float lfoStep);
     void endVoice(Voice& v, uint32_t time, const clap_output_events_t* out);
     void updateEnvelopeRates();
     void clearVoices();
     float valueOf(SynthParam id) const { return static_cast<float>(value(synthIndex(id))); }
 
     Voice voices_[kVoices];
+    Voice stolen_[kVoices]; // a stolen voice fading out in its slot's own place; its note has ended for the host
     uint32_t nextOrder_ = 0;
     Ramp cutoff_, resonance_, level_;
     float attackStep_ = 0, decayStep_ = 0, sustain_ = 0, filterEnv_ = 0, vibrato_ = 0;

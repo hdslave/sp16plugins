@@ -10,7 +10,9 @@ few commands. The other guides explain the code you will change.
 - Docker (or another tool that builds and runs Docker images), for the cross toolchain of
   [toolchain/Dockerfile](../toolchain/Dockerfile). **That recipe has not been built yet**; any GCC cross toolchain
   for `arm-linux-gnueabi` with a glibc 2.13 sysroot works too (step 5 says how to point at it).
-- The conformance kit's checker, `sixteen-check` ([conformance/README.md](../conformance/README.md)).
+- The conformance kit's checker, `sixteen-check`: build the kit in your copy of this repository as
+  [conformance/README.md](../conformance/README.md#building) says, and put `build/conformance/sixteen-check` on your
+  `PATH` (the steps below call it by name).
 - For the unit: a USB stick prepared with the boot menu, and a host app on it that hosts CLAP plug-ins. Which host
   supports what today is in [hosts.md](hosts.md). Follow the boot menu's and the host app's own instructions to set
   them up.
@@ -56,10 +58,18 @@ domain you own, and it never changes once released: projects and presets store i
 | `cmake/sixteen.cmake` | the macOS bundle id prefix (`org.example.`) |
 | `release-docs/` | the README and the licences that ship with your plug-in |
 
-Names are your own words: no trademarks in plug-in names, preset names or anything on screen.
+Choose names of your own for the plug-ins, the presets and everything on screen
+([licensing.md](licensing.md#fonts-and-art)).
 
-Need only one plug-in? Delete the other's source file from `CMakeLists.txt` and its two lines from
-`src/entry.cpp` (`kPlugins` and `createPlugin`). The synth's preset provider lives in `src/presets.cpp`.
+Need only one plug-in?
+
+- **Only the effect:** take `src/synth.cpp`, `src/synth_screen.cpp`, `src/presets.cpp` and `src/canvas.cpp` out of
+  `CMakeLists.txt`; in `src/entry.cpp`, take the synth out of `kPlugins`, its two lines out of `createPlugin` and the
+  preset-discovery branch out of `entryFactory`.
+- **Only the synth:** take `src/filter.cpp` out of `CMakeLists.txt`; in `src/entry.cpp`, take the effect out of
+  `kPlugins` and its two lines out of `createPlugin`.
+
+Then delete the source files you no longer build.
 
 ## 3. Build for the desktop and check it
 
@@ -78,12 +88,10 @@ as desktop hosts there expect. Check it with the kit's checker:
 sixteen-check -j 3 my-synth/build/template-plugins.clap
 ```
 
-It plays each plug-in the way a SIXTEEN host does and prints PASS, FAIL, WARN, SKIP or INFO per rule, with the SPEC
-section. The template passes with no failures. Run it after every change;
-[testing-and-release.md](testing-and-release.md) explains its output. To run it with `ctest`, configure with `-DSIXTEEN_CHECK=/path/to/sixteen-check`.
-
-You can also load the plug-in in any desktop CLAP host. It shows the host's own controls there: the template's page
-uses the SIXTEEN screen extension, which desktop hosts do not know.
+It plays each plug-in the way a SIXTEEN host does and prints one line per rule, with the SPEC section. The template
+passes with no failures. Run it after every change;
+[testing-and-release.md](testing-and-release.md#the-checker-on-the-desktop) says where its output is explained, how
+to run it with `ctest` and how to try a desktop CLAP host.
 
 ## 4. Build the toolchain once
 
@@ -91,12 +99,16 @@ uses the SIXTEEN screen extension, which desktop hosts do not know.
 docker build -t sixteen-toolchain sixteen-clap/toolchain
 ```
 
-This downloads Debian wheezy's C library and the GNU sources and compiles GCC; allow an hour or more.
+This downloads Debian wheezy's C library and the GNU sources and compiles GCC; allow an hour or more. The recipe
+checks the GNU sources' signatures, but their SHA-256 sums are not pinned yet: once you have checked a download, set
+`BINUTILS_SHA256` and `GCC_SHA256` in the Dockerfile, so that a later build refuses any other file.
 
 ## 5. Build for the unit
 
-Docker must be able to see your project folder: Docker Desktop and Colima share your home folder by default, so keep
-the project under it (a folder in `/tmp` shows up empty inside the container).
+Docker must be able to see your project folder. Docker Desktop for Mac shares `/Users`, `/Volumes`, `/private`,
+`/tmp` and `/var/folders` by default; Colima shares only your home folder, so a project in `/tmp` shows up empty in
+its containers. A project under your home folder works with both. On Linux, add `--user "$(id -u):$(id -g)"` after
+`docker run` here and in the other guides, so that the build folders belong to you and not to root.
 
 ```sh
 docker run --rm -v "$PWD/my-synth":/work -w /work sixteen-toolchain cmake -S . -B build-unit -DCMAKE_TOOLCHAIN_FILE=cmake/sixteen-unit.cmake
@@ -113,16 +125,11 @@ sysroot and the static C++ runtime (SPEC 1, Format and binary). With a toolchain
 ## 6. Check the binary
 
 ```sh
-docker run --rm -v "$PWD/my-synth":/work -w /work sixteen-toolchain sixteen-check-glibc build-unit/template-plugins.clap
-```
-
-```sh
 sixteen-check --elf-only my-synth/build-unit/template-plugins.clap
 ```
 
-The first lists the libraries and glibc versions the plug-in needs; the second checks the whole binary rule on your
-desktop (one exported symbol, ARM, EABI 5, `softfp`, glibc 2.13, allowed libraries). To also play the unit build,
-run the checker under `qemu-arm` ([testing-and-release.md](testing-and-release.md#the-unit-build-under-qemu)).
+It checks the unit's binary rule on your desktop. To also play the unit build under `qemu-arm`, see
+[testing-and-release.md](testing-and-release.md#the-unit-build).
 
 ## 7. Package it
 
@@ -130,25 +137,18 @@ run the checker under `qemu-arm` ([testing-and-release.md](testing-and-release.m
 cd my-synth && ./package.sh build-unit/template-plugins.clap release-docs template-plugins-0.1.0.zip
 ```
 
-The ZIP holds `Plugins/template-plugins.clap` and `Plugins/template-plugins-docs/` and nothing else
-(SPEC 2, Files and folders). It refuses a desktop build.
+What the ZIP holds, and how to name its docs folder after your plug-in with `--name`:
+[testing-and-release.md](testing-and-release.md#the-release-zip).
 
 ## 8. Put it on the stick and open it
 
-1. Unzip the ZIP at the root of the stick. Plug-ins go in `Plugins/` at the stick's root; hosts look there when the
-   boot menu starts them (SPEC 2, Files and folders).
+1. Unzip the ZIP at the root of the stick. The plug-in lands in `Plugins/` there, where a host that follows SPEC 2.1
+   looks when the boot menu starts it ([hosts.md](hosts.md) says which hosts do).
 2. Start the host app from the boot menu.
-3. An instrument: set a track's **TRACK TYPE** to **PLUGIN**, then **SELECT PLUGIN** and pick it.
-   An effect: choose **PLUGIN** in an FX slot.
-4. Play. The six encoders follow the plug-in's remote-controls pages; its own page shows if the host supports the
-   screen extension (see [hosts.md](hosts.md)).
+3. Put the instrument on a track and the effect in an effect slot, as the host app's own instructions say.
+4. Play. In hosts that support them ([hosts.md](hosts.md)), the six encoders follow the plug-in's remote-controls
+   pages and the synth's own page shows on the screen.
 
 ## Next
 
-- [notes.md](notes.md): notes, voices, note ids, wildcards, chokes, the transport.
-- [parameters.md](parameters.md): parameters, the six encoders, gestures, flush.
-- [screen.md](screen.md): your own page on the screen.
-- [state-and-presets.md](state-and-presets.md): saving, versions of your state, bundled and user presets.
-- [performance.md](performance.md): staying inside the unit's audio budget.
-- [testing-and-release.md](testing-and-release.md): the checker, the ZIP, versioning.
-- [licensing.md](licensing.md): what you may ship under which licence.
+The guides that explain the code you will change are listed in the [README](../README.md#make-a-plug-in).
