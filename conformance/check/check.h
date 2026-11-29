@@ -7,7 +7,9 @@
 #include "../host/kit_host.h"
 
 #include <cstdint>
+#include <map>
 #include <memory>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -22,6 +24,9 @@ constexpr uint32_t kMaxBlock = 64; // SPEC 3.2
 // Float rounding that depends on how a loop is split (vector tails, summation order) stays far below that, while real
 // block-size dependence (events moved to a block start, per-block smoothing or control rate) shows up far above it.
 constexpr double kSameTolerance = 1e-4;
+// A difference above 1e-2 (-40 dBFS) is a clear one: where a SPEC rule asks for the same output (3.2, 11.6), it fails;
+// between the two it is a warning.
+constexpr double kClearDifference = 1e-2;
 constexpr double kSilence = 1e-6;  // the host's "quiet" for sleep (SPEC 11): peak at most -120 dBFS
 constexpr uint64_t kContinueQuietFrames = 3450ull * 64; // SPEC 11.4: CONTINUE may stop after 3450 64-frame blocks
 constexpr double kSounding = 1e-4; // "would have sounded" (SPEC 11): peak above -80 dBFS
@@ -44,6 +49,10 @@ class Reporter
     void result(Status status, const std::string& section, const std::string& plugin, const std::string& message);
     void plugin(const std::string& id, const std::string& name, const std::string& kind);
     void hostViolation(const sixteen_conformance_violation_t& v);
+    // The section now being checked: a crash or a hang from here on is reported under it.
+    void stage(const std::string& section);
+    // The child process's progress: 'G' when the checks are done, 'E' when the library is closed.
+    void marker(char m);
     // The lines written so far (when there is no pipe).
     std::vector<std::string> lines;
 
@@ -59,14 +68,13 @@ class Session
     Session(std::string path, Reporter& out, bool verbose);
     ~Session();
     bool open(); // dlopen and clap_entry.init; reports what fails
-    void finish(); // deinit, then the conformance plug-in's report (FINAL), if the file has one
+    void finish(); // ends the audio thread, deinit, the conformance plug-in's report (FINAL) if it has one, dlclose
     kit::Library lib;
     kit::AudioThread audio;
     std::thread::id main;
     Reporter& out;
     std::string path;
     bool verbose;
-    bool unitBuild = false; // checks run under --unit (the binary checks of SPEC 1.3 passed or failed)
 };
 
 enum class Role
@@ -96,10 +104,19 @@ class Instance
     bool activate();   // activate(44100, 1, 64), then reads latency and tail; reports a failure
     void deactivate(); // main thread
     bool active() const { return active_; }
-    // Main-thread housekeeping: on_main_thread when asked, and request_restart (SPEC 3.6): deactivate, re-read the
-    // ports, note ports, latency and parameters, activate again.
+    // Main-thread housekeeping, whenever the host's main thread is free: on_main_thread when asked, a parameter or
+    // note-ports rescan, request_flush answered with params.flush when the plug-in is not processing (SPEC 6.7, 10.3),
+    // and request_restart when it is not processing (SPEC 3.6): deactivate, re-read the audio ports, note ports,
+    // latency and parameters, activate again.
     void pump();
+    // After a state or preset load: pump until no callback is asked for, give the plug-in's own threads 100 ms, and
+    // pump again, so a plug-in that finishes the load on on_main_thread or a worker thread has done so.
+    void settle();
+    bool restartPending() const { return host_->restartRequests.load() > restartsHonoured; }
     void readPorts();
+    void readNotePorts();
+    // The plug-in's output events (SPEC 6.7): checked against its parameters and cleared. Main thread.
+    void checkOutput(kit::OutEvents& events);
 
     // Parameters (main thread).
     struct Param
@@ -108,7 +125,7 @@ class Instance
         double value;
     };
     std::vector<Param> params() const;
-    bool flushParams(const std::vector<std::pair<clap_id, double>>& values); // inactive: main thread (SPEC 10.3)
+    bool flushParams(const std::vector<std::pair<clap_id, double>>& values); // SPEC 10.3: main if inactive, else audio
     double value(clap_id id) const;
 
     kit::Ports ports;
@@ -120,15 +137,22 @@ class Instance
     uint32_t latency = 0;       // clap.latency after the last activation
     uint32_t tail = 0;          // clap.tail (0 without it); re-read after clap_host_tail.changed
     int restartsHonoured = 0;
+    bool processing = false;    // between start_processing and stop_processing (set by the renderer)
     Role role = Role::Other;
     std::string id;
 
   private:
     explicit Instance(Session& s) : s_(s) {}
+    void readInfos();
     Session& s_;
     std::unique_ptr<kit::Host> host_;
     const clap_plugin_t* p_ = nullptr;
     bool active_ = false;
+    int paramRescansSeen_ = 0, noteRescansSeen_ = 0;
+    std::map<clap_id, clap_param_info_t> infos_; // for the output events
+    std::set<clap_id> openGestures_;
+    std::vector<std::string> outFails_, outWarns_;
+    kit::OutEvents flushOut_;
 };
 
 // ---- Scenarios -------------------------------------------------------------------------------------------------
@@ -157,6 +181,8 @@ struct Event
 
 uint64_t frames(double seconds);
 
+// What a host plays. The renderer adds what a host adds: a wildcard NOTE_OFF when the transport stops (SPEC 4.5),
+// a wildcard choke in the last block of a restart (3.6, 4.6) and at the last frame (4.6).
 struct Scenario
 {
     uint64_t length = 0;
@@ -164,7 +190,6 @@ struct Scenario
     double tempo = 120;
     bool playing = true;          // the transport at frame 0
     bool garbageOptional = false; // fill the fields of clear flags (seconds timeline, loop) with nonsense (SPEC 5)
-    bool finalChoke = true;       // a wildcard choke at the last frame, as a host does when it stops (SPEC 4.6)
     std::vector<std::pair<uint64_t, uint64_t>> input; // effect input sounds in these spans
 
     Scenario& on(double t, int key, int32_t id, double velocity = 0.8);
@@ -198,8 +223,9 @@ struct SleepSpan
 struct Audio
 {
     std::vector<float> l, r;
-    bool error = false; // process returned CLAP_PROCESS_ERROR, or start_processing failed
+    bool error = false; // activate failed, start_processing failed, or process returned CLAP_PROCESS_ERROR
     std::string errorText;
+    const char* errorSection = "3"; // 3.2 activate, 10.4 start_processing, 10.5 CLAP_PROCESS_ERROR
     bool nonFinite = false;
     uint64_t nonFiniteAt = 0;
     std::vector<SleepSpan> asleep;
@@ -214,8 +240,11 @@ struct RenderOptions
     bool keepActive = false; // leave the instance active afterwards
 };
 
-// Activates (if needed), renders the scenario on the audio thread, stops processing, deactivates.
+// Activates (if needed), renders the scenario on the audio thread, stops processing, deactivates. The main thread
+// looks at the plug-in's requests (callback, restart, flush) every 4096 frames.
 Audio render(Instance& in, const Scenario& sc, const RenderOptions& opt = {});
+// The same for several instances at once, block-interleaved: one block of each in turn on the audio thread (3.7).
+std::vector<Audio> renderTogether(const std::vector<Instance*>& ins, const Scenario& sc, const RenderOptions& opt = {});
 
 struct Diff
 {
@@ -224,6 +253,8 @@ struct Diff
     bool identical = true;
 };
 Diff compare(const Audio& a, const Audio& b, uint64_t from = 0, uint64_t to = UINT64_MAX);
+// The largest difference of the two outputs' levels (RMS over 1024-frame windows), and where.
+Diff compareLevels(const Audio& a, const Audio& b);
 double peak(const Audio& a, uint64_t from = 0, uint64_t to = UINT64_MAX);
 // The first frame at or after `from` from which every sample to the end is at most thr (a.l.size() when none).
 uint64_t quietFrom(const Audio& a, double thr, uint64_t from);

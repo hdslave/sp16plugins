@@ -1,0 +1,212 @@
+// SPDX-License-Identifier: MIT
+//
+// SPEC 2.5, a plug-in's release ZIP, read from the ZIP's central directory (PKWARE APPNOTE 4.3.12, 4.3.16).
+#include "elf_check.h"
+
+#include <cstdint>
+#include <fstream>
+#include <iterator>
+#include <map>
+#include <set>
+
+namespace sixteen::check
+{
+namespace
+{
+uint16_t u16(const std::vector<uint8_t>& d, std::size_t o)
+{
+    return static_cast<uint16_t>(d[o] | d[o + 1] << 8);
+}
+uint32_t u32(const std::vector<uint8_t>& d, std::size_t o)
+{
+    return static_cast<uint32_t>(d[o]) | static_cast<uint32_t>(d[o + 1]) << 8 | static_cast<uint32_t>(d[o + 2]) << 16 |
+           static_cast<uint32_t>(d[o + 3]) << 24;
+}
+
+std::string lower(std::string s) // ASCII only: FAT32's case rule (SPEC 2.5)
+{
+    for (auto& c : s)
+        if (c >= 'A' && c <= 'Z')
+            c = static_cast<char>(c - 'A' + 'a');
+    return s;
+}
+
+bool endsWithClap(const std::string& name)
+{
+    return name.size() > 5 && lower(name.substr(name.size() - 5)) == ".clap";
+}
+} // namespace
+
+std::vector<Finding> checkReleaseZip(const std::string& path)
+{
+    std::vector<Finding> out;
+    std::set<std::string> said;
+    const auto fail = [&](const std::string& message) {
+        if (said.insert(message).second)
+            out.push_back({"FAIL", "2.5", message});
+    };
+    std::ifstream f(path, std::ios::binary);
+    if (! f)
+    {
+        fail("cannot read " + path);
+        return out;
+    }
+    const std::vector<uint8_t> d((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+    // The end of central directory record: 22 bytes and a comment of up to 65535.
+    std::size_t eocd = SIZE_MAX;
+    for (std::size_t o = d.size() >= 22 ? d.size() - 22 : SIZE_MAX; o != SIZE_MAX && d.size() - o <= 22 + 65535; --o)
+    {
+        if (u32(d, o) == 0x06054b50u)
+        {
+            eocd = o;
+            break;
+        }
+        if (o == 0)
+            break;
+    }
+    if (eocd == SIZE_MAX)
+    {
+        fail("not a ZIP file (no end of central directory record)");
+        return out;
+    }
+    const uint16_t disk = u16(d, eocd + 4), entries = u16(d, eocd + 10);
+    const uint32_t size = u32(d, eocd + 12), offset = u32(d, eocd + 16);
+    if (entries == 0xFFFF || size == 0xFFFFFFFFu || offset == 0xFFFFFFFFu)
+    {
+        fail("a ZIP64 archive, which this check does not read");
+        return out;
+    }
+    if (disk != 0 || static_cast<uint64_t>(offset) + size > eocd)
+    {
+        fail("a split or damaged ZIP (its central directory is not where the end record says)");
+        return out;
+    }
+
+    std::vector<std::string> claps;
+    std::map<std::string, std::string> otherFolders; // Plugins/<Folder>/ of the other files: lowercase -> as written
+    std::map<std::string, std::string> names; // lowercase -> as written
+    std::size_t files = 0;
+    std::size_t o = offset;
+    for (uint16_t i = 0; i < entries; ++i)
+    {
+        if (o + 46 > eocd || u32(d, o) != 0x02014b50u)
+        {
+            fail("a damaged central directory");
+            return out;
+        }
+        const uint16_t madeBy = u16(d, o + 4), nameLen = u16(d, o + 28), extraLen = u16(d, o + 30), commentLen = u16(d, o + 32);
+        const uint32_t external = u32(d, o + 38);
+        if (o + 46 + nameLen > eocd)
+        {
+            fail("a damaged central directory");
+            return out;
+        }
+        const std::string name(reinterpret_cast<const char*>(d.data() + o + 46), nameLen);
+        o += 46u + nameLen + extraLen + commentLen;
+
+        const bool folder = ! name.empty() && name.back() == '/';
+        // Unix mode bits: for archives made on Unix or macOS (Info-ZIP, bsdtar, Archive Utility).
+        const uint32_t host = madeBy >> 8, type = (host == 3 || host == 19) ? (external >> 16) & 0170000u : 0;
+        if (type == 0120000u)
+        {
+            fail("\"" + name + "\" is a symbolic link (members are regular files)");
+            continue;
+        }
+        if (type && type != 0100000u && type != 040000u)
+        {
+            fail("\"" + name + "\" is not a regular file or a folder");
+            continue;
+        }
+        if (name.find('\\') != std::string::npos)
+        {
+            fail("\"" + name + "\" has a backslash (paths use /)");
+            continue;
+        }
+        if (name.empty() || name[0] == '/' || (name.size() > 1 && name[1] == ':'))
+        {
+            fail("\"" + name + "\" is not a relative path");
+            continue;
+        }
+        std::vector<std::string> parts;
+        bool clean = true;
+        for (std::size_t start = 0, k = 0; k <= name.size(); ++k)
+            if (k == name.size() || name[k] == '/')
+            {
+                const std::string part = name.substr(start, k - start);
+                if (! (k == name.size() && folder))
+                {
+                    clean = clean && ! part.empty() && part != "." && part != "..";
+                    parts.push_back(part);
+                }
+                start = k + 1;
+            }
+        if (! clean)
+        {
+            fail("\"" + name + "\" has an empty, . or .. folder name");
+            continue;
+        }
+        const std::string key = lower(folder ? name.substr(0, name.size() - 1) : name);
+        if (const auto it = names.find(key); it != names.end() && ! folder)
+        {
+            fail(it->second == name ? "\"" + name + "\" is in the ZIP twice"
+                                    : "\"" + it->second + "\" and \"" + name +
+                                          "\" differ only in ASCII case (one name on FAT32)");
+            continue;
+        }
+        names.emplace(key, name);
+
+        // Where it goes: only Plugins/, nothing at the root, in other root folders or in Presets/.
+        if (parts.front() != "Plugins")
+        {
+            if (parts.size() == 1 && ! folder)
+                fail("\"" + name + "\" is at the stick's root");
+            else if (lower(parts.front()) == "presets")
+                fail("\"" + name + "\" is in Presets/, the user's presets");
+            else
+                fail("\"" + parts.front() + "/\" is a root folder other than Plugins/");
+            continue;
+        }
+        for (std::size_t k = 1; k + 1 < parts.size() || (folder && k < parts.size()); ++k)
+            if (endsWithClap(parts[k]))
+            {
+                fail("\"" + name + "\" is inside a .clap folder (a macOS bundle; for the unit a .clap is one file)");
+                clean = false;
+                break;
+            }
+        if (! clean || folder)
+            continue;
+        ++files;
+        if (endsWithClap(parts.back()))
+        {
+            if (parts.size() == 2 || parts.size() == 3)
+                claps.push_back(name);
+            else
+                fail("\"" + name + "\" is deeper than Plugins/<Folder>/");
+        }
+        else if (parts.size() == 2)
+            fail("\"" + name + "\" is directly in Plugins/ (other files go under one Plugins/<Folder>/)");
+        else
+            otherFolders.emplace(lower(parts[1]), parts[1]);
+    }
+    if (claps.empty())
+        fail("no .clap file under Plugins/");
+    else if (claps.size() > 1)
+        fail(std::to_string(claps.size()) + " .clap files (exactly one: \"" + claps[0] + "\", \"" + claps[1] + "\"" +
+             (claps.size() > 2 ? ", ..." : "") + ")");
+    if (otherFolders.size() > 1)
+    {
+        std::string list;
+        for (const auto& [key, folder] : otherFolders)
+            list += (list.empty() ? "" : ", ") + folder + "/";
+        fail("other files in " + std::to_string(otherFolders.size()) + " folders under Plugins/ (" + list +
+             "): one folder of its own");
+    }
+    if (out.empty())
+        out.push_back({"PASS", "2.5",
+                       "one .clap, \"" + claps[0] + "\", and " + std::to_string(files - 1) + " other file(s)" +
+                           (otherFolders.empty() ? std::string() : " under Plugins/" + otherFolders.begin()->second + "/") +
+                           " (" + std::to_string(entries) + " entries)"});
+    return out;
+}
+
+} // namespace sixteen::check

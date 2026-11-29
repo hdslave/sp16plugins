@@ -4,9 +4,10 @@
 //
 // One .clap with four plug-ins that together use everything SPEC.md lets a plug-in use:
 //   org.sixteen.conformance.instrument   clap.state, clap.params, clap.remote-controls, clap.note-ports (CLAP and
-//                                        MIDI dialects, CLAP preferred), a silent side input (SPEC 3.4), bundled
-//                                        presets (clap.preset-discovery, PLUGIN location, clap.preset-load), and
-//                                        org.sixteen.screen/2 and /1 (with a /1 knobs() bank)
+//                                        MIDI dialects, MIDI preferred: a host still sends CLAP), a silent side input
+//                                        (SPEC 3.4), bundled presets (clap.preset-discovery, PLUGIN location,
+//                                        clap.preset-load), and org.sixteen.screen/2 (its touches edit Depth from the
+//                                        plug-in's side, SPEC 6.7) and /1 (with a /1 knobs() bank)
 //   org.sixteen.conformance.params-only  clap.params without clap.state (SPEC 7.2), a MIDI-only note port, a mono
 //                                        output, org.sixteen.screen/1 only, no remote-controls (the 6.2 fallback)
 //   org.sixteen.conformance.stereo-fx    a stereo effect
@@ -16,8 +17,9 @@
 // breach is recorded with its SPEC section. sixteen_conformance_report() (include/sixteen/conformance.h) returns
 // what was seen. The audio is simple, deterministic and the same for any block sizes, so sixteen-check passes it.
 //
-// Built with CONF_BROKEN set to one of the CONF_BROKEN_* values, the plug-in breaks one rule on purpose; the kit's
-// self-tests show that sixteen-check catches each of them.
+// Built with CONF_BROKEN set to one of the CONF_BROKEN_* values, the plug-in breaks a rule on purpose; the kit's
+// self-tests show that sixteen-check catches each of them. A CONF_GOOD_* value makes it do what the SPEC allows but
+// few plug-ins do, which sixteen-check must pass.
 
 #include <clap/clap.h>
 #include <sixteen/conformance.h>
@@ -27,6 +29,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <chrono>
 #include <cmath>
 #include <cstdarg>
 #include <cstddef>
@@ -34,12 +37,14 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <pthread.h>
 #include <thread>
+#include <unistd.h>
 
 #define CONF_BROKEN_NONE 0
 #define CONF_BROKEN_BLOCK_SIZE 1 // the instrument applies every event at the start of its block
 #define CONF_BROKEN_STATE 2      // the instrument's state leaves out its Tone parameter
-#define CONF_BROKEN_DIRTY 3      // the version 2 screen reports dirty rectangles outside its canvas
+#define CONF_BROKEN_DIRTY 3      // a partial version 2 render's rectangle leaves out rows it painted
 #define CONF_BROKEN_ID_RELEASE 4 // an off with a note id releases every note of that key
 #define CONF_BROKEN_WILDCARD 5   // a NOTE_OFF with key -1 is ignored
 #define CONF_BROKEN_TRANSPORT 6  // the instrument reads the loop start although its flag is clear
@@ -52,7 +57,22 @@
 #define CONF_BROKEN_V1_PAINT 13  // a forced version 1 render leaves part of the canvas unpainted
 #define CONF_BROKEN_EXPORT 14    // the library exports one more symbol (SPEC 1.2; see the CMake target)
 #define CONF_BROKEN_CHOKE_RELEASE 15 // the instrument handles NOTE_CHOKE like NOTE_OFF (a release)
-#define CONF_GOOD_ECHO 16        // not broken: the instrument has its own echo, which rings on after a choke (4.5)
+#define CONF_GOOD_ECHO 16        // not broken: the instrument's own echo rings on after a choke, longer when louder (4.5)
+#define CONF_BROKEN_DIRTY_OUTSIDE 17 // a partial version 2 render reports a rectangle past the canvas's right edge
+#define CONF_BROKEN_DIRTY_FULL 18    // a force_full render reports a rectangle one row short of the canvas
+#define CONF_BROKEN_RANDOM_STATE 19  // the instrument adds noise of its own (other in each instance); its state leaves out Level
+#define CONF_BROKEN_IGNORE_OFF 20    // the instrument ignores NOTE_OFF, and notes outside keys 12..115
+#define CONF_BROKEN_EXIT 21          // exits in a preset load, aborts in clap_entry.deinit, hangs in the version 2 on_open
+#define CONF_BROKEN_SHARED 22        // the instruments share one output filter
+#define CONF_BROKEN_FLUSH_IGNORED 23 // params.flush while inactive changes nothing
+#define CONF_BROKEN_WAKE 24          // the instrument's tremolo counts processed frames, so a sleep shifts it; the stereo
+                                     // effect echoes a burst faintly after it said it may sleep
+#define CONF_BROKEN_PRESET_ERROR 25  // "Bright" loads, but the plug-in also reports an error for it
+#define CONF_GOOD_ALLOWED 26         // not broken: what SPEC and CLAP allow but few do (see kAllowed)
+#define CONF_GOOD_HOST_PATHS 27      // not broken: asks for a restart, grows its tail, asks to be processed (see kHostPaths)
+#define CONF_BROKEN_HOST_NULL 28     // a preset load uses the host's clap.preset-load without checking the pointer
+#define CONF_BROKEN_FLUSH_OUT 29     // its own edits name a parameter it does not have, and end a gesture never begun
+#define CONF_BROKEN_ELF 30           // exports nothing and needs a symbol no library has (the unit's build; see CMake)
 
 #ifndef CONF_BROKEN
 #define CONF_BROKEN CONF_BROKEN_NONE
@@ -61,6 +81,15 @@
 namespace
 {
 constexpr int kBroken = CONF_BROKEN;
+// CONF_GOOD_ALLOWED: the note id sets a voice's start phase (4.4), the instrument's note port is MIDI only for a host
+// without clap.note-ports (14.2), a MIDI note-off ends the oldest note of its key (4.4), state.load finishes on a
+// worker thread 10 ms later (7.1), the audio thread gets per-thread data with a destructor (a host ends its threads
+// before it unloads the library), and version 2 renders write into the row padding (9.4: a warning).
+constexpr bool kAllowed = kBroken == CONF_GOOD_ALLOWED;
+// CONF_GOOD_HOST_PATHS: the stereo effect asks for a restart after an edit while active (3.6), the mono effect adds a
+// 3000-frame echo after a Gain edit while active and says so with clap_host_tail.changed (11.3), and the instrument,
+// once it first returns SLEEP, asks for a callback and from it for request_process, and then clicks (11.5).
+constexpr bool kHostPaths = kBroken == CONF_GOOD_HOST_PATHS;
 
 #if defined(__arm__)
 constexpr bool kUnitBuild = true; // a build for the unit: SPEC 3.1 and 5 name its fixed values
@@ -333,6 +362,10 @@ const ParamDef monoFxParams[] = {
 };
 
 constexpr uint32_t kMonoLatency = 37, kMonoLatencyLong = 74;
+constexpr uint32_t kTap = 3000;   // CONF_GOOD_HOST_PATHS: the mono effect's echo
+constexpr uint32_t kFaint = 2000; // CONF_BROKEN_WAKE: the stereo effect's faint echo
+constexpr uint32_t kEchoFrames = 11025; // CONF_GOOD_ECHO: 0.25 s
+constexpr double kEchoFeedback = 0.75, kEchoWet = 0.15;
 constexpr uint64_t kRestartPatience = 2 * 44100; // SPEC 3.6: "within about a second"; counted as ignored after 2 s
 constexpr int kMaxParams = 9;
 
@@ -398,11 +431,12 @@ struct Inst
     const clap_host_params_t* hostParams = nullptr;
     const clap_host_preset_load_t* hostPresetLoad = nullptr;
     const sixteen_host_screen_t* screenHost = nullptr;
+    const clap_host_tail_t* hostTail = nullptr;
 
     std::atomic<bool> initialized{false};
     std::atomic<std::thread::id> mainThread{};
     std::atomic<int> audioDepth{0};
-    std::atomic<int> providerDepth{0};
+    bool midiOnly = false; // CONF_GOOD_ALLOWED with a host without clap.note-ports
 
     bool active = false;
     bool activating = false;
@@ -418,6 +452,7 @@ struct Inst
     uint64_t voiceAge = 0;
     std::array<HeldNote, kHeldMax> held{};
     int heldCount = 0;
+    bool stoppedHolding = false; // stop_processing with notes held, no SLEEP (SPEC 4.6: a choke or reset must follow)
     std::array<int32_t, kSeenIds> seenIds{};
     int seenNext = 0;
     std::array<bool, kMaxParams> gestureOpen{};
@@ -432,9 +467,23 @@ struct Inst
     bool expectLatencyRead = false;            // activated, latency.get not called yet (SPEC 3.6)
     uint32_t keyMask = 0;
     std::atomic<uint32_t> keyMaskShown{0};
-    std::array<float, 2205> echo{}; // CONF_GOOD_ECHO: a 50 ms feedback echo after the voices
+    std::array<float, kEchoFrames> echo{}; // CONF_GOOD_ECHO: a feedback echo after the voices
     uint32_t echoPos = 0;
     uint64_t echoQuiet = 0;
+    uint32_t noise = 1;                    // CONF_BROKEN_RANDOM_STATE
+    uint64_t framesRun = 0;                // CONF_BROKEN_WAKE: frames processed since activate
+    std::array<float, kFaint> faint{};     // CONF_BROKEN_WAKE
+    uint32_t faintPos = 0;
+    std::array<float, kTap> tap{};         // CONF_GOOD_HOST_PATHS
+    uint32_t tapPos = 0;
+    std::atomic<bool> tapOn{false};
+    bool clickAsked = false, clickArmed = false; // CONF_GOOD_HOST_PATHS
+    std::atomic<bool> clickPending{false};
+    uint32_t clickFrames = 0;
+    std::thread loader;                    // CONF_GOOD_ALLOWED: finishes a state.load
+    // Edits the plug-in makes itself (SPEC 6.7): a screen touch sets Depth, sent in the next flush or process.
+    std::atomic<bool> editPending{false};
+    std::atomic<double> editValue{0};
 
     // Screen (main thread).
     std::atomic<bool> v2Queried{false};
@@ -446,7 +495,6 @@ struct Inst
     int touchCount = 0, selector = 0, pushes = 0;
     int paintedTouch = -1, paintedSelector = -1, paintedPushes = -1;
     uint32_t paintedKeys = 0xffffffffu;
-    bool v1ChangedSince = true;
 };
 
 Inst& inst(const clap_plugin_t* p)
@@ -586,6 +634,14 @@ bool applyParam(Inst& in, bool audio, const clap_event_param_value_t& e)
             in.host->request_restart(in.host); // [thread-safe]
         }
     }
+    if (kHostPaths && in.active && audio && in.desc->kind == Kind::StereoFx && ! in.restartPending.exchange(true))
+    {
+        in.framesSinceRestart = 0;
+        in.host->request_restart(in.host);
+    }
+    if (kHostPaths && in.active && audio && in.desc->kind == Kind::MonoFx && def.id == 1 && ! in.tapOn.exchange(true) &&
+        in.hostTail && in.hostTail->changed)
+        in.hostTail->changed(in.host); // [audio-thread]
     return true;
 }
 
@@ -653,6 +709,8 @@ void voiceOn(Inst& in, int key, int32_t id, int16_t channel, double velocity)
     slot->velocity = velocity;
     slot->stage = 1;
     slot->env = in.desc->kind == Kind::ParamsOnly ? 1.0 : 0.0;
+    if (kAllowed && id >= 0) // the note id may matter for more than its release (SPEC 4.4)
+        slot->phase = std::fmod(0.7 * id, kTwoPi);
     slot->age = ++in.voiceAge;
 }
 
@@ -693,7 +751,7 @@ void noteEvent(Inst& in, const clap_event_note_t& e, uint16_t type)
     else
         rec.note_chokes.fetch_add(1, std::memory_order_relaxed);
 
-    if (in.desc->kind == Kind::ParamsOnly)
+    if (in.desc->kind == Kind::ParamsOnly || in.midiOnly)
     {
         AUDIO_V(in, "4.1", "clap-note-to-midi-port",
                 "CLAP note event for a note port that supports only the MIDI dialect (SPEC 4.1: send MIDI)");
@@ -704,10 +762,16 @@ void noteEvent(Inst& in, const clap_event_note_t& e, uint16_t type)
         AUDIO_V(in, "4.5", "wildcard-fields",
                 "all-notes %s with port %d channel %d (SPEC 4.5: port, channel, key and note_id all -1)",
                 type == CLAP_EVENT_NOTE_OFF ? "off" : "choke", e.port_index, e.channel);
-    else if (! wildcard && e.key >= 0 && (e.port_index != 0 || e.channel < 0 || e.channel > 15))
-        AUDIO_V(in, "4.1", "note-port-channel",
-                "note event on port %d channel %d (SPEC 4.1: the plug-in's note port 0, a channel 0..15)", e.port_index,
-                e.channel);
+    else if (! wildcard && e.key >= 0)
+    {
+        // An off or choke for a key may name port or channel -1: every port, every channel (CLAP's wildcard rules, 4.4).
+        const bool off = type != CLAP_EVENT_NOTE_ON;
+        if (! (e.port_index == 0 || (off && e.port_index == -1)) ||
+            ! ((e.channel >= 0 && e.channel <= 15) || (off && e.channel == -1)))
+            AUDIO_V(in, "4.1", "note-port-channel",
+                    "note event on port %d channel %d (SPEC 4.1: the plug-in's note port 0, a channel 0..15)",
+                    e.port_index, e.channel);
+    }
     if (! std::isfinite(e.velocity) || e.velocity < 0 || e.velocity > 1)
         AUDIO_V(in, "4.3", "velocity", "note velocity %g outside 0..1", e.velocity);
     if (e.note_id < -1)
@@ -730,7 +794,8 @@ void noteEvent(Inst& in, const clap_event_note_t& e, uint16_t type)
             in.seenNext = (in.seenNext + 1) % kSeenIds;
         }
         hold(in, e.key, e.note_id, e.channel);
-        voiceOn(in, e.key, e.note_id, e.channel, e.velocity);
+        if (! (kBroken == CONF_BROKEN_IGNORE_OFF && (e.key < 12 || e.key > 115)))
+            voiceOn(in, e.key, e.note_id, e.channel, e.velocity);
         return;
     }
     if (e.key < -1 || e.key > 127)
@@ -744,6 +809,8 @@ void noteEvent(Inst& in, const clap_event_note_t& e, uint16_t type)
         return;
     if (kBroken == CONF_BROKEN_CHOKE && choke)
         return;
+    if (kBroken == CONF_BROKEN_IGNORE_OFF && ! choke)
+        return;
     voicesRelease(in, e.key, e.note_id, e.channel, choke);
 }
 
@@ -756,7 +823,7 @@ void midiEvent(Inst& in, const clap_event_midi_t& e)
     const bool isWildcard = status == 0xB0 && (d1 == 120 || d1 == 123);
     if (! isNote && ! isWildcard)
         return;
-    if (in.desc->kind != Kind::ParamsOnly)
+    if (in.desc->kind != Kind::ParamsOnly && ! in.midiOnly)
     {
         AUDIO_V(in, "4.1", "midi-to-clap-port",
                 "MIDI note or all-notes message for a note port that supports the CLAP dialect (SPEC 4.1: CLAP events)");
@@ -788,7 +855,17 @@ void midiEvent(Inst& in, const clap_event_midi_t& e)
     {
         rec.note_offs.fetch_add(1, std::memory_order_relaxed);
         unhold(in, d1, -1, 0);
-        voicesRelease(in, d1, -1, 0, false);
+        if (kAllowed) // SPEC 4.4: in MIDI an off may end one held note of its key: here the oldest
+        {
+            Voice* oldest = nullptr;
+            for (auto& v : in.voices)
+                if (v.active && v.key == d1 && v.stage != 3 && (! oldest || v.age < oldest->age))
+                    oldest = &v;
+            if (oldest)
+                oldest->stage = 3;
+        }
+        else
+            voicesRelease(in, d1, -1, 0, false);
     }
 }
 
@@ -805,8 +882,9 @@ TransportRead readTransport(Inst& in, const clap_event_transport_t* t)
     TransportRead r;
     if (! t)
         return r;
+    // SPEC 5 and CLAP ask nothing of clap_process.transport's header; a host that fills it as an event's is tidier.
     if (t->header.type != CLAP_EVENT_TRANSPORT || t->header.size < sizeof(clap_event_transport_t))
-        AUDIO_V(in, "5", "transport-header", "the transport's header has type %u size %u", t->header.type,
+        AUDIO_W(in, "5", "transport-header", "the transport's header has type %u size %u (not read)", t->header.type,
                 t->header.size);
     const uint32_t need = CLAP_TRANSPORT_HAS_TEMPO | CLAP_TRANSPORT_HAS_BEATS_TIMELINE | CLAP_TRANSPORT_HAS_TIME_SIGNATURE;
     if ((t->flags & need) != need)
@@ -1000,6 +1078,8 @@ float monoSample(Inst& in, double rate)
     return static_cast<float>(sum * level * 0.3);
 }
 
+float sharedL = 0, sharedR = 0; // CONF_BROKEN_SHARED: one output filter for all instances, cleared at each activate
+
 void stereoSample(Inst& in, double rate, const TransportRead& t, double beat, float& l, float& r)
 {
     const double level = value(in, 1), attackMs = value(in, 2), releaseMs = value(in, 3);
@@ -1015,6 +1095,11 @@ void stereoSample(Inst& in, double rate, const TransportRead& t, double beat, fl
         const double f = 440.0 * std::pow(2.0, (v.key + transpose - 69) / 12.0);
         double s = std::sin(v.phase);
         s = (1 - tone) * s + tone * std::tanh(3 * s) + 0.1 * mode * std::sin(2 * v.phase);
+        if (kBroken == CONF_BROKEN_RANDOM_STATE) // noise of its own: two instances never sound the same
+        {
+            in.noise ^= in.noise << 13, in.noise ^= in.noise >> 17, in.noise ^= in.noise << 5;
+            s += 0.004 * (static_cast<double>(in.noise) / 4294967296.0 * 2 - 1);
+        }
         sum += s * v.env * v.velocity;
         v.phase += kTwoPi * f / rate;
         if (v.phase >= kTwoPi)
@@ -1030,17 +1115,30 @@ void stereoSample(Inst& in, double rate, const TransportRead& t, double beat, fl
     double trem = 1;
     if (value(in, 6) >= 0.5 && t.playing && t.hasTempo && t.hasBeats)
         trem = 1 - depth * 0.5 * (1 - std::cos(kTwoPi * (beat + t.loopOffset)));
+    if (kBroken == CONF_BROKEN_WAKE) // a 2 Hz tremolo on the frames it processed: skipped frames shift it
+        trem = 1 - 0.5 * (1 - std::cos(kTwoPi * 2.0 * static_cast<double>(in.framesRun) / rate));
+    ++in.framesRun;
     double out = sum * level * trem * 0.25;
+    if (in.clickFrames) // CONF_GOOD_HOST_PATHS: what request_process asked for
+    {
+        out += 1e-3;
+        --in.clickFrames;
+    }
     if (kBroken == CONF_GOOD_ECHO) // an effect stage inside the plug-in: it may ring on after a choke (SPEC 4.5)
     {
         const double delayed = in.echo[in.echoPos];
-        in.echo[in.echoPos] = static_cast<float>(out + 0.4 * delayed);
+        in.echo[in.echoPos] = static_cast<float>(out + kEchoFeedback * delayed);
         in.echoPos = (in.echoPos + 1) % static_cast<uint32_t>(in.echo.size());
-        out += 0.4 * delayed;
+        out += kEchoWet * delayed;
         in.echoQuiet = std::fabs(delayed) < 1e-7 ? in.echoQuiet + 1 : 0;
     }
     l = static_cast<float>(out * std::min(1.0, 1 - pan));
     r = static_cast<float>(out * std::min(1.0, 1 + pan));
+    if (kBroken == CONF_BROKEN_SHARED) // one filter for every instance of the file: two at once disturb each other
+    {
+        l = sharedL = 0.6f * sharedL + 0.4f * l;
+        r = sharedR = 0.6f * sharedR + 0.4f * r;
+    }
 }
 
 void applyEvent(Inst& in, const clap_event_header_t* h)
@@ -1072,17 +1170,19 @@ void applyEvent(Inst& in, const clap_event_header_t* h)
         const int i = paramIndex(in, g.param_id);
         if (i < 0)
         {
-            AUDIO_V(in, "6.4", "gesture-unknown", "gesture for parameter id %u, which does not exist",
+            AUDIO_V(in, "6.4", "gesture-unknown", "gesture for parameter id %u, which does not exist (CLAP)",
                     static_cast<unsigned>(g.param_id));
             break;
         }
         const bool begin = h->type == CLAP_EVENT_PARAM_GESTURE_BEGIN;
         auto& open = in.gestureOpen[static_cast<std::size_t>(i)];
         if (begin && open)
-            AUDIO_V(in, "6.4", "gesture-nested", "GESTURE_BEGIN for parameter %u while its gesture is open",
+            AUDIO_V(in, "6.4", "gesture-nested",
+                    "GESTURE_BEGIN for parameter %u while its gesture is open (CLAP pairs the gestures SPEC 6.4 asks for)",
                     static_cast<unsigned>(g.param_id));
         if (! begin && ! open)
-            AUDIO_V(in, "6.4", "gesture-unmatched", "GESTURE_END for parameter %u without a GESTURE_BEGIN",
+            AUDIO_V(in, "6.4", "gesture-unmatched",
+                    "GESTURE_END for parameter %u without a GESTURE_BEGIN (CLAP pairs the gestures SPEC 6.4 asks for)",
                     static_cast<unsigned>(g.param_id));
         open = begin;
         break;
@@ -1103,6 +1203,30 @@ void applyEvent(Inst& in, const clap_event_header_t* h)
     default:
         break;
     }
+}
+
+// SPEC 6.7: an edit the plug-in made itself, as output events in the next flush or process: a gesture around it.
+void emitEdits(Inst& in, const clap_output_events_t* out)
+{
+    if (! out || ! in.editPending.exchange(false))
+        return;
+    const auto gesture = [&](uint16_t type, clap_id id) {
+        clap_event_param_gesture_t g{};
+        g.header = {sizeof g, 0, CLAP_CORE_EVENT_SPACE_ID, type, 0};
+        g.param_id = id;
+        out->try_push(out, &g.header);
+    };
+    clap_event_param_value_t v{};
+    v.header = {sizeof v, 0, CLAP_CORE_EVENT_SPACE_ID, CLAP_EVENT_PARAM_VALUE, 0};
+    v.param_id = kBroken == CONF_BROKEN_FLUSH_OUT ? 999 : 10;
+    v.note_id = -1;
+    v.port_index = v.channel = v.key = -1;
+    v.value = in.editValue.load();
+    gesture(CLAP_EVENT_PARAM_GESTURE_BEGIN, 10);
+    out->try_push(out, &v.header);
+    gesture(CLAP_EVENT_PARAM_GESTURE_END, 10);
+    if (kBroken == CONF_BROKEN_FLUSH_OUT)
+        gesture(CLAP_EVENT_PARAM_GESTURE_END, 10);
 }
 
 void requestRedraw(Inst& in)
@@ -1163,9 +1287,12 @@ clap_process_status process(const clap_plugin_t* p, const clap_process_t* pr)
     // SPEC 5: clap_process.transport, never null, describes frame 0; CLAP_EVENT_TRANSPORT events are only for changes
     // inside a block.
     const auto* transportStruct = pr->transport;
-    if (! transportStruct)
+    if (! transportStruct && transportEvent)
+        AUDIO_V(in, "5", "transport-as-event",
+                "the transport came as a CLAP_EVENT_TRANSPORT event at frame 0 with clap_process.transport null (SPEC 5: "
+                "the struct, never null; events only for changes inside a block)");
+    else if (! transportStruct)
         AUDIO_V(in, "5", "transport-missing", "clap_process.transport is null (SPEC 5: the transport of frame 0, never null)");
-    (void)transportEvent;
     const TransportRead t = readTransport(in, transportStruct);
     // SPEC 5: steady_time is a sample count that grows by the frames of each block, or -1.
     if (pr->steady_time < -1 || (in.lastSteady >= 0 && pr->steady_time >= 0 &&
@@ -1176,6 +1303,17 @@ clap_process_status process(const clap_plugin_t* p, const clap_process_t* pr)
     in.lastSteady = pr->steady_time;
     in.lastFrames = pr->frames_count;
     const double beatStep = t.hasTempo ? t.tempo / 60.0 / in.rate : 0.0;
+    emitEdits(in, pr->out_events);
+    if (in.clickPending.exchange(false))
+        in.clickFrames = 64; // the same click whatever the blocks
+    if (kAllowed) // per-thread data with a destructor on the host's audio thread, run when that thread ends
+    {
+        static pthread_key_t key;
+        static const bool made = pthread_key_create(&key, [](void* p) { static_cast<char*>(p)[0] = 0; }) == 0;
+        static char scratch[64];
+        if (made && ! pthread_getspecific(key))
+            pthread_setspecific(key, scratch);
+    }
 
     const auto* events = pr->in_events;
     const uint32_t eventCount = events->size(events);
@@ -1226,6 +1364,14 @@ clap_process_status process(const clap_plugin_t* p, const clap_process_t* pr)
                 ol = std::tanh((mid + side) * gain * (1 + 4 * drive)) / (1 + 4 * drive);
                 or_ = std::tanh((mid - side) * gain * (1 + 4 * drive)) / (1 + 4 * drive);
             }
+            if (kBroken == CONF_BROKEN_WAKE) // a faint echo 2000 frames on: not quiet by SPEC 11's 1e-6
+            {
+                const double faint = 1e-4 * in.faint[in.faintPos];
+                in.faint[in.faintPos] = static_cast<float>((l + r) * 0.5);
+                in.faintPos = (in.faintPos + 1) % kFaint;
+                ol += faint;
+                or_ += faint;
+            }
             out.data32[0][i] = static_cast<float>(ol);
             out.data32[1][i] = static_cast<float>(or_);
             peak = std::max(peak, std::max(std::fabs(ol), std::fabs(or_)));
@@ -1237,7 +1383,13 @@ clap_process_status process(const clap_plugin_t* p, const clap_process_t* pr)
             const double delayed = in.delay[in.delayPos];
             in.delay[in.delayPos] = pr->audio_inputs[0].data32[0][i];
             in.delayPos = (in.delayPos + 1) % in.latency;
-            const double s = (1 - color) * delayed * gain + color * std::tanh(delayed * gain * 2) / 2;
+            double s = (1 - color) * delayed * gain + color * std::tanh(delayed * gain * 2) / 2;
+            if (in.tapOn.load(std::memory_order_relaxed)) // CONF_GOOD_HOST_PATHS: an echo kTap frames on
+            {
+                s += 0.5 * in.tap[in.tapPos];
+                in.tap[in.tapPos] = pr->audio_inputs[0].data32[0][i];
+                in.tapPos = (in.tapPos + 1) % kTap;
+            }
             out.data32[0][i] = static_cast<float>(s);
             peak = std::max(peak, std::fabs(s));
             break;
@@ -1267,7 +1419,12 @@ clap_process_status process(const clap_plugin_t* p, const clap_process_t* pr)
             sounding = in.heldCount > 0;
         if (kBroken == CONF_GOOD_ECHO && in.echoQuiet < in.echo.size())
             sounding = true; // the echo still rings
-        status = sounding ? CLAP_PROCESS_CONTINUE : CLAP_PROCESS_SLEEP;
+        status = sounding || in.clickFrames ? CLAP_PROCESS_CONTINUE : CLAP_PROCESS_SLEEP;
+        if (kHostPaths && status == CLAP_PROCESS_SLEEP && ! in.clickAsked)
+        {
+            in.clickAsked = true;
+            in.host->request_callback(in.host);
+        }
         if (mask != in.keyMask)
         {
             in.keyMask = mask;
@@ -1314,6 +1471,9 @@ bool pluginInit(const clap_plugin_t* p)
         in.hostParams = static_cast<const clap_host_params_t*>(h->get_extension(h, CLAP_EXT_PARAMS));
         in.hostPresetLoad = static_cast<const clap_host_preset_load_t*>(h->get_extension(h, CLAP_EXT_PRESET_LOAD));
         in.screenHost = static_cast<const sixteen_host_screen_t*>(h->get_extension(h, SIXTEEN_EXT_SCREEN_HOST));
+        in.hostTail = static_cast<const clap_host_tail_t*>(h->get_extension(h, CLAP_EXT_TAIL));
+        // A plug-in may adapt its note port to the host's extensions (14.2).
+        in.midiOnly = kAllowed && in.desc->kind == Kind::Instrument && ! h->get_extension(h, CLAP_EXT_NOTE_PORTS);
         if (in.threadCheck && (! in.threadCheck->is_main_thread || ! in.threadCheck->is_audio_thread))
             in.threadCheck = nullptr;
         if (in.log && ! in.log->log)
@@ -1330,6 +1490,8 @@ bool pluginInit(const clap_plugin_t* p)
         MAIN_V(in, "14.1", "host-extensions", "the host does not offer %s (SPEC 14.1: clap.log and clap.params)",
                ! in.log ? "clap.log" : "a complete clap.params");
     setDefaults(in);
+    static std::atomic<uint32_t> instances{0};
+    in.noise = 0x9E3779B9u * (instances.fetch_add(1) + 1) | 1u;
     in.initialized.store(true);
     if (in.threadCheck && ! in.threadCheck->is_main_thread(in.host))
         MAIN_V(in, "10", "thread-check-main", "plugin->init ran where the host's clap.thread-check says it is not the main thread");
@@ -1344,8 +1506,8 @@ void pluginDestroy(const clap_plugin_t* p)
     {
         MAIN_V(*in, "10", "destroy-active", "plugin->destroy on an active instance (CLAP: deactivate first)");
         if (in->heldCount > 0)
-            MAIN_V(*in, "4.6", "held-at-destroy", "destroyed with %d note(s) held (no choke in its last block)",
-                   in->heldCount);
+            MAIN_V(*in, "4.6", in->stoppedHolding ? "held-at-stop" : "held-at-destroy",
+                   "destroyed with %d note(s) held (no choke in its last block, no reset)", in->heldCount);
         rec.active_instances.fetch_sub(1);
         if (in->processing.load())
             rec.processing_instances.fetch_sub(1);
@@ -1356,6 +1518,8 @@ void pluginDestroy(const clap_plugin_t* p)
         rec.open_screens.fetch_sub(1);
     }
     clearHeld(*in);
+    if (in->loader.joinable())
+        in->loader.join();
     rec.live_instances.fetch_sub(1);
     rec.destroyed.fetch_add(1);
     delete in;
@@ -1392,6 +1556,17 @@ bool pluginActivate(const clap_plugin_t* p, double rate, uint32_t minFrames, uin
     in.echo = {};
     in.echoPos = 0;
     in.echoQuiet = in.echo.size();
+    in.framesRun = 0;
+    in.faint = {};
+    in.faintPos = 0;
+    in.tap = {};
+    in.tapPos = 0;
+    in.tapOn.store(false);
+    in.clickAsked = in.clickArmed = false;
+    in.clickPending.store(false);
+    in.clickFrames = 0;
+    in.stoppedHolding = false;
+    sharedL = sharedR = 0;
     in.latency = value(in, 3) >= 0.5 ? kMonoLatencyLong : kMonoLatency;
     in.mods = {};
     in.lastSteady = -2;
@@ -1424,10 +1599,16 @@ void pluginDeactivate(const clap_plugin_t* p)
         in.processing.store(false);
         rec.processing_instances.fetch_sub(1);
     }
-    if (in.heldCount > 0)
+    if (in.heldCount > 0 && in.stoppedHolding)
+        MAIN_V(in, "4.6", "held-at-stop",
+               "stop_processing with %d note(s) held and no SLEEP returned, then deactivate without a reset (SPEC 4.6: "
+               "the last block chokes them, or reset ends them)",
+               in.heldCount);
+    else if (in.heldCount > 0)
         MAIN_V(in, "4.6", "held-at-deactivate", "deactivated with %d note(s) held (no choke in its last block)",
                in.heldCount);
     clearHeld(in);
+    in.stoppedHolding = false;
     in.active = false;
     rec.deactivations.fetch_add(1);
     rec.active_instances.fetch_sub(1);
@@ -1447,6 +1628,12 @@ bool pluginStart(const clap_plugin_t* p)
         AUDIO_V(in, "10.2", "start-twice", "start_processing while already processing");
         return false;
     }
+    if (in.stoppedHolding && in.heldCount > 0)
+        AUDIO_V(in, "4.6", "held-at-stop",
+                "start_processing again with %d note(s) held since a stop_processing without SLEEP (SPEC 4.6: the last "
+                "block chokes them, or reset ends them)",
+                in.heldCount);
+    in.stoppedHolding = false;
     in.processing.store(true);
     in.lastStatus = CLAP_PROCESS_CONTINUE;
     rec.starts.fetch_add(1);
@@ -1464,11 +1651,9 @@ void pluginStop(const clap_plugin_t* p)
         return;
     }
     // Sleeping after CLAP_PROCESS_SLEEP is allowed with notes held (SPEC 11.1); any other stop needs no note held
-    // (11.2 to 11.4) or chokes them first (4.6).
-    if (in.heldCount > 0 && in.lastStatus != CLAP_PROCESS_SLEEP)
-        AUDIO_V(in, "4.6", "held-at-stop",
-                "stop_processing with %d note(s) held and no SLEEP returned (SPEC 4.6: the last block chokes them)",
-                in.heldCount);
+    // (11.2 to 11.4), or chokes them first, or a reset after it, which CLAP allows once processing stopped (4.6). So
+    // it counts at the next start_processing, deactivate or destroy.
+    in.stoppedHolding = in.heldCount > 0 && in.lastStatus != CLAP_PROCESS_SLEEP;
     in.processing.store(false);
     rec.stops.fetch_add(1);
     rec.processing_instances.fetch_sub(1);
@@ -1486,11 +1671,19 @@ void pluginReset(const clap_plugin_t* p)
     in.voices = {};
     in.delay = {};
     clearHeld(in);
+    in.stoppedHolding = false;
 }
 
 void pluginOnMainThread(const clap_plugin_t* p)
 {
-    mainCall(inst(p), "on_main_thread");
+    auto& in = inst(p);
+    mainCall(in, "on_main_thread");
+    if (kHostPaths && in.clickAsked && ! in.clickArmed) // asleep: ask to be processed (SPEC 11.4, 11.5)
+    {
+        in.clickArmed = true;
+        in.clickPending.store(true);
+        in.host->request_process(in.host);
+    }
 }
 
 // ---- Extensions ------------------------------------------------------------------------------------------------
@@ -1558,11 +1751,16 @@ bool paramsFromText(const clap_plugin_t* p, clap_id id, const char* text, double
     return end != text;
 }
 
-void paramsFlush(const clap_plugin_t* p, const clap_input_events_t* events, const clap_output_events_t*)
+void paramsFlush(const clap_plugin_t* p, const clap_input_events_t* events, const clap_output_events_t* out)
 {
     auto& in = inst(p);
     checkLibrary(in, "params.flush");
     const bool audio = in.active;
+    if (kBroken == CONF_BROKEN_FLUSH_IGNORED && ! audio)
+    {
+        rec.flushes_main.fetch_add(1, std::memory_order_relaxed);
+        return;
+    }
     if (in.active)
     {
         rec.flushes_audio.fetch_add(1, std::memory_order_relaxed);
@@ -1587,6 +1785,7 @@ void paramsFlush(const clap_plugin_t* p, const clap_input_events_t* events, cons
                  (h->type == CLAP_EVENT_PARAM_GESTURE_BEGIN || h->type == CLAP_EVENT_PARAM_GESTURE_END))
             rec.gestures.fetch_add(1, std::memory_order_relaxed);
     }
+    emitEdits(in, out); // SPEC 6.7: the host calls flush after request_flush so the plug-in can send them
     if (audio)
         in.audioDepth.fetch_sub(1);
 }
@@ -1617,14 +1816,19 @@ bool stateSave(const clap_plugin_t* p, const clap_ostream_t* stream)
     std::memcpy(w, "S16C", 4);
     w += 4;
     put32(w, 1);
+    // CONF_BROKEN_STATE leaves out Tone, CONF_BROKEN_RANDOM_STATE the instrument's Level.
+    const auto left = [&](int i) {
+        return (kBroken == CONF_BROKEN_STATE && in.desc->params[i].id == 4) ||
+               (kBroken == CONF_BROKEN_RANDOM_STATE && in.desc->kind == Kind::Instrument && in.desc->params[i].id == 1);
+    };
     uint32_t count = 0;
     for (int i = 0; i < in.desc->paramCount; ++i)
-        if (! (kBroken == CONF_BROKEN_STATE && in.desc->params[i].id == 4))
+        if (! left(i))
             ++count;
     put32(w, count);
     for (int i = 0; i < in.desc->paramCount; ++i)
     {
-        if (kBroken == CONF_BROKEN_STATE && in.desc->params[i].id == 4)
+        if (left(i))
             continue;
         put32(w, in.desc->params[i].id);
         const double v = in.values[static_cast<std::size_t>(i)].load();
@@ -1669,7 +1873,9 @@ bool stateLoad(const clap_plugin_t* p, const clap_istream_t* stream)
     const uint32_t count = get32(r);
     if (size != 12 + count * 12u)
         return false;
-    setDefaults(in);
+    std::array<double, kMaxParams> loaded{};
+    for (int i = 0; i < in.desc->paramCount; ++i)
+        loaded[static_cast<std::size_t>(i)] = in.desc->params[i].def;
     for (uint32_t k = 0; k < count; ++k)
     {
         const clap_id id = get32(r);
@@ -1679,9 +1885,23 @@ bool stateLoad(const clap_plugin_t* p, const clap_istream_t* stream)
         std::memcpy(&v, &bits, 8);
         const int i = paramIndex(in, id);
         if (i >= 0 && std::isfinite(v))
-            in.values[static_cast<std::size_t>(i)].store(
-                std::min(in.desc->params[i].max, std::max(in.desc->params[i].min, v)));
+            loaded[static_cast<std::size_t>(i)] = std::min(in.desc->params[i].max, std::max(in.desc->params[i].min, v));
     }
+    const auto apply = [&in, loaded] {
+        for (int i = 0; i < in.desc->paramCount; ++i)
+            in.values[static_cast<std::size_t>(i)].store(loaded[static_cast<std::size_t>(i)]);
+    };
+    if (kAllowed) // CLAP lets a plug-in finish a load on its own thread
+    {
+        if (in.loader.joinable())
+            in.loader.join();
+        in.loader = std::thread([apply] {
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            apply();
+        });
+        return true;
+    }
+    apply();
     if (in.hostParams && in.hostParams->rescan)
         in.hostParams->rescan(in.host, CLAP_PARAM_RESCAN_VALUES);
     return true;
@@ -1757,7 +1977,7 @@ bool notePortsGet(const clap_plugin_t* p, uint32_t index, bool input, clap_note_
         return false;
     *info = {};
     info->id = 0;
-    if (in.desc->kind == Kind::ParamsOnly)
+    if (in.desc->kind == Kind::ParamsOnly || in.midiOnly)
         info->supported_dialects = info->preferred_dialect = CLAP_NOTE_DIALECT_MIDI;
     else
     {
@@ -1813,7 +2033,8 @@ const clap_plugin_latency_t latencyExt = {latencyGet};
 uint32_t tailGet(const clap_plugin_t* p)
 {
     checkLibrary(inst(p), "tail.get");
-    return inst(p).latency; // a pure delay: quiet for its length means it has nothing left
+    // A pure delay: quiet for its length means it has nothing left (and for the echo's, CONF_GOOD_HOST_PATHS).
+    return inst(p).latency + (inst(p).tapOn.load() ? kTap : 0u);
 }
 
 const clap_plugin_tail_t tailExt = {tailGet};
@@ -1838,6 +2059,8 @@ bool presetLoad(const clap_plugin_t* p, uint32_t kind, const char* location, con
     auto& in = inst(p);
     mainCall(in, "preset-load.from_location");
     rec.preset_loads.fetch_add(1);
+    if (kBroken == CONF_BROKEN_EXIT)
+        _exit(0);
     if (kind != CLAP_PRESET_DISCOVERY_LOCATION_PLUGIN)
         MAIN_V(in, "8.1", "preset-kind", "from_location with kind %u, a location the plug-in never declared", kind);
     else if (location)
@@ -1865,6 +2088,8 @@ bool presetLoad(const clap_plugin_t* p, uint32_t kind, const char* location, con
         in.values[3].store(0.9);
         in.values[0].store(0.7);
         in.values[2].store(300);
+        if (kBroken == CONF_BROKEN_PRESET_ERROR && in.hostPresetLoad && in.hostPresetLoad->on_error)
+            in.hostPresetLoad->on_error(in.host, kind, location, key, 0, "half of the preset is missing");
     }
     else
         ok = false;
@@ -1876,7 +2101,10 @@ bool presetLoad(const clap_plugin_t* p, uint32_t kind, const char* location, con
     }
     if (in.hostParams && in.hostParams->rescan)
         in.hostParams->rescan(in.host, CLAP_PARAM_RESCAN_VALUES);
-    if (in.hostPresetLoad && in.hostPresetLoad->loaded)
+    if (kBroken == CONF_BROKEN_HOST_NULL) // the host's clap.preset-load, unchecked (SPEC 14.2 forbids)
+        static_cast<const clap_host_preset_load_t*>(in.host->get_extension(in.host, CLAP_EXT_PRESET_LOAD))
+            ->loaded(in.host, kind, location, key);
+    else if (in.hostPresetLoad && in.hostPresetLoad->loaded)
         in.hostPresetLoad->loaded(in.host, kind, location, key);
     return true;
 }
@@ -2075,6 +2303,8 @@ void v2Open(const void* p, uint16_t w, uint16_t h)
     auto& in = inst(p);
     mainCall(in, "screen.on_open", "9.4");
     rec.screen_opens.fetch_add(1);
+    while (kBroken == CONF_BROKEN_EXIT) // hangs
+        std::this_thread::sleep_for(std::chrono::seconds(1));
     if (w < 32 || h < 32 || w > SIXTEEN_SCREEN_DEFAULT_WIDTH || h > SIXTEEN_SCREEN_DEFAULT_HEIGHT)
         MAIN_V(in, "9.1", "canvas-size", "on_open with a %ux%u canvas (SPEC 9.1: 32..780 x 32..285)", w, h);
     else if (w != kPreferredW || h != kPreferredH)
@@ -2139,13 +2369,16 @@ uint32_t v2Render(const void* p, const sixteen_screen_surface_t* s, bool forceFu
         MAIN_V(in, "9.1", "render-unrequested",
                "render without request_redraw, a consumed input or a new canvas (SPEC 9.1: render only when asked)");
     const Layout l{s->width, s->height};
+    if (kAllowed) // the row padding up to stride is the host's (SPEC 9.4: SHOULD NOT write it)
+        for (uint32_t y = 0; s->stride > s->width && y < s->height; ++y)
+            s->pixels[y * s->stride + s->width] = kPanel;
     if (forceFull || in.needFull)
     {
         paintAll(in, s->pixels, s->stride, l);
         in.needFull = false;
         dirty[0] = {0, 0, s->width, s->height};
-        if (kBroken == CONF_BROKEN_DIRTY)
-            dirty[0].width = static_cast<uint16_t>(s->width + 8);
+        if (kBroken == CONF_BROKEN_DIRTY_FULL)
+            dirty[0].height = static_cast<uint16_t>(s->height - 1);
         return 1;
     }
     uint32_t n = 0;
@@ -2167,8 +2400,10 @@ uint32_t v2Render(const void* p, const sixteen_screen_surface_t* s, bool forceFu
         else
             dirty[0] = {0, 0, s->width, s->height};
     }
-    if (kBroken == CONF_BROKEN_DIRTY && n > 0)
-        dirty[0].x = static_cast<int16_t>(s->width - 16), dirty[0].width = 64;
+    if (kBroken == CONF_BROKEN_DIRTY && n > 0) // the last rectangle leaves out the top rows of what it painted
+        dirty[n - 1].y = static_cast<int16_t>(dirty[n - 1].y + 6), dirty[n - 1].height = static_cast<uint16_t>(dirty[n - 1].height - 6);
+    if (kBroken == CONF_BROKEN_DIRTY_OUTSIDE && n > 0) // the last rectangle past the right edge
+        dirty[n - 1].width = static_cast<uint16_t>(s->width + 8);
     return n;
 }
 
@@ -2181,6 +2416,13 @@ bool v2Touch(const void* p, int32_t phase, int32_t x, int32_t y)
         return false;
     ++in.touchCount;
     in.redrawPending.store(true);
+    // A touch sets Depth from the plug-in's side (SPEC 6.7): reported in the next flush or process.
+    const double depth = (in.touchCount % 5) / 4.0;
+    in.values[static_cast<std::size_t>(paramIndex(in, 10))].store(depth);
+    in.editValue.store(depth);
+    in.editPending.store(true);
+    if (in.hostParams && in.hostParams->request_flush)
+        in.hostParams->request_flush(in.host);
     return true;
 }
 
@@ -2430,6 +2672,8 @@ bool entryInit(const char*)
 
 void entryDeinit()
 {
+    if (kBroken == CONF_BROKEN_EXIT)
+        std::abort();
     rec.deinits.fetch_add(1);
     uint32_t count = rec.entryInitCount.load();
     if (count == 0)
@@ -2474,4 +2718,10 @@ extern "C" CLAP_EXPORT int sixteen_conformance_extra_symbol(void)
 {
     return 1;
 }
+#endif
+
+#if CONF_BROKEN == CONF_BROKEN_ELF
+// Defined in no library: an undefined global symbol without a version (SPEC 1.3). Never called.
+extern "C" int sixteen_conformance_missing(void);
+extern "C" int (*const sixteen_conformance_needs)(void) = sixteen_conformance_missing;
 #endif
