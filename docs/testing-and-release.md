@@ -74,7 +74,7 @@ that folder. `template/package.sh` makes the first layout:
 The docs folder is named after the plug-in as users see it, which may differ from the file name: pass that name with
 `--name` (`./package.sh --name "Template Synth" ...` makes `Plugins/Template Synth-docs/`); without it, the file's
 name is used. The script refuses a desktop build, and two names that differ only in ASCII case, which the stick's
-FAT32 takes for one.
+FAT32 takes for one. Check the finished ZIP against SPEC 2.5 with `sixteen-check --zip template-plugins-0.1.0.zip`.
 
 Put in the docs folder: a README (what the plug-in does, its version, how to install and remove it), your licence
 and the notices of everything you ship ([licensing.md](licensing.md)), and any data files the plug-in reads.

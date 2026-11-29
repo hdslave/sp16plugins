@@ -1876,10 +1876,18 @@ void groupSleep(Session& s, const std::string& id)
             fmt("slept %zu time(s) (%s) and woke %u time(s); the output equals processing every block (%s)", z.asleep.size(),
                 spans.c_str(), z.wakes, diffText(d).c_str()));
     else
-        add(s, d.maxAbs > kClearDifference ? Status::Fail : Status::Warn, "11.6", id,
-            fmt("slept and woke (%s), but after a wake the output differs from processing every block (%s; SPEC 11.6: "
-                "sleeping must not change what is heard; free-running modulation?)",
-                spans.c_str(), diffText(d).c_str()));
+    {
+        // A free-running modulation whose phase a sleep shifts changes the waveform after the wake but not what is heard
+        // (SPEC 11.6): only a clear change of level fails.
+        const Diff level = compareLevels(n, z);
+        const bool heard = level.maxAbs > kClearDifference;
+        add(s, heard ? Status::Fail : Status::Warn, "11.6", id,
+            fmt(heard ? "slept and woke (%s), and after a wake the output's level differs from processing every block (%s, "
+                        "level %s; SPEC 11.6: sleeping must not change what is heard)"
+                      : "slept and woke (%s); after a wake the waveform differs from processing every block but its level "
+                        "does not (%s, level %s): a free-running modulation's phase, which SPEC 11.6 allows",
+                spans.c_str(), diffText(d).c_str(), diffText(level).c_str()));
+    }
 }
 
 } // namespace sixteen::check

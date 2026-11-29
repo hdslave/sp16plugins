@@ -42,7 +42,7 @@ How the hosts that exist today measure up is in [docs/hosts.md](docs/hosts.md).
    `<shared>/Plugins/` as a hint, and MUST fall back to the id when the hinted file is gone or offers another id.
 5. **Release ZIPs.** A plug-in's SP-16 release ZIP unzips at the stick's root. It holds exactly one `.clap`, at
    `Plugins/<File>.clap` or `Plugins/<Folder>/<File>.clap`. Its other files (documentation, licences, data it reads,
-   preset files of a FILE location) go only under one folder of its own, `Plugins/<Folder>/`
+   preset files of a FILE location) go only under one other folder of its own, `Plugins/<Folder>/`
    (`Plugins/<Name>-docs/` for documentation, where `<Name>` is the plug-in's name as users see it, which may differ
    from the file name). When the `.clap` is in a folder of its own, its other files MAY sit in that same folder.
    Entries for folders are allowed. Members are regular files with relative paths: no `..`, no `\`, no
@@ -65,7 +65,8 @@ How the hosts that exist today measure up is in [docs/hosts.md](docs/hosts.md).
    silence to any audio input an instrument declares, with every channel's bit of the port's `constant_mask` set.
 5. **Effects.** One main input and one main output, each of 1 or 2 channels. A mono input gets (L + R) / 2.
 6. **Latency.** A host honours `clap_host.request_restart`: it stops processing, deactivates, reads the audio ports,
-   note ports, latency and parameters again, and activates again, within about a second of the request. It reads
+   note ports, latency and parameters again, and activates again, within about a second of the request; it chokes what
+   the plug-in holds first (4.6). It reads
    `clap.latency` after each `activate`, before the first `process`, and compensates the latency an effect reports
    up to at least 8192 frames. A plug-in changes its latency only by asking for a restart (CLAP).
 7. **Instances.** A plug-in MUST allow any number of instances at once, in one process: instances that are never
@@ -83,7 +84,8 @@ How the hosts that exist today measure up is in [docs/hosts.md](docs/hosts.md).
    instead.
 2. Each note is at the frame it falls on in the block, events in time order (on one frame: in the order they
    happened).
-3. Key: 60 is the pad or step at its track's pitch 0; each semitone of pitch moves it by one. Velocity: 0..1.
+3. Key: 60 is the pad or step at its track's pitch 0; each semitone of pitch moves it by one. Velocity: 0..1. A
+   plug-in MAY stay silent for keys outside its own range.
 4. **Note ids.** `note_id` is either an id of 0 or more, unique among the plug-in's held notes, which the note's off
    and choke repeat, or -1. An off or choke with `note_id` -1 applies to every held note of its port, channel and key
    (CLAP's wildcard rules). A host MAY send a second note-on for a key that is still held. A plug-in MUST cope with
@@ -140,7 +142,8 @@ grows by the frames of each block or -1.
    springs back by itself); a trigger is a note, or a parameter whose value the plug-in keeps.
 7. **Edits from the plug-in.** A plug-in that changes a parameter itself (from its screen, its own controls or its
    logic) reports it in its output events as `CLAP_EVENT_PARAM_VALUE`, wrapped in `PARAM_GESTURE_BEGIN` / `END` for
-   a drag. A host shows the new value, marks the plug-in's state unsaved, and treats it like its own edit (undo and
+   a drag, for parameters it declares and with values within their range. A host shows the new value, marks the
+   plug-in's state unsaved, and treats it like its own edit (undo and
    motion recording are the host's choice). When the plug-in calls `request_flush`, the host calls `flush` (10.3)
    or `process` soon after, so it can send them.
 
@@ -265,7 +268,8 @@ of the block is at most 1e-6 in magnitude.
    transport starting, or (an effect) input that is not silent. It calls `start_processing` and then `process`, whose
    events include the one that woke it.
 6. Sleeping MUST NOT change what is heard: a plug-in returns a sleeping status only when its output would stay quiet
-   until the next wake.
+   until the next wake. The phase of a free-running modulation (an LFO that runs without notes) MAY differ after a
+   wake from what it would have been without the sleep.
 
 ## 12. BYPASS
 

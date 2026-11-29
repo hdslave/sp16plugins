@@ -15,7 +15,8 @@
     `--unit` for the binary rules of SPEC 1.2 and 1.3;
   - self-tests: the checker passes the strict plug-in; broken variants of it fail their sections; a broken host's
     breaches show in the strict plug-in's report;
-  - CMake builds for macOS, Linux and the unit (`cmake/sp16-unit.cmake`).
+  - CMake builds for macOS, Linux and the unit (with the template's toolchain file,
+    `template/cmake/sixteen-unit.cmake`).
 - The CLAP 1.2.9 headers without the draft extensions and `all.h`, in `third_party/clap/` (each file kept unmodified,
   MIT).
 - The standard, corrected against CLAP 1.2:
