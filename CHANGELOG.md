@@ -16,7 +16,8 @@
   - self-tests: the checker passes the strict plug-in; broken variants of it fail their sections; a broken host's
     breaches show in the strict plug-in's report;
   - CMake builds for macOS, Linux and the unit (`cmake/sp16-unit.cmake`).
-- The CLAP 1.2.9 headers in `third_party/clap/` (unmodified, MIT).
+- The CLAP 1.2.9 headers without the draft extensions and `all.h`, in `third_party/clap/` (each file kept unmodified,
+  MIT).
 - The standard, corrected against CLAP 1.2:
   - the block transport is `clap_process.transport`; bundled presets come from the preset-discovery factory; sleep
     follows the process status as CLAP defines it (TAIL through `clap.tail`), with one stated departure: a host may
@@ -29,9 +30,11 @@
     (section 14);
   - `params-v1:` (17 significant digits, number forms, ids) and the user-preset file (canonical base64, ASCII-only
     case, replacing keeps the file name, temporary names, listing) pinned down; the release ZIP layout made exact.
-- Clarified: weak unversioned symbols (1.3), files beside the `.clap` and ZIP folder
-  entries (2.5), a choke's fade (4.5), `NOTE_END` (4.9), edits a plug-in makes itself (6.7), `request_redraw` while
-  the page is closed (9.1), calls while processing (10.7), waking and sleeping without a change in sound (11.5, 11.6).
+- Clarified: weak unversioned symbols (1.3), files beside the `.clap` and ZIP folder entries (2.5), MIDI note-offs
+  for a key held more than once (4.4), a choke's fade (4.5), `NOTE_END` (4.9), edits a plug-in makes itself (6.7),
+  `params-v1:` as a stated departure from CLAP (7.2), `request_redraw` while the page is closed (9.1), the row
+  padding beyond the canvas (9.4), calls while processing (10.7), waking and sleeping without a change in sound
+  (11.5, 11.6).
 - [docs/hosts.md](docs/hosts.md): freesp16 v2, the v1 plug-in branch and hdslaveOS-16 compared with the standard,
   section by section.
 

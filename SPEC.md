@@ -87,7 +87,8 @@ How the hosts that exist today measure up is in [docs/hosts.md](docs/hosts.md).
 4. **Note ids.** `note_id` is either an id of 0 or more, unique among the plug-in's held notes, which the note's off
    and choke repeat, or -1. An off or choke with `note_id` -1 applies to every held note of its port, channel and key
    (CLAP's wildcard rules). A host MAY send a second note-on for a key that is still held. A plug-in MUST cope with
-   several notes of one key at once.
+   several notes of one key at once. In the MIDI dialect a host sends one note-off for each note-on; at an off a
+   plug-in may end one or every held note of that key, and every note of it once the last off has come.
 5. **Wildcards** have port, channel, key and `note_id` all -1. A `NOTE_OFF` wildcard releases every note (all-notes-off:
    tails ring); a `NOTE_CHOKE` wildcard silences every note at once (an effect stage inside the plug-in, such as its
    reverb, may still ring out). "At once" allows a fade of up to about 20 ms to avoid a click. In the MIDI dialect they
@@ -150,6 +151,8 @@ grows by the frames of each block or -1.
 2. **Plug-ins without `clap.state`.** A host saves a plug-in that has `clap.params` but not `clap.state` as the text
    `params-v1:` followed by a JSON array of `[id, value]` pairs, one for each writable parameter: the id a JSON
    integer written without a fraction or exponent, the value a JSON number. Example: `params-v1:[[1,0.5],[2,3]]`.
+   This departs from CLAP on purpose: CLAP's `ext/params.h` asks hosts not to save parameter values for plug-ins
+   without `clap.state`, so such plug-ins keep their settings in SIXTEEN hosts but not in desktop CLAP hosts.
    - A writer leaves non-finite values out and writes each value with 17 significant digits, so it reads back as the
      same double (hosts compare saved states byte for byte to see whether a plug-in changed). With no writable
      parameter it writes `params-v1:[]`.
@@ -214,7 +217,8 @@ never gets `clap.gui` on the unit. Two versions exist; their headers are in `inc
    version 2 with `clap.remote-controls`, and MAY also implement version 1 so that hosts without version 2 show its
    page.
 4. Pixels are 32-bit `0xAARRGGBB`, straight alpha. Every call of the extension is on the host's main thread, except
-   `request_redraw`.
+   `request_redraw`. A plug-in SHOULD NOT write outside the canvas's width x height pixels: the rest of each row, up
+   to `stride`, is the host's.
 5. A host shows the canvas 1:1 in pixels on the unit (780 x 285 in the body below the status row and the context
    bar), maps touches inside it to canvas pixels, and keeps its own header and knob strip around it.
 6. A host without the extension, or for a plug-in without it, shows its own parameter page.
