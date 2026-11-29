@@ -51,7 +51,8 @@ Licences of Template Synth and Template Filter
 
 3. org.sixteen.screen headers (compiled in)
 -------------------------------------------
-include/sixteen/screen.h of the sixteen-clap repository, under the MIT licence of section 1 and this notice:
+include/sixteen/screen.h (from freesp16's plug-in SDK) is under this notice; include/sixteen/screen-v1.h is under the
+sixteen-clap notice of section 1 (keep that notice if you replace section 1 with your own licence):
 
   MIT License
 
