@@ -128,20 +128,15 @@ bool render1(const void* p, const sixteen_screen_surface_v1_t* s, bool full)
 - **Large touch targets.** Fingers are wide: make controls you drag or press big, and put space between them. The
   template's pad is about 300 x 260 pixels.
 - **Show values as text** next to graphics, in the same words as your parameter texts.
-- **Your own art.** Draw it yourself or use art whose licence lets you ship it. Fonts: use fonts under the SIL Open
-  Font License (OFL) or your own; render the glyphs you need into a table at build time, as the template's hand-drawn
-  font is stored, and ship the font's licence in your docs folder ([licensing.md](licensing.md)).
-- **No brand names or logos** of others on your page, in plug-in names or in preset names; do not imitate the host's
-  or the device maker's look.
+- **Art, fonts and names you may ship** ([licensing.md](licensing.md#fonts-and-art)). Render the glyphs you need
+  into a table at build time, as the template stores its hand-drawn font.
 - **Keep render cheap.** It runs on the main thread next to the host's own UI. Prepare what you can in `on_open`,
   and do not allocate on every frame.
 
 ## Checking
 
+Run the checker's groups for this guide ([what they check](../conformance/README.md#sixteen-check-for-plug-in-authors)):
+
 ```sh
 sixteen-check --only screen my-synth/build/template-plugins.clap
 ```
-
-The checker opens version 2 at the size you prefer, renders full, plays notes, touches the canvas and its corners,
-turns the knob, and checks every rectangle you report and every pixel you change. It then opens version 1 as a host
-that has only version 1 would.

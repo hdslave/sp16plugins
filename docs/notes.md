@@ -149,9 +149,7 @@ position. An instrument that must keep running without notes calls the host's `r
 
 ## Checking
 
-The checker's notes group plays single notes and releases them by id and by key, plays two notes of one key, sends
-all-notes-off and the wildcard choke, chokes one note by id, and plays keys 0 and 127. The transport group checks that
-fields with clear flags change nothing.
+Run the checker's groups for this guide ([what they check](../conformance/README.md#sixteen-check-for-plug-in-authors)):
 
 ```sh
 sixteen-check --only notes,transport my-synth/build/template-plugins.clap

@@ -37,7 +37,8 @@ encoders, `clap.state`, bundled presets through the preset-discovery factory if 
   and the encoders, state, presets (the user-preset file format), the plug-in's screen, threads, sleep and BYPASS.
 - [include/sixteen/screen.h](include/sixteen/screen.h): `org.sixteen.screen/2`, the plug-in's own picture on the
   page body. Copied unchanged from freesp16's plug-in SDK (`sdk/sp16-clap`), MIT, its copyright notice in
-  [licenses/MIT-freesp16-sdk.txt](licenses/MIT-freesp16-sdk.txt).
+  [licenses/MIT-freesp16-sdk.txt](licenses/MIT-freesp16-sdk.txt). The "v2 plan (§10.2)" its comment names is
+  freesp16's own plan, not a section of SPEC.md.
 - [include/sixteen/screen-v1.h](include/sixteen/screen-v1.h): `org.sixteen.screen/1`, the first version, frozen,
   with its C names suffixed `_V1` so it can be included beside `screen.h`. The id and struct layouts are the original
   ones, so plug-ins built with the original header are binary compatible.
@@ -52,15 +53,15 @@ The standard covers only what a plug-in sees. Each app keeps its own pages, proj
 Implement [SPEC.md](SPEC.md) and keep to the CLAP 1.2 thread rules (section 10, Threads and lifecycle). Then prove it
 with the conformance kit in [conformance/](conformance/README.md):
 
-- load `sixteen-conformance.clap` (four strict plug-ins: an instrument with state, presets and both screen versions, a
-  parameters-only instrument with a MIDI note port, a stereo and a mono effect) in your host's test suite, drive it
-  as a user would, and read `sixteen_conformance_report()`: every rule your host broke, with its SPEC section;
+- load `sixteen-conformance.clap`
+  ([its four strict plug-ins](conformance/README.md#the-conformance-plug-in-for-host-authors)) in your host's test
+  suite, drive it as a user would, and read `sixteen_conformance_report()`: every rule your host broke, with its SPEC
+  section;
 - run `sixteen-check` on the plug-ins you ship or test with, to see what they rely on.
 
 ## Changing the standard
 
-Open a pull request with the change, the reason, and the hosts and plug-ins it affects (SPEC.md section 13, Versions
-of this standard). Extension ids never change meaning: a changed extension gets a new id.
+By pull request, as [SPEC.md section 13](SPEC.md#13-versions-of-this-standard) says.
 
 ## Licence
 

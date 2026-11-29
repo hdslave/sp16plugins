@@ -6,10 +6,8 @@ named (2026-11-28). This is a reading of source code, not a test on a unit. Corr
 | Short | Host | Commit |
 |---|---|---|
 | **v2** | freesp16 `main`, the v2 rewrite (its own CLAP host, `src/plugin`) | `af37701` |
-| **v1** | freesp16 `feat/plugin-tracks`, the v1 plug-in branch (PR #16, closed on 2026-11-28 when v2 was released) | `737c5a9` |
+| **v1** | freesp16 `feat/plugin-tracks`, the v1 plug-in branch (PR #16, closed) | `737c5a9` |
 | **hdslaveOS** | hdslaveOS-16 `main` (a fork of freesp16 v1; same plug-in host code as v1) | `7505166` |
-
-A port of the v1 plug-in branch onto v2 is in progress; this page will follow it when it is published.
 
 ## At a glance
 

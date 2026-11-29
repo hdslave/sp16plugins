@@ -11,9 +11,8 @@
 #
 #   docker build -t sixteen-toolchain toolchain
 #
-# STATUS: written, not yet built or tested. The template's unit build was checked in another image with the same
-# paths, GCC 11.4.0 and a wheezy glibc 2.13 sysroot. Building this one downloads Debian packages from
-# archive.debian.org and the GNU sources from ftp.gnu.org, and compiles GCC (allow an hour or more).
+# STATUS: written, not yet built or tested. Building it downloads Debian packages from archive.debian.org and the GNU
+# sources from ftp.gnu.org, and compiles GCC (allow an hour or more).
 FROM debian:bookworm-slim
 
 ARG BINUTILS_VERSION=2.40

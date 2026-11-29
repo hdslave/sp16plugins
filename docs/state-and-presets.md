@@ -125,8 +125,8 @@ if (hostPresetLoad_)
     hostPresetLoad_->loaded(host_, CLAP_PRESET_DISCOVERY_LOCATION_PLUGIN, nullptr, key);
 ```
 
-Keep load keys stable across releases, as hosts may store them; rename a preset's display name freely. Presets need
-names of your own, no trademarks.
+Keep load keys stable across releases, as hosts may store them; rename a preset's display name freely
+([names you may use](licensing.md#fonts-and-art)).
 
 ## User presets
 
@@ -138,10 +138,8 @@ keeps loading: the versioning above.
 
 ## Checking
 
+Run the checker's groups for this guide ([what they check](../conformance/README.md#sixteen-check-for-plug-in-authors)):
+
 ```sh
 sixteen-check --only state,presets my-synth/build/template-plugins.clap
 ```
-
-The state group edits every parameter, saves, loads the bytes into a fresh instance and compares the sound, and does
-it again with streams that move a few bytes at a time. The presets group loads every bundled preset through
-`clap.preset-load` and checks that a preset's state survives a round trip.

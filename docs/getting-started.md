@@ -56,7 +56,8 @@ domain you own, and it never changes once released: projects and presets store i
 | `cmake/sixteen.cmake` | the macOS bundle id prefix (`org.example.`) |
 | `release-docs/` | the README and the licences that ship with your plug-in |
 
-Names are your own words: no trademarks in plug-in names, preset names or anything on screen.
+Choose names of your own for the plug-ins, the presets and everything on screen
+([licensing.md](licensing.md#fonts-and-art)).
 
 Need only one plug-in? Delete the other's source file from `CMakeLists.txt` and its two lines from
 `src/entry.cpp` (`kPlugins` and `createPlugin`). The synth's preset provider lives in `src/presets.cpp`.
@@ -78,12 +79,10 @@ as desktop hosts there expect. Check it with the kit's checker:
 sixteen-check -j 3 my-synth/build/template-plugins.clap
 ```
 
-It plays each plug-in the way a SIXTEEN host does and prints PASS, FAIL, WARN, SKIP or INFO per rule, with the SPEC
-section. The template passes with no failures. Run it after every change;
-[testing-and-release.md](testing-and-release.md) explains its output. To run it with `ctest`, configure with `-DSIXTEEN_CHECK=/path/to/sixteen-check`.
-
-You can also load the plug-in in any desktop CLAP host. It shows the host's own controls there: the template's page
-uses the SIXTEEN screen extension, which desktop hosts do not know.
+It plays each plug-in the way a SIXTEEN host does and prints one line per rule, with the SPEC section. The template
+passes with no failures. Run it after every change;
+[testing-and-release.md](testing-and-release.md#the-checker-on-the-desktop) says where its output is explained, how
+to run it with `ctest` and how to try a desktop CLAP host.
 
 ## 4. Build the toolchain once
 
@@ -140,10 +139,4 @@ The ZIP holds `Plugins/template-plugins.clap` and `Plugins/template-plugins-docs
 
 ## Next
 
-- [notes.md](notes.md): notes, voices, note ids, wildcards, chokes, the transport.
-- [parameters.md](parameters.md): parameters, the six encoders, gestures, flush.
-- [screen.md](screen.md): your own page on the screen.
-- [state-and-presets.md](state-and-presets.md): saving, versions of your state, bundled and user presets.
-- [performance.md](performance.md): staying inside the unit's audio budget.
-- [testing-and-release.md](testing-and-release.md): the checker, the ZIP, versioning.
-- [licensing.md](licensing.md): what you may ship under which licence.
+The guides that explain the code you will change are listed in the [README](../README.md#make-a-plug-in).

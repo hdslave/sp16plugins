@@ -118,8 +118,7 @@ reader, so neither side ever waits for the other.
 
 ## Checking
 
-The checker's basics group reads every parameter's id, range, default and value and every remote-controls page;
-the blocks and sleep groups edit a parameter in mid-play; the state group edits all of them through `flush`.
+Run the checker's groups for this guide ([what they check](../conformance/README.md#sixteen-check-for-plug-in-authors)):
 
 ```sh
 sixteen-check --only basics,blocks,state my-synth/build/template-plugins.clap

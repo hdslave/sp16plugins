@@ -6,7 +6,7 @@
   on the unit), guides on notes, parameters and the encoders, the screen, state and presets, performance, testing and
   release, and licensing; [template/](template/README.md), a working instrument and effect in one `.clap` with a
   CMake helper, the unit toolchain file and a packaging script; [toolchain/](toolchain/Dockerfile), a recipe for the
-  unit's cross toolchain (not yet built). The README leads with making a plug-in.
+  unit's cross toolchain.
 - The conformance kit ([conformance/](conformance/README.md)), built to the SPEC 0.2 rules:
   - `sixteen-conformance.clap`, a strict test plug-in (four plug-ins in one file) that records every host call,
     checks it against the SPEC and reports what the host broke through a test-only `sixteen_conformance_report()`
@@ -17,7 +17,7 @@
     breaches show in the strict plug-in's report;
   - CMake builds for macOS, Linux and the unit (`cmake/sp16-unit.cmake`).
 - The CLAP 1.2.9 headers in `third_party/clap/` (unmodified, MIT).
-- The standard, corrected against CLAP 1.2 after an independent review:
+- The standard, corrected against CLAP 1.2:
   - the block transport is `clap_process.transport`; bundled presets come from the preset-discovery factory; sleep
     follows the process status as CLAP defines it (TAIL through `clap.tail`), with one stated departure: a host may
     put a CONTINUE plug-in to sleep after about 5 s of quiet;
@@ -29,7 +29,7 @@
     (section 14);
   - `params-v1:` (17 significant digits, number forms, ids) and the user-preset file (canonical base64, ASCII-only
     case, replacing keeps the file name, temporary names, listing) pinned down; the release ZIP layout made exact.
-- From writing the guides and the template: weak unversioned symbols (1.3), files beside the `.clap` and ZIP folder
+- Clarified: weak unversioned symbols (1.3), files beside the `.clap` and ZIP folder
   entries (2.5), a choke's fade (4.5), `NOTE_END` (4.9), edits a plug-in makes itself (6.7), `request_redraw` while
   the page is closed (9.1), calls while processing (10.7), waking and sleeping without a change in sound (11.5, 11.6).
 - [docs/hosts.md](docs/hosts.md): freesp16 v2, the v1 plug-in branch and hdslaveOS-16 compared with the standard,
