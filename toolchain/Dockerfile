@@ -13,12 +13,16 @@
 #
 # STATUS: written, not yet built or tested. Building it downloads Debian packages from archive.debian.org and the GNU
 # sources from ftp.gnu.org, and compiles GCC (allow an hour or more).
+#
+# The base image is named by its tag; for a build that never changes, pin it by digest as well
+# (FROM debian:bookworm-slim@sha256:...).
 FROM debian:bookworm-slim
 
 ARG BINUTILS_VERSION=2.40
 ARG GCC_VERSION=11.4.0
-# Optional SHA-256 sums of the two GNU tarballs. Set them once you have checked a download: the GPG check below takes
-# its keyring from the same server as the sources.
+# SHA-256 sums of the two GNU tarballs. They are not pinned yet, and should be: the GPG check below takes its keyring
+# from the same server as the sources, so only a sum fixed here holds against a changed server. Set both to the sums
+# of a download you have checked (here, or with --build-arg), and the build refuses any other file.
 ARG BINUTILS_SHA256=
 ARG GCC_SHA256=
 ARG DEBIAN_ARCHIVE=http://archive.debian.org/debian
@@ -45,10 +49,12 @@ RUN debootstrap --foreign --arch=armel --variant=minbase \
       --include=libc6-dev,linux-libc-dev wheezy /tmp/wheezy "$DEBIAN_ARCHIVE" \
  && mkdir -p "$SYSROOT" \
  && for package in libc6 libc6-dev linux-libc-dev; do \
-      dpkg-deb -x /tmp/wheezy/var/cache/apt/archives/${package}_*_armel.deb "$SYSROOT"; \
+      dpkg-deb -x /tmp/wheezy/var/cache/apt/archives/${package}_*_armel.deb "$SYSROOT" || exit 1; \
     done \
  && cd "$SYSROOT" \
- && find . -type l -lname '/*' | while read -r link; do ln -sfnr "$SYSROOT$(readlink "$link")" "$link"; done \
+ && find . -type l -lname '/*' > /tmp/links \
+ && while read -r link; do ln -sfnr "$SYSROOT$(readlink "$link")" "$link" || exit 1; done < /tmp/links \
+ && rm /tmp/links \
  && test -f "$SYSROOT/lib/arm-linux-gnueabi/libc-2.13.so" \
  && rm -rf /tmp/wheezy
 
