@@ -135,8 +135,8 @@ It checks the unit's binary rule on your desktop. To also play the unit build un
 cd my-synth && ./package.sh build-unit/template-plugins.clap release-docs template-plugins-0.1.0.zip
 ```
 
-The ZIP holds `Plugins/template-plugins.clap` and `Plugins/template-plugins-docs/` and nothing else
-(SPEC 2, Files and folders). It refuses a desktop build.
+What the ZIP holds, and how to name its docs folder after your plug-in with `--name`:
+[testing-and-release.md](testing-and-release.md#the-release-zip).
 
 ## 8. Put it on the stick and open it
 

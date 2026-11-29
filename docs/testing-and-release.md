@@ -56,7 +56,7 @@ and the plug-in next to the other tracks of a full project.
 
 ## The release ZIP
 
-A release for the unit is one ZIP that unzips at the root of the stick (SPEC 2, Files and folders):
+A release for the unit is one ZIP that unzips at the root of the stick (SPEC 2.5):
 
 ```
 Plugins/template-plugins.clap          the plug-in: exactly one .clap
@@ -65,11 +65,16 @@ Plugins/template-plugins-docs/         everything else: readme, licences, data
 
 Nothing else, anywhere: no other folders, and never anything in `Presets/`, which holds the user's presets. The
 `.clap` may instead sit in a folder of its own (`Plugins/<Folder>/<File>.clap`), with its other files beside it in
-that folder. `template/package.sh` makes the first layout and refuses a desktop build:
+that folder. `template/package.sh` makes the first layout:
 
 ```sh
 ./package.sh build-unit/template-plugins.clap release-docs template-plugins-0.1.0.zip
 ```
+
+The docs folder is named after the plug-in as users see it, which may differ from the file name: pass that name with
+`--name` (`./package.sh --name "Template Synth" ...` makes `Plugins/Template Synth-docs/`); without it, the file's
+name is used. The script refuses a desktop build, and two names that differ only in ASCII case, which the stick's
+FAT32 takes for one.
 
 Put in the docs folder: a README (what the plug-in does, its version, how to install and remove it), your licence
 and the notices of everything you ship ([licensing.md](licensing.md)), and any data files the plug-in reads.
