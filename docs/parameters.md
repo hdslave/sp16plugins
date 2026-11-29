@@ -97,11 +97,15 @@ synth_.editFromScreen(synthIndex(kResonance), resonance, g);
 ```
 
 `editFromScreen` runs on the main thread. It stores the value (heard from the next block), queues a notice for the
-host, and asks the host to flush:
+host, and asks the host to flush. While the plug-in is active it also asks to process: `flush` sends the notice but
+does not apply the value to the sound, so a sleeping plug-in would hear it only at its next wake, and glide to it
+then (SPEC 11.6).
 
 ```cpp
 if (hostParams_ && hostParams_->request_flush)
     hostParams_->request_flush(host_); // the host then calls process or flush, which sends the queue
+if (active_ && host_->request_process)
+    host_->request_process(host_); // any thread (CLAP)
 ```
 
 The queue is emptied on the audio thread at the start of `process` or in `flush`, where the plug-in may write output

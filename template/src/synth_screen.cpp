@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <initializer_list>
 
 namespace tpl
 {
@@ -23,7 +24,10 @@ constexpr int kValue = 3;   // font scale of the main values (21 px tall)
 
 void text(char* out, uint32_t size, const ParamInfo& p, double v)
 {
-    p.toText(v, out, size);
+    if (p.toText)
+        p.toText(v, out, size);
+    else
+        std::snprintf(out, size, "%g", v); // a plain number, as the host shows it (plugin_base.cpp)
 }
 } // namespace
 
@@ -42,8 +46,19 @@ void SynthScreen::open(int width, int height)
     const int voicesY = infoY + infoH + 8;
     rect_[kVoices] = {x, voicesY, w, height - voicesY - kGap};
     valid_ = false;
-    dragging_ = false;
+    endDrag(); // a new canvas: the pad is somewhere else now
     synth_.screenRendered(); // a request made while the page was closed must not block the next one
+}
+
+void SynthScreen::endDrag()
+{
+    // A drag ends with its gestures, also when the page closes or the canvas changes under the finger: after on_close
+    // no touch UP arrives (SPEC 9.7).
+    if (! dragging_)
+        return;
+    dragging_ = false;
+    for (SynthParam id : {kCutoff, kResonance})
+        synth_.editFromScreen(synthIndex(id), synth_.value(synthIndex(id)), PluginBase::Gesture::End);
 }
 
 bool SynthScreen::differs(Panel panel, const View& a, const View& b) const
@@ -67,6 +82,14 @@ bool SynthScreen::differs(Panel panel, const View& a, const View& b) const
 uint32_t SynthScreen::paint(Canvas& c, bool full, sixteen_screen_rect_t* dirty, uint32_t maxDirty)
 {
     synth_.screenRendered(); // from here on, a change asks for a new render
+    if (maxDirty == 0)
+    {
+        // No room to report a rectangle: paint nothing, so that no pixel changes unreported. What changed is painted
+        // at the next render.
+        if (full)
+            valid_ = false;
+        return 0;
+    }
     if (c.width() != width_ || c.height() != height_)
         open(c.width(), c.height());
     View now{};
@@ -104,8 +127,6 @@ uint32_t SynthScreen::paint(Canvas& c, bool full, sixteen_screen_rect_t* dirty, 
         return sixteen_screen_rect_t{static_cast<int16_t>(r.x), static_cast<int16_t>(r.y),
                                      static_cast<uint16_t>(r.w), static_cast<uint16_t>(r.h)};
     };
-    if (maxDirty == 0)
-        return 0;
     if (full)
     {
         dirty[0] = out({0, 0, c.width(), c.height()});

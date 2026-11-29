@@ -57,6 +57,13 @@ struct PluginDef
 constexpr uint32_t kMaxParams = 32;
 constexpr uint32_t kMaxFrames = 64; // the largest block: hosts call activate(rate, 1, 64) (SPEC 3, Audio)
 
+// The number of parameters in a table, for PluginDef::paramCount; a table larger than kMaxParams does not compile.
+template <uint32_t N> constexpr uint32_t paramCountOf(const ParamInfo (&)[N])
+{
+    static_assert(N <= kMaxParams, "raise kMaxParams in plugin_base.h");
+    return N;
+}
+
 // Lock-free on the unit (ARMv7-A has 64-bit exclusive loads and stores) and on desktop CPUs. If this ever fails,
 // store floats instead: a lock here would make the audio thread wait for the main thread.
 static_assert(std::atomic<double>::is_always_lock_free, "parameter values must be lock-free atomics");
@@ -89,7 +96,8 @@ class PluginBase
 
     // Ask the host to call the screen's render soon (any thread). Coalesced: one request until the next render.
     void screenChanged();
-    void screenRendered() { redrawAsked_.store(false, std::memory_order_relaxed); }
+    // render calls this before it reads what it shows [main].
+    void screenRendered();
 
   protected:
     // ---- What a plug-in fills in ----
@@ -117,6 +125,7 @@ class PluginBase
     const clap_host_preset_load_t* hostPresetLoad_ = nullptr;
     const sixteen_host_screen_t* hostScreen_ = nullptr;
     double sampleRate_ = 44100;
+    bool active_ = false; // between activate and deactivate [main]
 
   private:
     void syncParams();                                    // [audio] picks up values the main thread set

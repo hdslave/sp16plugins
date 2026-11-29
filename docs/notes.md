@@ -61,7 +61,8 @@ v->velocity = static_cast<float>(n.velocity);
 - Keep the port, channel, key and note id of every voice: offs and chokes find voices by them.
 
 When all voices are busy, the template steals the oldest released voice, else the oldest one, and reports the
-stolen voice's end to the host (below).
+stolen voice's end to the host (below). The stolen voice fades out over 64 frames, like a choke, so that stealing
+does not click.
 
 ## Note off and choke: matching voices
 
@@ -92,7 +93,8 @@ instrument, such as its reverb, may still ring out after a choke.
 ## Telling the host a voice ended
 
 When a voice falls silent, the template sends `CLAP_EVENT_NOTE_END` with the note's own port, channel, key and id.
-CLAP hosts that modulate per voice use it; others ignore it.
+CLAP hosts that modulate per voice use it; others ignore it. Output events must be in frame order (CLAP's
+`process.h`); the voices of one block end in any order, so the template collects their ends and sends them sorted.
 
 ```cpp
 clap_event_note_t end{};

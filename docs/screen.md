@@ -66,13 +66,23 @@ for (int p = 0; p < kPanels; ++p)
 ```
 
 To ask for a render, it sets a flag once and calls the host, from whatever thread noticed the change (a host's
-parameter edit on the audio thread, a voice starting, a preset load on the main thread). `render` clears the flag:
+parameter edit on the audio thread, a voice starting, a preset load on the main thread). `render` clears the flag
+before it reads the values. The flag and the values are different atomics, so each side needs a fence: then either
+`render` reads the new value, or the change finds the flag cleared and asks again. With relaxed operations alone, an
+ARM processor may let both miss, and the page keeps an old value.
 
 ```cpp
-void PluginBase::screenChanged()
+void PluginBase::screenChanged() // any thread, after the value is stored
 {
+    std::atomic_thread_fence(std::memory_order_seq_cst);
     if (hostScreen_ && ! redrawAsked_.exchange(true, std::memory_order_relaxed))
         hostScreen_->request_redraw(host_);
+}
+
+void PluginBase::screenRendered() // render, before it reads the values
+{
+    redrawAsked_.store(false, std::memory_order_relaxed);
+    std::atomic_thread_fence(std::memory_order_seq_cst);
 }
 ```
 
@@ -85,7 +95,9 @@ never lock a mutex the audio thread also takes.
   host then renders on its next frame. Return false for touches you ignore.
 - `selector_turn(delta)` is the big knob, positive clockwise; `selector_push` its push. Same return rule.
 - A drag that starts on a control should keep that control until the finger lifts, even if it leaves the control.
-- When a touch changes a parameter, send it to the host in a gesture ([parameters.md](parameters.md#gestures)).
+- When a touch changes a parameter, send it to the host in a gesture ([parameters.md](parameters.md#gestures)). If
+  the page closes or the canvas changes during a drag, end the gesture then: no `UP` arrives after `on_close`
+  (SPEC 9.7).
 
 ```cpp
 bool SynthScreen::touch(int32_t phase, int32_t x, int32_t y)
