@@ -1,15 +1,15 @@
 # SPDX-License-Identifier: MIT
 #
-# A cross toolchain for SIXTEEN CLAP plug-ins on the SP-16 (SPEC 1.3): GCC for 32-bit ARMv7-A (Cortex-A9 with NEON,
+# A cross toolchain for sp16plugins plug-ins on the SP-16 (SPEC 1.3): GCC for 32-bit ARMv7-A (Cortex-A9 with NEON,
 # the softfp calling convention) against a glibc 2.13 sysroot from Debian 7 "wheezy" armel, so that what it builds
 # needs no newer C library than the unit has.
 #
 #   /opt/sp16/toolchain   binutils and GCC for C and C++, commands prefixed arm-linux-gnueabi-
 #   /opt/sp16/sysroot     wheezy armel's libc6, libc6-dev and linux-libc-dev
 #   qemu-arm              runs ARM programs (a cross-built checker, tests) on the build machine
-#   cmake, ninja, python3 for the template (template/cmake/sixteen-unit.cmake, template/package.sh)
+#   cmake, ninja, python3 for the template (template/cmake/sp16plugins-unit.cmake, template/package.sh)
 #
-#   docker build -t sixteen-toolchain toolchain
+#   docker build -t sp16plugins-toolchain toolchain
 #
 # STATUS: written, not yet built or tested. Building it downloads Debian packages from archive.debian.org and the GNU
 # sources from ftp.gnu.org, and compiles GCC (allow an hour or more).
@@ -98,7 +98,7 @@ RUN mkdir /tmp/build-gcc && cd /tmp/build-gcc \
  && rm -rf /tmp/build-gcc /tmp/gcc-$GCC_VERSION
 
 # 5. A smoke test: a C++ shared object built with the template's flags needs only the libraries SPEC 1.3 allows and no
-#    glibc symbol newer than 2.13. (The kit's sixteen-check --elf-only checks the whole binary rule.)
+#    glibc symbol newer than 2.13. (The kit's sp16plugins-check --elf-only checks the whole binary rule.)
 RUN printf '#include <string>\nextern "C" __attribute__((visibility("default"))) int probe(int n) { return (int)std::to_string(n).size(); }\n' > /tmp/probe.cpp \
  && $TARGET-g++ -march=armv7-a -mtune=cortex-a9 -mfpu=neon -mfloat-abi=softfp -fPIC -shared \
       -static-libstdc++ -static-libgcc -o /tmp/probe.so /tmp/probe.cpp \

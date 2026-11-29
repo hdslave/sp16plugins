@@ -10,8 +10,8 @@ few commands. The other guides explain the code you will change.
 - Docker (or another tool that builds and runs Docker images), for the cross toolchain of
   [toolchain/Dockerfile](../toolchain/Dockerfile). **That recipe has not been built yet**; any GCC cross toolchain
   for `arm-linux-gnueabi` with a glibc 2.13 sysroot works too (step 5 says how to point at it).
-- The conformance kit's checker, `sixteen-check`: build the kit in your copy of this repository as
-  [conformance/README.md](../conformance/README.md#building) says, and put `build/conformance/sixteen-check` on your
+- The conformance kit's checker, `sp16plugins-check`: build the kit in your copy of this repository as
+  [conformance/README.md](../conformance/README.md#building) says, and put `build/conformance/sp16plugins-check` on your
   `PATH` (the steps below call it by name).
 - For the unit: a USB stick prepared with the boot menu, and a host app on it that hosts CLAP plug-ins. Which host
   supports what today is in [hosts.md](hosts.md). Follow the boot menu's and the host app's own instructions to set
@@ -22,7 +22,7 @@ few commands. The other guides explain the code you will change.
 From a copy of this repository, make your project folder and bring the headers with it:
 
 ```sh
-cp -R sixteen-clap/template my-synth
+cp -R sp16plugins/template my-synth
 ```
 
 ```sh
@@ -30,19 +30,19 @@ mkdir my-synth/external
 ```
 
 ```sh
-cp -R sixteen-clap/third_party/clap my-synth/external/clap
+cp -R sp16plugins/third_party/clap my-synth/external/clap
 ```
 
 ```sh
-cp -R sixteen-clap/include my-synth/external/sixteen
+cp -R sp16plugins/include my-synth/external/sp16plugins
 ```
 
 ```sh
-cp sixteen-clap/licenses/MIT-freesp16-sdk.txt my-synth/external/sixteen/
+cp sp16plugins/licenses/MIT-freesp16-sdk.txt my-synth/external/sp16plugins/
 ```
 
 The template finds the headers in `external/` by itself. Elsewhere, pass `-DCLAP_INCLUDE_DIR=<folder with
-clap/clap.h>` and `-DSIXTEEN_INCLUDE_DIR=<folder with sixteen/screen.h>`.
+clap/clap.h>` and `-DSP16PLUGINS_INCLUDE_DIR=<folder with sixteen/screen.h>`.
 
 ## 2. Make it yours
 
@@ -55,7 +55,7 @@ domain you own, and it never changes once released: projects and presets store i
 | `src/filter.cpp`, `kFilterDescriptor` | the same for the effect |
 | `src/presets.cpp` | the preset provider's id and name, and the presets themselves |
 | `CMakeLists.txt` | `project(...)` and the target `template-plugins`, which is the `.clap` file's name |
-| `cmake/sixteen.cmake` | the macOS bundle id prefix (`org.example.`) |
+| `cmake/sp16plugins.cmake` | the macOS bundle id prefix (`org.example.`) |
 | `release-docs/` | the README and the licences that ship with your plug-in |
 
 Choose names of your own for the plug-ins, the presets and everything on screen
@@ -85,10 +85,10 @@ On Linux this makes `build/template-plugins.clap`, one file. On macOS it makes a
 as desktop hosts there expect. Check it with the kit's checker:
 
 ```sh
-sixteen-check -j 3 my-synth/build/template-plugins.clap
+sp16plugins-check -j 3 my-synth/build/template-plugins.clap
 ```
 
-It plays each plug-in the way a SIXTEEN host does and prints one line per rule, with the SPEC section. The template
+It plays each plug-in the way a sp16plugins host does and prints one line per rule, with the SPEC section. The template
 passes with no failures. Run it after every change;
 [testing-and-release.md](testing-and-release.md#the-checker-on-the-desktop) says where its output is explained, how
 to run it with `ctest` and how to try a desktop CLAP host.
@@ -96,7 +96,7 @@ to run it with `ctest` and how to try a desktop CLAP host.
 ## 4. Build the toolchain once
 
 ```sh
-docker build -t sixteen-toolchain sixteen-clap/toolchain
+docker build -t sp16plugins-toolchain sp16plugins/toolchain
 ```
 
 This downloads Debian wheezy's C library and the GNU sources and compiles GCC; allow an hour or more. The recipe
@@ -111,21 +111,21 @@ its containers. A project under your home folder works with both. On Linux, add 
 `docker run` here and in the other guides, so that the build folders belong to you and not to root.
 
 ```sh
-docker run --rm -v "$PWD/my-synth":/work -w /work sixteen-toolchain cmake -S . -B build-unit -DCMAKE_TOOLCHAIN_FILE=cmake/sixteen-unit.cmake
+docker run --rm -v "$PWD/my-synth":/work -w /work sp16plugins-toolchain cmake -S . -B build-unit -DCMAKE_TOOLCHAIN_FILE=cmake/sp16plugins-unit.cmake
 ```
 
 ```sh
-docker run --rm -v "$PWD/my-synth":/work -w /work sixteen-toolchain cmake --build build-unit
+docker run --rm -v "$PWD/my-synth":/work -w /work sp16plugins-toolchain cmake --build build-unit
 ```
 
-`cmake/sixteen-unit.cmake` sets the CPU (ARMv7-A, Cortex-A9, NEON), the float ABI (`softfp`), the glibc 2.13
+`cmake/sp16plugins-unit.cmake` sets the CPU (ARMv7-A, Cortex-A9, NEON), the float ABI (`softfp`), the glibc 2.13
 sysroot and the static C++ runtime (SPEC 1, Format and binary). With a toolchain elsewhere, add
-`-DSIXTEEN_TOOLCHAIN_DIR=<dir with bin/arm-linux-gnueabi-gcc> -DSIXTEEN_SYSROOT=<sysroot>`.
+`-DSP16PLUGINS_TOOLCHAIN_DIR=<dir with bin/arm-linux-gnueabi-gcc> -DSP16PLUGINS_SYSROOT=<sysroot>`.
 
 ## 6. Check the binary
 
 ```sh
-sixteen-check --elf-only my-synth/build-unit/template-plugins.clap
+sp16plugins-check --elf-only my-synth/build-unit/template-plugins.clap
 ```
 
 It checks the unit's binary rule on your desktop. To also play the unit build under `qemu-arm`, see

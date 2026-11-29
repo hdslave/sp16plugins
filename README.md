@@ -1,4 +1,4 @@
-# sixteen-clap
+# sp16plugins
 
 An app-neutral standard for CLAP plug-ins on the Pioneer DJ TORAIZ SP-16, and what you need to make one. A plug-in
 built to the standard runs in every app on the unit that hosts CLAP plug-ins the standard's way, and the same code
@@ -11,7 +11,7 @@ for the unit, check it, package it, and play it on the unit.
 
 - **[template/](template/README.md)**: a working starter project. One `.clap` with a polyphonic instrument (voices,
   note ids, an envelope, tempo-locked vibrato, encoder pages, a saved state, bundled presets, its own page on the
-  screen) and a stereo effect, a CMake helper `sixteen_add_plugin`, the toolchain file for the unit, and a script
+  screen) and a stereo effect, a CMake helper `sp16plugins_add_plugin`, the toolchain file for the unit, and a script
   that makes the release ZIP.
 - **[toolchain/](toolchain/Dockerfile)**: a Docker recipe for the unit's cross toolchain (GCC for 32-bit ARM against
   glibc 2.13, and `qemu-arm`).
@@ -44,7 +44,9 @@ draws one.
 - [include/sixteen/screen-v1.h](include/sixteen/screen-v1.h): `org.sixteen.screen/1`, the first version, frozen,
   with its C names suffixed `_V1` so it can be included beside `screen.h`. The id and struct layouts are the original
   ones, so plug-ins built with the original header are binary compatible.
-- [conformance/](conformance/README.md): the conformance kit. `sixteen-check` checks a plug-in against the standard;
+- The screen extension keeps the names it was published with: the ids `org.sixteen.screen/1` and `/2`, the C names
+  `sixteen_*` and the include path `<sixteen/screen.h>`, which hosts and released plug-ins already use.
+- [conformance/](conformance/README.md): the conformance kit. `sp16plugins-check` checks a plug-in against the standard;
   a strict test plug-in shows whether a host follows it.
 - [docs/hosts.md](docs/hosts.md): which host apps support which parts of the standard today.
 
@@ -55,11 +57,10 @@ The standard covers only what a plug-in sees. Each app keeps its own pages, proj
 Implement [SPEC.md](SPEC.md) and keep to the CLAP 1.2 thread rules (section 10, Threads and lifecycle). Then prove it
 with the conformance kit in [conformance/](conformance/README.md):
 
-- load `sixteen-conformance.clap`
-  ([its four strict plug-ins](conformance/README.md#the-conformance-plug-in-for-host-authors)) in your host's test
-  suite, drive it as a user would, and read `sixteen_conformance_report()`: every rule your host broke, with its SPEC
-  section;
-- run `sixteen-check` on the plug-ins you ship or test with, to see what they rely on.
+- load `sp16plugins-conformance.clap` ([its four strict
+  plug-ins](conformance/README.md#the-conformance-plug-in-for-host-authors)) in your host's test suite, drive it as a
+  user would, and read `sp16plugins_conformance_report()`: every rule your host broke, with its SPEC section;
+- run `sp16plugins-check` on the plug-ins you ship or test with, to see what they rely on.
 
 ## Changing the standard
 

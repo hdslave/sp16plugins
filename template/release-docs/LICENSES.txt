@@ -5,7 +5,7 @@ Licences of Template Synth and Template Filter
 ---------------
   MIT License
 
-  Copyright (c) 2026 hdslave and the sixteen-clap contributors
+  Copyright (c) 2026 hdslave and the sp16plugins contributors
 
   Permission is hereby granted, free of charge, to any person obtaining a copy
   of this software and associated documentation files (the "Software"), to deal
@@ -52,7 +52,7 @@ Licences of Template Synth and Template Filter
 3. org.sixteen.screen headers (compiled in)
 -------------------------------------------
 include/sixteen/screen.h (from freesp16's plug-in SDK) is under this notice; include/sixteen/screen-v1.h is under the
-sixteen-clap notice of section 1 (keep that notice if you replace section 1 with your own licence):
+sp16plugins notice of section 1 (keep that notice if you replace section 1 with your own licence):
 
   MIT License
 

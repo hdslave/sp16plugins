@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: MIT
 //
 // A small CLAP host core for the conformance kit: loading a .clap, one clap_host_t per instance, an audio thread,
-// event lists, audio buffers and state streams. sixteen-check and the kit's broken test host are built on it.
+// event lists, audio buffers and state streams. sp16plugins-check and the kit's broken test host are built on it.
 #pragma once
 
 #include <clap/clap.h>
-#include <sixteen/conformance.h>
+#include <sp16plugins/conformance.h>
 #include <sixteen/screen-v1.h>
 #include <sixteen/screen.h>
 
@@ -19,7 +19,7 @@
 #include <thread>
 #include <vector>
 
-namespace sixteen::kit
+namespace sp16plugins::kit
 {
 
 // The binary inside a .clap: the file itself, or a macOS bundle's Contents/MacOS/<name>.
@@ -39,14 +39,14 @@ class Library
     const clap_plugin_factory_t* pluginFactory() const;
     const clap_preset_discovery_factory_t* presetFactory() const;
     // The conformance plug-in's test-only report, or null for any other plug-in.
-    sixteen_conformance_report_fn reportFn() const { return report_; }
+    sp16plugins_conformance_report_fn reportFn() const { return report_; }
     const std::string& path() const { return path_; }
     bool initialized() const { return initialized_; }
 
   private:
     void* handle_ = nullptr;
     const clap_plugin_entry_t* entry_ = nullptr;
-    sixteen_conformance_report_fn report_ = nullptr;
+    sp16plugins_conformance_report_fn report_ = nullptr;
     std::string path_;
     bool initialized_ = false;
 };
@@ -234,4 +234,4 @@ class IStream
 std::string writeParamsV1(const std::vector<std::pair<clap_id, double>>& values);
 bool readParamsV1(const std::string& text, std::vector<std::pair<clap_id, double>>& values, std::string& error);
 
-} // namespace sixteen::kit
+} // namespace sp16plugins::kit

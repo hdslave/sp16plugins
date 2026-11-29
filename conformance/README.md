@@ -1,11 +1,11 @@
-# The SIXTEEN conformance kit (0.2)
+# The sp16plugins conformance kit (0.2)
 
 Two tools that test the two sides of [SPEC.md](../SPEC.md):
 
 - **The conformance plug-in** (`plugin/`) is a strict CLAP plug-in for **hosts**. A host's test suite loads it like any
   plug-in, drives it, and reads back every rule the host broke, with its SPEC section.
-- **sixteen-check** (`check/`) is a strict host for **plug-ins**. It loads a `.clap`, drives each plug-in in it the way
-  the SPEC says a host does, and reports what the plug-in got wrong, by SPEC section. It also checks a release ZIP.
+- **sp16plugins-check** (`check/`) is a strict host for **plug-ins**. It loads a `.clap`, drives each plug-in in it the
+  way the SPEC says a host does, and reports what the plug-in got wrong, by SPEC section. It also checks a release ZIP.
 
 The kit checks SPEC.md version 0.2; every result names the section it checks.
 
@@ -14,9 +14,9 @@ The kit checks SPEC.md version 0.2; every result names the section it checks.
 | `include/sixteen/conformance.h` | The conformance plug-in's report: one test-only C function and its structs |
 | `plugin/` | The conformance plug-in, C++17 with a C ABI, and the export lists that keep it to its two symbols |
 | `host/` | A small CLAP host core (loading, `clap_host_t`, an audio thread, events, buffers, streams, `params-v1:`) |
-| `check/` | `sixteen-check`, its reader of the unit's ELF rules (SPEC 1.2, 1.3) and of release ZIPs (2.5) |
+| `check/` | `sp16plugins-check`, its reader of the unit's ELF rules (SPEC 1.2, 1.3) and of release ZIPs (2.5) |
 | `tests/` | The self-tests: a deliberately broken host, and unit tests of the kit's own parts |
-| `../template/cmake/sixteen-unit.cmake` | The CMake toolchain file for the unit, shared with the template |
+| `../template/cmake/sp16plugins-unit.cmake` | The CMake toolchain file for the unit, shared with the template |
 | `../third_party/clap/` | The CLAP 1.2.9 headers without the draft extensions and `all.h` (free-audio/clap tag 1.2.9, MIT) |
 
 ## Building
@@ -35,34 +35,34 @@ cmake --build build
 ctest --test-dir build
 ```
 
-This builds `build/conformance/sixteen-check`, `build/conformance/sixteen-conformance.clap` (a loadable module; no macOS
-bundle is made, the checker opens the file directly), its variants, `sixteen-bad-host` and the unit tests.
+This builds `build/conformance/sp16plugins-check`, `build/conformance/sp16plugins-conformance.clap` (a loadable module;
+no macOS bundle is made, the checker opens the file directly), its variants, `sp16plugins-bad-host` and the unit tests.
 
 For the unit, in the toolchain image that `toolchain/Dockerfile` builds (an `arm-linux-gnueabi` GCC in
 `/opt/sp16/toolchain`, the glibc 2.13 sysroot in `/opt/sp16/sysroot`, `qemu-arm`). Build the image once:
 
 ```sh
-docker build -t sixteen-toolchain toolchain
+docker build -t sp16plugins-toolchain toolchain
 ```
 
 Then, from the repository root (Docker must be able to see this folder):
 
 ```sh
-docker run --rm -v "$PWD":/work -w /work sixteen-toolchain sh -c 'cmake -S . -B build-unit -G Ninja -DCMAKE_TOOLCHAIN_FILE=template/cmake/sixteen-unit.cmake && cmake --build build-unit -j3 && ctest --test-dir build-unit'
+docker run --rm -v "$PWD":/work -w /work sp16plugins-toolchain sh -c 'cmake -S . -B build-unit -G Ninja -DCMAKE_TOOLCHAIN_FILE=template/cmake/sp16plugins-unit.cmake && cmake --build build-unit -j3 && ctest --test-dir build-unit'
 ```
 
 The toolchain file links the C++ runtime statically into programs too and makes CTest run them under
-`qemu-arm -L /opt/sp16/sysroot`; the self-tests then add `--unit` to every check. `SIXTEEN_CHECK_JOBS` (default 3)
-sets how many check processes each `sixteen-check` in the self-tests runs at once.
+`qemu-arm -L /opt/sp16/sysroot`; the self-tests then add `--unit` to every check. `SP16PLUGINS_CHECK_JOBS` (default 3)
+sets how many check processes each `sp16plugins-check` in the self-tests runs at once.
 
-## sixteen-check, for plug-in authors
+## sp16plugins-check, for plug-in authors
 
 ```sh
-sixteen-check [--unit] [options] <file.clap>
+sp16plugins-check [--unit] [options] <file.clap>
 ```
 
 ```sh
-sixteen-check --zip <release.zip>
+sp16plugins-check --zip <release.zip>
 ```
 
 It prints one line per check, `PASS`, `FAIL`, `WARN`, `SKIP` or `INFO` with the SPEC section, grouped by plug-in, and
@@ -156,14 +156,14 @@ The checker's unit build under qemu, as a plug-in's CI runs it, is in
 
 ## The conformance plug-in, for host authors
 
-`sixteen-conformance.clap` holds four plug-ins that together use what SPEC.md lets a plug-in use:
+`sp16plugins-conformance.clap` holds four plug-ins that together use what SPEC.md lets a plug-in use:
 
 | Id | What it has |
 |---|---|
-| `org.sixteen.conformance.instrument` | `clap.state`, `clap.params` (9, one of them `CLAP_PARAM_IS_MODULATABLE`), `clap.remote-controls` (2 pages), a note port that supports CLAP and MIDI and prefers MIDI (a host still sends CLAP events), a stereo output, a stereo side input (SPEC 3.4: fed silence with `constant_mask` set), bundled presets through the preset-discovery factory (PLUGIN location; two name it, one names none, which a host must not list in this file of several plug-ins, one names a plug-in the file does not have), `clap.preset-load`, `org.sixteen.screen/2` (prefers a 640 x 240 canvas; a touch on its lower left sets Depth from the plug-in's side and calls `request_flush`: SPEC 6.7) and `/1` with a `knobs()` bank |
-| `org.sixteen.conformance.params-only` | `clap.params` without `clap.state` (SPEC 7.2), one read-only parameter, a MIDI-only note port, a mono output, `org.sixteen.screen/1` only with a `knobs()` bank, no remote controls; returns CONTINUE |
-| `org.sixteen.conformance.stereo-fx` | A stereo effect with `clap.state` and a BYPASS parameter; returns CONTINUE_IF_NOT_QUIET |
-| `org.sixteen.conformance.mono-fx` | A mono effect, a delay with `clap.latency` and `clap.tail` of 37 frames, or 74 after its Delay parameter is set (a change while active calls `request_restart`); returns TAIL |
+| `org.sp16plugins.conformance.instrument` | `clap.state`, `clap.params` (9, one of them `CLAP_PARAM_IS_MODULATABLE`), `clap.remote-controls` (2 pages), a note port that supports CLAP and MIDI and prefers MIDI (a host still sends CLAP events), a stereo output, a stereo side input (SPEC 3.4: fed silence with `constant_mask` set), bundled presets through the preset-discovery factory (PLUGIN location; two name it, one names none, which a host must not list in this file of several plug-ins, one names a plug-in the file does not have), `clap.preset-load`, `org.sixteen.screen/2` (prefers a 640 x 240 canvas; a touch on its lower left sets Depth from the plug-in's side and calls `request_flush`: SPEC 6.7) and `/1` with a `knobs()` bank |
+| `org.sp16plugins.conformance.params-only` | `clap.params` without `clap.state` (SPEC 7.2), one read-only parameter, a MIDI-only note port, a mono output, `org.sixteen.screen/1` only with a `knobs()` bank, no remote controls; returns CONTINUE |
+| `org.sp16plugins.conformance.stereo-fx` | A stereo effect with `clap.state` and a BYPASS parameter; returns CONTINUE_IF_NOT_QUIET |
+| `org.sp16plugins.conformance.mono-fx` | A mono effect, a delay with `clap.latency` and `clap.tail` of 37 frames, or 74 after its Delay parameter is set (a change while active calls `request_restart`); returns TAIL |
 
 It records every host call and checks it against the SPEC:
 
@@ -191,12 +191,12 @@ A host's test suite reads the results with the one extra exported function of `i
 
 ```c
 #include <dlfcn.h>
-#include <sixteen/conformance.h>
+#include <sp16plugins/conformance.h>
 
 void* lib = dlopen(path_of_the_clap, RTLD_NOW | RTLD_LOCAL); /* the library the host loaded: same file, same state */
-sixteen_conformance_report_fn report = (sixteen_conformance_report_fn)dlsym(lib, SIXTEEN_CONFORMANCE_REPORT_SYMBOL);
+sp16plugins_conformance_report_fn report = (sp16plugins_conformance_report_fn)dlsym(lib, SP16PLUGINS_CONFORMANCE_REPORT_SYMBOL);
 /* ... drive the host: load the plug-ins, play, open their pages, save and load, tear down ... */
-const sixteen_conformance_report_t* r = report(SIXTEEN_CONFORMANCE_FINAL);
+const sp16plugins_conformance_report_t* r = report(SP16PLUGINS_CONFORMANCE_FINAL);
 for (uint32_t i = 0; i < r->violation_count; ++i)
     printf("SPEC %s [%s] %s: %s (%u times)\n", r->violations[i].section, r->violations[i].code,
            r->violations[i].plugin_id, r->violations[i].message, r->violations[i].count);
@@ -213,8 +213,8 @@ that reads only flagged fields sees it. Each violation has a stable `code` a tes
 `clap.log`, the plug-in also logs each new violation with `CLAP_LOG_HOST_MISBEHAVING`.
 
 The report function is for tests only: SPEC 1.2's one exported symbol is the rule for real plug-ins, and
-`sixteen-check --unit` allows `sixteen_conformance_report` only in a file whose plug-in ids all start with
-`org.sixteen.conformance.`.
+`sp16plugins-check --unit` allows `sp16plugins_conformance_report` only in a file whose plug-in ids all start with
+`org.sp16plugins.conformance.`.
 
 Built for the unit (`__arm__`), the plug-in also holds the host to the unit's fixed values: 44100 Hz (SPEC 3.1) and a
 4/4 time signature (SPEC 5).
@@ -227,29 +227,29 @@ Built for the unit (`__arm__`), the plug-in also holds the host to the unit's fi
   values left out, a dot whatever locale is set) and reader (any JSON whitespace and number form; malformed arrays
   refused), the ELF reader's refusals, and the release ZIP check on ZIPs it builds (good layouts, and each rule of
   2.5 broken);
-- `check-strict-plugin` (and `-no-fork`): `sixteen-check` passes the conformance plug-in, and the plug-in's own report
-  shows no rule the checker broke as a host;
+- `check-strict-plugin` (and `-no-fork`): `sp16plugins-check` passes the conformance plug-in, and the plug-in's own
+  report shows no rule the checker broke as a host;
 - `check-broken-*`: each variant of the plug-in (built from the same source with `CONF_BROKEN`) fails exactly the
-  sections it breaks, some with only the group concerned (`--only`): block size (3.2), state (7.1), state of a
-  plug-in that is random per instance (7.1), edits by flush ignored (no round trip judged), a dirty rectangle that
-  misses painted rows, one past the canvas and a full render's rectangle short of it (9.1), edits from the plug-in
-  with an unknown id and an unpaired gesture (6.7), release by id (4.4), all-notes-off (4.5), offs ignored (4.4,
-  4.5; keys 0 and 127 silent: a 4.3 warning), choke ignored and choke handled like a release (4.4, 4.5), transport
-  flags (5), sleep with a note still sounding and a tremolo that a sleep shifts (11.6), remote controls (6.2),
-  `get_value` against `params-v1:` (7.2), presets that fail or report an error (8.1), the `knobs()` bank (6.3),
-  version 1 painting (9.2), two instances sharing a filter (3.7), a host extension used without a null check (14.2),
-  a plug-in that exits, aborts in `deinit` and hangs (8.1, 9.1, 10.1); and, for the unit only, one exported symbol too
-  many (1.2), code built for VFPv4 (1.3), and no `clap_entry` with a symbol without a version (1.2, 1.3,
-  `--elf-only`). Three variants are not broken and must pass: `echo` (its own echo rings on after a choke, longer
-  when louder), `allowed` (a note id that sets the phase, a MIDI-only note port with a minimal host, a MIDI note-off
-  that ends one note, a state load finished on a worker thread, per-thread data with a destructor on the audio
-  thread, which the checker's thread must run before it unloads the library, row padding written: a 9.4 warning) and `host-paths` (a restart while it plays, a tail that grows with `clap_host_tail.changed`,
-  `request_process` from `on_main_thread`);
+  sections it breaks, some with only the group concerned (`--only`): block size (3.2), state (7.1), state of a plug-in
+  that is random per instance (7.1), edits by flush ignored (no round trip judged), a dirty rectangle that misses
+  painted rows, one past the canvas and a full render's rectangle short of it (9.1), edits from the plug-in with an
+  unknown id and an unpaired gesture (6.7), release by id (4.4), all-notes-off (4.5), offs ignored (4.4, 4.5; keys 0 and
+  127 silent: a 4.3 warning), choke ignored and choke handled like a release (4.4, 4.5), transport flags (5), sleep with
+  a note still sounding and a tremolo that a sleep shifts (11.6), remote controls (6.2), `get_value` against
+  `params-v1:` (7.2), presets that fail or report an error (8.1), the `knobs()` bank (6.3), version 1 painting (9.2),
+  two instances sharing a filter (3.7), a host extension used without a null check (14.2), a plug-in that exits, aborts
+  in `deinit` and hangs (8.1, 9.1, 10.1); and, for the unit only, one exported symbol too many (1.2), code built for
+  VFPv4 (1.3), and no `clap_entry` with a symbol without a version (1.2, 1.3, `--elf-only`). Three variants are not
+  broken and must pass: `echo` (its own echo rings on after a choke, longer when louder), `allowed` (a note id that sets
+  the phase, a MIDI-only note port with a minimal host, a MIDI note-off that ends one note, a state load finished on a
+  worker thread, per-thread data with a destructor on the audio thread, which the checker's thread must run before it
+  unloads the library, row padding written: a 9.4 warning) and `host-paths` (a restart while it plays, a tail that grows
+  with `clap_host_tail.changed`, `request_process` from `on_main_thread`);
 - `check-plugin-option`, `check-zip-option`, `check-elf-only`: the options of the same names;
-- `bad-host-*`: `sixteen-bad-host` breaks one rule per mode, and the plug-in's report must show it (`good`,
+- `bad-host-*`: `sp16plugins-bad-host` breaks one rule per mode, and the plug-in's report must show it (`good`,
   `reset-after-stop` and `off-key-wildcard` break none and must show none; `process-main` and `transport-no-header`
   must show a warning). The good session also sends an edit inside a block and a `PARAM_MOD` to the modulatable
-  parameter, which 6.1 allows. `sixteen-bad-host <clap> --list` lists the modes.
+  parameter, which 6.1 allows. `sp16plugins-bad-host <clap> --list` lists the modes.
 
 ## Licence
 

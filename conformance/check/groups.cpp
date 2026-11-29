@@ -13,7 +13,7 @@
 #include <optional>
 #include <set>
 
-namespace sixteen::check
+namespace sp16plugins::check
 {
 namespace
 {
@@ -255,8 +255,8 @@ std::vector<FoundPreset> discoverPresets(Session& s, const std::string& id,
         Indexer idx;
         clap_preset_discovery_indexer_t indexer{};
         indexer.clap_version = CLAP_VERSION;
-        indexer.name = "sixteen-check";
-        indexer.vendor = "sixteen-clap";
+        indexer.name = "sp16plugins-check";
+        indexer.vendor = "sp16plugins";
         indexer.url = "";
         indexer.version = "0.2.0";
         indexer.indexer_data = &idx;
@@ -1890,4 +1890,4 @@ void groupSleep(Session& s, const std::string& id)
     }
 }
 
-} // namespace sixteen::check
+} // namespace sp16plugins::check

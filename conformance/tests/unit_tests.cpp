@@ -14,7 +14,7 @@
 #include <string>
 #include <vector>
 
-using namespace sixteen;
+using namespace sp16plugins;
 
 namespace
 {

@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT
 //
-// sixteen-check: checks a .clap against the SIXTEEN CLAP plug-in standard (SPEC.md).
+// sp16plugins-check: checks a .clap against the sp16plugins standard (SPEC.md).
 //
-//   sixteen-check [--unit] [options] <file.clap>
-//   sixteen-check --zip <release.zip>
+//   sp16plugins-check [--unit] [options] <file.clap>
+//   sp16plugins-check --zip <release.zip>
 //
 // Each group of checks runs in its own child process, which loads the library, calls clap_entry.init once, runs the
 // group and calls deinit: a plug-in that crashes, hangs or exits fails that group and the others still run.
@@ -24,7 +24,7 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
-using namespace sixteen::check;
+using namespace sp16plugins::check;
 
 namespace
 {
@@ -219,8 +219,8 @@ void runForked(const Options& o, std::vector<Job>& jobs)
 int usage()
 {
     std::fprintf(stderr,
-                 "usage: sixteen-check [options] <file.clap>\n"
-                 "       sixteen-check --zip <release.zip>\n"
+                 "usage: sp16plugins-check [options] <file.clap>\n"
+                 "       sp16plugins-check --zip <release.zip>\n"
                  "  --zip FILE             check a release ZIP's layout (SPEC 2.5)\n"
                  "  --unit                 also check the binary for the unit (SPEC 1.2, 1.3)\n"
                  "  --elf-only             only the binary checks (implies --unit), for a host that cannot load the file\n"
@@ -340,7 +340,7 @@ int main(int argc, char** argv)
             return usage();
         }
 
-    std::printf("sixteen-check %s (SIXTEEN CLAP standard 0.2)\n", kVersion);
+    std::printf("sp16plugins-check %s (sp16plugins standard 0.2)\n", kVersion);
     Printed printed;
     if (! o.zip.empty())
     {
@@ -485,12 +485,12 @@ int main(int argc, char** argv)
     if (o.unit && elf.elf && (elf.entry || ! elf.exports.empty())) // without clap_entry the 1.2 FAIL is above
     {
         const bool conformanceIds = ! plugins.empty() && std::all_of(plugins.begin(), plugins.end(), [](const PluginEntry& p) {
-            return p.id.rfind(SIXTEEN_CONFORMANCE_ID_PREFIX, 0) == 0;
+            return p.id.rfind(SP16PLUGINS_CONFORMANCE_ID_PREFIX, 0) == 0;
         });
         std::vector<std::string> extra;
         bool reportOnly = true;
         for (const auto& e : elf.exports)
-            if (e != SIXTEEN_CONFORMANCE_REPORT_SYMBOL)
+            if (e != SP16PLUGINS_CONFORMANCE_REPORT_SYMBOL)
                 extra.push_back(e), reportOnly = false;
         std::string list;
         for (std::size_t i = 0; i < elf.exports.size() && i < 8; ++i)
@@ -502,11 +502,11 @@ int main(int argc, char** argv)
             printResult(o, printed, "PASS", "1.2", "exports exactly one symbol, clap_entry");
         else if (reportOnly && conformanceIds)
             printResult(o, printed, "PASS", "1.2",
-                        "exports clap_entry and the conformance plug-in's test-only sixteen_conformance_report "
-                        "(allowed only for org.sixteen.conformance.* files)");
+                        "exports clap_entry and the conformance plug-in's test-only sp16plugins_conformance_report "
+                        "(allowed only for org.sp16plugins.conformance.* files)");
         else if (reportOnly && o.elfOnly)
             printResult(o, printed, "WARN", "1.2",
-                        "exports sixteen_conformance_report, allowed only in the conformance plug-in (--elf-only cannot "
+                        "exports sp16plugins_conformance_report, allowed only in the conformance plug-in (--elf-only cannot "
                         "read the ids)");
         else
             printResult(o, printed, "FAIL", "1.2",

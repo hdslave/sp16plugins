@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 //
-// sixteen-check: a strict host that drives each plug-in in a .clap the way SPEC.md says a host does, and checks what
+// sp16plugins-check: a strict host that drives each plug-in in a .clap the way SPEC.md says a host does, and checks what
 // the plug-in does in return.
 #pragma once
 
@@ -14,7 +14,7 @@
 #include <utility>
 #include <vector>
 
-namespace sixteen::check
+namespace sp16plugins::check
 {
 
 constexpr double kRate = 44100.0;  // SPEC 3.1
@@ -48,7 +48,7 @@ class Reporter
     explicit Reporter(int fd = -1) : fd_(fd) {}
     void result(Status status, const std::string& section, const std::string& plugin, const std::string& message);
     void plugin(const std::string& id, const std::string& name, const std::string& kind);
-    void hostViolation(const sixteen_conformance_violation_t& v);
+    void hostViolation(const sp16plugins_conformance_violation_t& v);
     // The section now being checked: a crash or a hang from here on is reported under it.
     void stage(const std::string& section);
     // The child process's progress: 'G' when the checks are done, 'E' when the library is closed.
@@ -278,4 +278,4 @@ void groupPresets(Session& s, const std::string& id);
 void groupScreen(Session& s, const std::string& id);
 void groupSleep(Session& s, const std::string& id);
 
-} // namespace sixteen::check
+} // namespace sp16plugins::check

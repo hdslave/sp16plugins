@@ -39,9 +39,9 @@ their parameters or load a state (SPEC 3.7).
   only while its cutoff or resonance glides. Never tie such a rate to the block: block sizes vary.
 - **Use `float`** in the inner loops: NEON works on single-precision floats only. Keep `double` for values that
   accumulate over a long time, such as a song position.
-- **Avoid denormals.** A filter or reverb that decays towards zero passes through tiny "denormal" numbers, which
-  many processors handle far more slowly than ordinary ones. When the input is silent and the state is tiny, set it to zero, as the
-  template's effect does before it sleeps (`SvfState::quiet` and `clear`). Another way is to switch the FPU's
+- **Avoid denormals.** A filter or reverb that decays towards zero passes through tiny "denormal" numbers, which many
+  processors handle far more slowly than ordinary ones. When the input is silent and the state is tiny, set it to zero,
+  as the template's effect does before it sleeps (`SvfState::quiet` and `clear`). Another way is to switch the FPU's
   flush-to-zero mode on for your `process` and restore it after, since the thread belongs to the host.
 - **Sleep.** Return `CLAP_PROCESS_SLEEP` when you are silent with no voice and nothing gliding. The host then stops
   calling `process` until a note, an edit, a transport start or (for an effect) input arrives. Make sure the sound is

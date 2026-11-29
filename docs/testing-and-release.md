@@ -4,45 +4,46 @@ How to test a plug-in before it reaches the unit, what to ship, and how to versi
 
 ## The checker on the desktop
 
-The conformance kit's `sixteen-check` is a strict host: it loads your `.clap`, plays each plug-in in it the way
+The conformance kit's `sp16plugins-check` is a strict host: it loads your `.clap`, plays each plug-in in it the way
 SPEC.md says a host does, and prints one line per rule with its SPEC section. It exits with status 0 when nothing
 failed. Build it as [conformance/README.md](../conformance/README.md#building) says (it is then
-`build/conformance/sixteen-check` in your copy of this repository); that README also explains its
-[output, options and groups of checks](../conformance/README.md#sixteen-check-for-plug-in-authors).
+`build/conformance/sp16plugins-check` in your copy of this repository); that README also explains its
+[output, options and groups of checks](../conformance/README.md#sp16plugins-check-for-plug-in-authors).
 
 ```sh
-sixteen-check -j 3 build/template-plugins.clap
+sp16plugins-check -j 3 build/template-plugins.clap
 ```
 
-With `-DSIXTEEN_CHECK=/path/to/sixteen-check` at configure time, `ctest` runs it on the template's build.
+With `-DSP16PLUGINS_CHECK=/path/to/sp16plugins-check` at configure time, `ctest` runs it on the template's build.
 
 Also load your plug-in in a desktop CLAP host now and then: play it, automate it, save and reopen a project. Desktop
-hosts show their own controls, not your SIXTEEN page.
+hosts show their own controls, not your sp16plugins page.
 
 ## The unit build
 
-`sixteen-check --elf-only` checks the binary rule of SPEC 1.2 and 1.3 on your desktop, reading the file's own headers:
+`sp16plugins-check --elf-only` checks the binary rule of SPEC 1.2 and 1.3 on your desktop, reading the file's own
+headers:
 
 ```sh
-sixteen-check --elf-only build-unit/template-plugins.clap
+sp16plugins-check --elf-only build-unit/template-plugins.clap
 ```
 
 ### The unit build under qemu
 
 The toolchain image has `qemu-arm`, which runs ARM programs on your desktop. Cross-build the checker with the
-template's toolchain file and let it play the unit build itself. From a folder that holds both `sixteen-clap` and your
+template's toolchain file and let it play the unit build itself. From a folder that holds both `sp16plugins` and your
 project (`my-synth`):
 
 ```sh
-docker run --rm -v "$PWD":/work -w /work sixteen-toolchain cmake -S sixteen-clap -B check-unit -DCMAKE_TOOLCHAIN_FILE=/work/sixteen-clap/template/cmake/sixteen-unit.cmake
+docker run --rm -v "$PWD":/work -w /work sp16plugins-toolchain cmake -S sp16plugins -B check-unit -DCMAKE_TOOLCHAIN_FILE=/work/sp16plugins/template/cmake/sp16plugins-unit.cmake
 ```
 
 ```sh
-docker run --rm -v "$PWD":/work -w /work sixteen-toolchain cmake --build check-unit --target sixteen-check
+docker run --rm -v "$PWD":/work -w /work sp16plugins-toolchain cmake --build check-unit --target sp16plugins-check
 ```
 
 ```sh
-docker run --rm -v "$PWD":/work -w /work sixteen-toolchain qemu-arm -L /opt/sp16/sysroot check-unit/conformance/sixteen-check --unit -j 3 --timeout 1800 my-synth/build-unit/template-plugins.clap
+docker run --rm -v "$PWD":/work -w /work sp16plugins-toolchain qemu-arm -L /opt/sp16/sysroot check-unit/conformance/sp16plugins-check --unit -j 3 --timeout 1800 my-synth/build-unit/template-plugins.clap
 ```
 
 This catches what only the ARM build gets wrong: a different rounding, an uninitialised value that the desktop
@@ -74,7 +75,7 @@ that folder. `template/package.sh` makes the first layout:
 The docs folder is named after the plug-in as users see it, which may differ from the file name: pass that name with
 `--name` (`./package.sh --name "Template Synth" ...` makes `Plugins/Template Synth-docs/`); without it, the file's
 name is used. The script refuses a desktop build, and two names that differ only in ASCII case, which the stick's
-FAT32 takes for one. Check the finished ZIP against SPEC 2.5 with `sixteen-check --zip template-plugins-0.1.0.zip`.
+FAT32 takes for one. Check the finished ZIP against SPEC 2.5 with `sp16plugins-check --zip template-plugins-0.1.0.zip`.
 
 Put in the docs folder: a README (what the plug-in does, its version, how to install and remove it), your licence
 and the notices of everything you ship ([licensing.md](licensing.md)), and any data files the plug-in reads.
@@ -97,7 +98,7 @@ version and convert old values; keep in mind that recorded automation of the old
 
 ## Before you publish
 
-- [ ] `sixteen-check` passes on the desktop build, and under qemu on the unit build with `--unit`.
+- [ ] `sp16plugins-check` passes on the desktop build, and under qemu on the unit build with `--unit`.
 - [ ] States and user presets saved with your previous release load and sound the same.
 - [ ] Played on the unit, in the worst case, next to other tracks.
 - [ ] The ZIP holds only `Plugins/` entries; the docs folder has the README, your licence and every notice.

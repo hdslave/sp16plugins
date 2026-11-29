@@ -7,7 +7,7 @@
 #include <string>
 #include <vector>
 
-namespace sixteen::check
+namespace sp16plugins::check
 {
 
 struct Finding
@@ -25,7 +25,7 @@ struct ElfReport
     bool entry = false;               // it exports clap_entry, a data object of a clap_plugin_entry_t's size
 };
 
-// path: the .clap file. The 1.2 result for an extra `sixteen_conformance_report` export is left to the caller, which
+// path: the .clap file. The 1.2 result for an extra `sp16plugins_conformance_report` export is left to the caller, which
 // knows whether the file is the conformance plug-in.
 ElfReport checkUnitBinary(const std::string& path);
 
@@ -33,4 +33,4 @@ ElfReport checkUnitBinary(const std::string& path);
 // under one Plugins/<Folder>/, regular files with clean relative paths and no names that differ only in ASCII case.
 std::vector<Finding> checkReleaseZip(const std::string& path);
 
-} // namespace sixteen::check
+} // namespace sp16plugins::check

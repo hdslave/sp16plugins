@@ -116,7 +116,7 @@ if (p->transport && (p->transport->flags & CLAP_TRANSPORT_HAS_TEMPO))
     tempo_ = p->transport->tempo;
 ```
 
-SIXTEEN hosts always pass a transport; check the pointer anyway, since desktop CLAP hosts may pass none. A change
+sp16plugins hosts always pass a transport; check the pointer anyway, since desktop CLAP hosts may pass none. A change
 inside the block (a tempo change, the sequencer starting) may arrive as a `CLAP_EVENT_TRANSPORT` event at its frame
 (SPEC 5); handle it like any other event:
 
@@ -151,8 +151,9 @@ position. An instrument that must keep running without notes calls the host's `r
 
 ## Checking
 
-Run the checker's groups for this guide ([what they check](../conformance/README.md#sixteen-check-for-plug-in-authors)):
+Run the checker's groups for this guide ([what they
+check](../conformance/README.md#sp16plugins-check-for-plug-in-authors)):
 
 ```sh
-sixteen-check --only notes,transport my-synth/build/template-plugins.clap
+sp16plugins-check --only notes,transport my-synth/build/template-plugins.clap
 ```

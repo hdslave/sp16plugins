@@ -8,15 +8,15 @@
   CMake helper, the unit toolchain file and a packaging script; [toolchain/](toolchain/Dockerfile), a recipe for the
   unit's cross toolchain.
 - The conformance kit ([conformance/](conformance/README.md)), built to the SPEC 0.2 rules:
-  - `sixteen-conformance.clap`, a strict test plug-in (four plug-ins in one file) that records every host call,
-    checks it against the SPEC and reports what the host broke through a test-only `sixteen_conformance_report()`
-    (`conformance/include/sixteen/conformance.h`);
-  - `sixteen-check`, a strict host that drives each plug-in of a `.clap` by the SPEC and reports by section, with
+  - `sp16plugins-conformance.clap`, a strict test plug-in (four plug-ins in one file) that records every host call,
+    checks it against the SPEC and reports what the host broke through a test-only `sp16plugins_conformance_report()`
+    (`conformance/include/sp16plugins/conformance.h`);
+  - `sp16plugins-check`, a strict host that drives each plug-in of a `.clap` by the SPEC and reports by section, with
     `--unit` for the binary rules of SPEC 1.2 and 1.3;
   - self-tests: the checker passes the strict plug-in; broken variants of it fail their sections; a broken host's
     breaches show in the strict plug-in's report;
   - CMake builds for macOS, Linux and the unit (with the template's toolchain file,
-    `template/cmake/sixteen-unit.cmake`).
+    `template/cmake/sp16plugins-unit.cmake`).
 - The CLAP 1.2.9 headers without the draft extensions and `all.h`, in `third_party/clap/` (each file kept unmodified,
   MIT).
 - The standard, corrected against CLAP 1.2:

@@ -147,8 +147,9 @@ bool render1(const void* p, const sixteen_screen_surface_v1_t* s, bool full)
 
 ## Checking
 
-Run the checker's groups for this guide ([what they check](../conformance/README.md#sixteen-check-for-plug-in-authors)):
+Run the checker's groups for this guide ([what they
+check](../conformance/README.md#sp16plugins-check-for-plug-in-authors)):
 
 ```sh
-sixteen-check --only screen my-synth/build/template-plugins.clap
+sp16plugins-check --only screen my-synth/build/template-plugins.clap
 ```

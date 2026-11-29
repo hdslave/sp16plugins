@@ -2,8 +2,8 @@
 //
 // A host that breaks one SPEC rule on purpose, to show that the conformance plug-in's report catches it.
 //
-//   bad-host <sixteen-conformance.clap> <mode>      run one mode; exit 0 when the report shows what the mode broke
-//   bad-host <sixteen-conformance.clap> --list      list the modes
+//   bad-host <sp16plugins-conformance.clap> <mode>      run one mode; exit 0 when the report shows what the mode broke
+//   bad-host <sp16plugins-conformance.clap> --list      list the modes
 //
 // Mode "good" breaks nothing and expects an empty report: it shows the rest of this host is clean.
 #include "kit_host.h"
@@ -16,14 +16,14 @@
 #include <string>
 #include <vector>
 
-using namespace sixteen::kit;
+using namespace sp16plugins::kit;
 
 namespace
 {
-const char* const kInstrument = SIXTEEN_CONFORMANCE_INSTRUMENT_ID;
-const char* const kParamsOnly = SIXTEEN_CONFORMANCE_PARAMS_ONLY_ID;
-const char* const kStereoFx = SIXTEEN_CONFORMANCE_STEREO_FX_ID;
-const char* const kMonoFx = SIXTEEN_CONFORMANCE_MONO_FX_ID;
+const char* const kInstrument = SP16PLUGINS_CONFORMANCE_INSTRUMENT_ID;
+const char* const kParamsOnly = SP16PLUGINS_CONFORMANCE_PARAMS_ONLY_ID;
+const char* const kStereoFx = SP16PLUGINS_CONFORMANCE_STEREO_FX_ID;
+const char* const kMonoFx = SP16PLUGINS_CONFORMANCE_MONO_FX_ID;
 
 clap_event_transport_t transport(uint32_t flags = CLAP_TRANSPORT_HAS_TEMPO | CLAP_TRANSPORT_HAS_BEATS_TIMELINE |
                                                   CLAP_TRANSPORT_HAS_TIME_SIGNATURE | CLAP_TRANSPORT_IS_PLAYING)
@@ -51,7 +51,7 @@ class Rig
         }
         if (! lib.reportFn())
         {
-            std::fprintf(stderr, "%s is not the conformance plug-in (no %s)\n", path.c_str(), SIXTEEN_CONFORMANCE_REPORT_SYMBOL);
+            std::fprintf(stderr, "%s is not the conformance plug-in (no %s)\n", path.c_str(), SP16PLUGINS_CONFORMANCE_REPORT_SYMBOL);
             std::exit(2);
         }
         lib.init();
@@ -598,7 +598,7 @@ int main(int argc, char** argv)
 {
     if (argc != 3)
     {
-        std::fprintf(stderr, "usage: bad-host <sixteen-conformance.clap> <mode>|--list\n");
+        std::fprintf(stderr, "usage: bad-host <sp16plugins-conformance.clap> <mode>|--list\n");
         return 2;
     }
     const auto all = modes();
@@ -634,7 +634,7 @@ int main(int argc, char** argv)
         else
             r.lib.deinit();
     }
-    const auto* rep = keep.reportFn()(SIXTEEN_CONFORMANCE_FINAL);
+    const auto* rep = keep.reportFn()(SP16PLUGINS_CONFORMANCE_FINAL);
     std::printf("mode %s: %s\n", mode->name, mode->what);
     bool found = false;
     for (uint32_t i = 0; i < rep->violation_count; ++i)

@@ -78,7 +78,7 @@ publish it.
 
 ## Without `clap.state`
 
-A plug-in that has `clap.params` but not `clap.state` is saved by a SIXTEEN host as text: `params-v1:` and a JSON
+A plug-in that has `clap.params` but not `clap.state` is saved by a sp16plugins host as text: `params-v1:` and a JSON
 list of `[id, value]` pairs, one for each writable parameter, for example `params-v1:[[1,0.5],[2,3]]` (SPEC 7.2).
 That is this standard's own host behaviour, not CLAP's: CLAP's `ext/params.h` asks hosts not to save parameter values
 for plug-ins without `clap.state`, so a desktop CLAP host will lose such a plug-in's settings. Offer `clap.state`, as
@@ -141,8 +141,9 @@ keeps loading: the versioning above.
 
 ## Checking
 
-Run the checker's groups for this guide ([what they check](../conformance/README.md#sixteen-check-for-plug-in-authors)):
+Run the checker's groups for this guide ([what they
+check](../conformance/README.md#sp16plugins-check-for-plug-in-authors)):
 
 ```sh
-sixteen-check --only state,presets my-synth/build/template-plugins.clap
+sp16plugins-check --only state,presets my-synth/build/template-plugins.clap
 ```

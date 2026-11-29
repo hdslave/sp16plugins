@@ -2,7 +2,7 @@
 {
   global:
     clap_entry;
-    sixteen_conformance_report;
+    sp16plugins_conformance_report;
   local:
     *;
 };

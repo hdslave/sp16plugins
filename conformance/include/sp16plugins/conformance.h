@@ -1,28 +1,28 @@
 /*
  * SPDX-License-Identifier: MIT
  *
- * The report of the SIXTEEN conformance plug-in (conformance/plugin), for host test suites.
+ * The report of the sp16plugins conformance plug-in (conformance/plugin), for host test suites.
  *
  * The conformance plug-in is a strict CLAP plug-in: it records every call its host makes and checks it against
  * SPEC.md. A host's test suite loads it like any plug-in, drives it, and then reads what it saw through one extra
- * exported C function, `sixteen_conformance_report`. That function is for tests only: SPEC 1.2 (a `.clap` exports
- * exactly one symbol, `clap_entry`) is the rule for real plug-ins, and `sixteen-check --unit` exempts this symbol
- * only in a file whose plug-in ids all start with SIXTEEN_CONFORMANCE_ID_PREFIX.
+ * exported C function, `sp16plugins_conformance_report`. That function is for tests only: SPEC 1.2 (a `.clap` exports
+ * exactly one symbol, `clap_entry`) is the rule for real plug-ins, and `sp16plugins-check --unit` exempts this symbol
+ * only in a file whose plug-in ids all start with SP16PLUGINS_CONFORMANCE_ID_PREFIX.
  *
  * A host test finds the function with dlsym on its own handle of the same file (dlopen of the same path returns the
  * library the host already loaded, so the report is the one the host's calls wrote), and calls it after the host is
  * done:
  *
- *     auto report = (sixteen_conformance_report_fn)dlsym(handle, SIXTEEN_CONFORMANCE_REPORT_SYMBOL);
- *     const sixteen_conformance_report_t* r = report(SIXTEEN_CONFORMANCE_FINAL);
+ *     auto report = (sp16plugins_conformance_report_fn)dlsym(handle, SP16PLUGINS_CONFORMANCE_REPORT_SYMBOL);
+ *     const sp16plugins_conformance_report_t* r = report(SP16PLUGINS_CONFORMANCE_FINAL);
  *     for (uint32_t i = 0; i < r->violation_count; ++i)
  *         printf("SPEC %s %s: %s\n", r->violations[i].section, r->violations[i].plugin_id, r->violations[i].message);
  *
  * The returned pointer stays valid until the next call. The function may be called from any thread, also after
  * clap_entry.deinit, as long as the library is loaded.
  */
-#ifndef SIXTEEN_CONFORMANCE_H
-#define SIXTEEN_CONFORMANCE_H
+#ifndef SP16PLUGINS_CONFORMANCE_H
+#define SP16PLUGINS_CONFORMANCE_H
 
 #include <stdint.h>
 
@@ -30,43 +30,43 @@
 extern "C" {
 #endif
 
-#define SIXTEEN_CONFORMANCE_REPORT_SYMBOL "sixteen_conformance_report"
-#define SIXTEEN_CONFORMANCE_REPORT_VERSION 1u
-#define SIXTEEN_CONFORMANCE_ID_PREFIX "org.sixteen.conformance."
-#define SIXTEEN_CONFORMANCE_MAX_VIOLATIONS 64
-#define SIXTEEN_CONFORMANCE_MAX_WARNINGS 16
+#define SP16PLUGINS_CONFORMANCE_REPORT_SYMBOL "sp16plugins_conformance_report"
+#define SP16PLUGINS_CONFORMANCE_REPORT_VERSION 1u
+#define SP16PLUGINS_CONFORMANCE_ID_PREFIX "org.sp16plugins.conformance."
+#define SP16PLUGINS_CONFORMANCE_MAX_VIOLATIONS 64
+#define SP16PLUGINS_CONFORMANCE_MAX_WARNINGS 16
 
 /* The plug-ins in the file. */
-#define SIXTEEN_CONFORMANCE_INSTRUMENT_ID "org.sixteen.conformance.instrument"
-#define SIXTEEN_CONFORMANCE_PARAMS_ONLY_ID "org.sixteen.conformance.params-only"
-#define SIXTEEN_CONFORMANCE_STEREO_FX_ID "org.sixteen.conformance.stereo-fx"
-#define SIXTEEN_CONFORMANCE_MONO_FX_ID "org.sixteen.conformance.mono-fx"
+#define SP16PLUGINS_CONFORMANCE_INSTRUMENT_ID "org.sp16plugins.conformance.instrument"
+#define SP16PLUGINS_CONFORMANCE_PARAMS_ONLY_ID "org.sp16plugins.conformance.params-only"
+#define SP16PLUGINS_CONFORMANCE_STEREO_FX_ID "org.sp16plugins.conformance.stereo-fx"
+#define SP16PLUGINS_CONFORMANCE_MONO_FX_ID "org.sp16plugins.conformance.mono-fx"
 
-enum sixteen_conformance_flags
+enum sp16plugins_conformance_flags
 {
     /* Take a snapshot only. */
-    SIXTEEN_CONFORMANCE_READ = 0,
+    SP16PLUGINS_CONFORMANCE_READ = 0,
     /* The host is done with the library: also report what is still open (the entry still initialised, instances
      * not destroyed, notes still held). */
-    SIXTEEN_CONFORMANCE_FINAL = 1u << 0,
+    SP16PLUGINS_CONFORMANCE_FINAL = 1u << 0,
     /* After taking the snapshot, clear the counters, the violations and the warnings (the live state, such as
      * initialised, instances and held notes, is kept). For a test suite that runs several cases in one process. */
-    SIXTEEN_CONFORMANCE_RESET = 1u << 1
+    SP16PLUGINS_CONFORMANCE_RESET = 1u << 1
 };
 
-typedef struct sixteen_conformance_violation
+typedef struct sp16plugins_conformance_violation
 {
     char section[8];    /* the SPEC.md section, e.g. "10.2" */
     char code[32];      /* a stable short name of the rule, e.g. "process-on-main" */
     char plugin_id[48]; /* the plug-in it happened to, "" for the library (clap_entry) */
     char message[160];  /* the first occurrence, in words */
     uint32_t count;     /* how many times it happened */
-} sixteen_conformance_violation_t;
+} sp16plugins_conformance_violation_t;
 
-typedef struct sixteen_conformance_report
+typedef struct sp16plugins_conformance_report
 {
-    uint32_t struct_size; /* sizeof(sixteen_conformance_report_t) */
-    uint32_t version;     /* SIXTEEN_CONFORMANCE_REPORT_VERSION */
+    uint32_t struct_size; /* sizeof(sp16plugins_conformance_report_t) */
+    uint32_t version;     /* SP16PLUGINS_CONFORMANCE_REPORT_VERSION */
 
     /* clap_entry (SPEC 10.1) */
     uint32_t inits;
@@ -110,16 +110,16 @@ typedef struct sixteen_conformance_report
     uint32_t violation_count; /* entries in violations[] */
     uint32_t violations_lost; /* not listed: the list was full, or busy when the audio thread had one */
     uint32_t warning_count;   /* entries in warnings[] */
-    sixteen_conformance_violation_t violations[SIXTEEN_CONFORMANCE_MAX_VIOLATIONS];
+    sp16plugins_conformance_violation_t violations[SP16PLUGINS_CONFORMANCE_MAX_VIOLATIONS];
     /* What CLAP allows but the SPEC advises against, or that is worth knowing (for example audio-thread calls on an
      * instance's main thread, which CLAP permits). Not violations: a host passes with warnings. */
-    sixteen_conformance_violation_t warnings[SIXTEEN_CONFORMANCE_MAX_WARNINGS];
-} sixteen_conformance_report_t;
+    sp16plugins_conformance_violation_t warnings[SP16PLUGINS_CONFORMANCE_MAX_WARNINGS];
+} sp16plugins_conformance_report_t;
 
-typedef const sixteen_conformance_report_t* (*sixteen_conformance_report_fn)(uint32_t flags);
+typedef const sp16plugins_conformance_report_t* (*sp16plugins_conformance_report_fn)(uint32_t flags);
 
 #ifdef __cplusplus
 }
 #endif
 
-#endif /* SIXTEEN_CONFORMANCE_H */
+#endif /* SP16PLUGINS_CONFORMANCE_H */

@@ -6,7 +6,7 @@
 #   ./package.sh [--name <Name>] <unit .clap> <docs folder> <out.zip>
 #
 # The ZIP unzips at the root of the stick and holds exactly
-#   Plugins/<file>.clap        the plug-in, built with cmake/sixteen-unit.cmake
+#   Plugins/<file>.clap        the plug-in, built with cmake/sp16plugins-unit.cmake
 #   Plugins/<Name>-docs/...    every file of <docs folder>: readme, licences, data
 # and nothing else. <Name> is the plug-in's name as users see it; without --name it is the .clap file's name. It
 # refuses a .clap that is not a 32-bit ARM ELF file (a desktop build), a docs folder with a .clap in it, and two names
@@ -46,10 +46,10 @@ fi
 header=$(od -An -tx1 -N20 "$clap" | tr -d ' \n')
 case "$header" in
   7f454c460101*) ;;
-  *) echo "$clap is not a 32-bit ELF file: build it with cmake/sixteen-unit.cmake" >&2; exit 1 ;;
+  *) echo "$clap is not a 32-bit ELF file: build it with cmake/sp16plugins-unit.cmake" >&2; exit 1 ;;
 esac
 if [ "$(printf '%s' "$header" | cut -c37-40)" != "2800" ]; then
-  echo "$clap is not an ARM binary: build it with cmake/sixteen-unit.cmake" >&2
+  echo "$clap is not an ARM binary: build it with cmake/sp16plugins-unit.cmake" >&2
   exit 1
 fi
 

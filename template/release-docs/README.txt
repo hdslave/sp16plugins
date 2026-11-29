@@ -1,7 +1,7 @@
 Template Synth and Template Filter 0.1.0
 ========================================
 
-Two CLAP plug-ins in one file, made from the SIXTEEN CLAP template:
+Two CLAP plug-ins in one file, made from the sp16plugins template:
 
   Template Synth   an instrument: eight voices, sawtooth or square, a resonant low-pass filter, an envelope and
                    vibrato in time with the tempo. Its own page: drag on the pad for cutoff and resonance, turn the

@@ -1,4 +1,4 @@
-# The SIXTEEN CLAP plug-in standard, version 0.2 (draft)
+# The sp16plugins standard, version 0.2 (draft)
 
 This is the contract between a CLAP plug-in and any app that hosts CLAP plug-ins on the Pioneer DJ TORAIZ SP-16 or
 on a desktop build of such an app. A plug-in that follows it runs unchanged in every host that follows it. A host
@@ -155,7 +155,7 @@ grows by the frames of each block or -1.
    `params-v1:` followed by a JSON array of `[id, value]` pairs, one for each writable parameter: the id a JSON
    integer written without a fraction or exponent, the value a JSON number. Example: `params-v1:[[1,0.5],[2,3]]`.
    This departs from CLAP on purpose: CLAP's `ext/params.h` asks hosts not to save parameter values for plug-ins
-   without `clap.state`, so such plug-ins keep their settings in SIXTEEN hosts but not in desktop CLAP hosts.
+   without `clap.state`, so such plug-ins keep their settings in sp16plugins hosts but not in desktop CLAP hosts.
    - A writer leaves non-finite values out and writes each value with 17 significant digits, so it reads back as the
      same double (hosts compare saved states byte for byte to see whether a plug-in changed). With no writable
      parameter it writes `params-v1:[]`.
@@ -203,7 +203,9 @@ grows by the frames of each block or -1.
 ## 9. The plug-in's screen
 
 A plug-in MAY draw its own picture in the host's page body through the `org.sixteen.screen` extension. The plug-in
-never gets `clap.gui` on the unit. Two versions exist; their headers are in `include/sixteen/`.
+never gets `clap.gui` on the unit. Two versions exist; their headers are in `include/sixteen/`. The extension keeps
+the ids, C names and header path it was published with (`org.sixteen.screen`, `sixteen_*`, `<sixteen/screen.h>`),
+which hosts and released plug-ins already use (13.2).
 
 1. **Version 2**, `org.sixteen.screen/2` (`screen.h`): sized structs; a preferred canvas size that the host clamps to
    32..780 x 32..285 (default 780 x 285) and passes to `on_open`; the first render after `on_open`, and any render after

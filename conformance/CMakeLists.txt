@@ -1,25 +1,25 @@
 # SPDX-License-Identifier: MIT
 #
-# The SIXTEEN conformance kit: the strict plug-in, the sixteen-check host, and their self-tests.
+# The sp16plugins conformance kit: the strict plug-in, the sp16plugins-check host, and their self-tests.
 
 if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
-  set(SIXTEEN_WARNINGS -Wall -Wextra -Wno-unused-parameter)
+  set(SP16PLUGINS_WARNINGS -Wall -Wextra -Wno-unused-parameter)
 endif()
 
-add_library(sixteen_conformance_api INTERFACE)
-target_include_directories(sixteen_conformance_api INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/include)
-target_link_libraries(sixteen_conformance_api INTERFACE sixteen_headers sixteen_clap_headers)
+add_library(sp16plugins_conformance_api INTERFACE)
+target_include_directories(sp16plugins_conformance_api INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/include)
+target_link_libraries(sp16plugins_conformance_api INTERFACE sp16plugins_headers sp16plugins_clap_headers)
 
 find_package(Threads REQUIRED)
 
 # ---- The strict plug-in and its deliberately broken variants ----------------------------------------------------
 #
-# sixteen_conformance_plugin(<target> <file name> <CONF_BROKEN value> <export list>)
-function(sixteen_conformance_plugin target output broken exports)
+# sp16plugins_conformance_plugin(<target> <file name> <CONF_BROKEN value> <export list>)
+function(sp16plugins_conformance_plugin target output broken exports)
   add_library(${target} MODULE plugin/conformance_plugin.cpp)
-  target_link_libraries(${target} PRIVATE sixteen_conformance_api Threads::Threads)
+  target_link_libraries(${target} PRIVATE sp16plugins_conformance_api Threads::Threads)
   target_compile_definitions(${target} PRIVATE CONF_BROKEN=${broken})
-  target_compile_options(${target} PRIVATE ${SIXTEEN_WARNINGS})
+  target_compile_options(${target} PRIVATE ${SP16PLUGINS_WARNINGS})
   set_target_properties(${target} PROPERTIES PREFIX "" SUFFIX ".clap" OUTPUT_NAME ${output}
                         CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)
   if(APPLE)
@@ -34,12 +34,12 @@ function(sixteen_conformance_plugin target output broken exports)
   endif()
 endfunction()
 
-sixteen_conformance_plugin(sixteen_conformance sixteen-conformance CONF_BROKEN_NONE exports)
+sp16plugins_conformance_plugin(sp16plugins_conformance sp16plugins-conformance CONF_BROKEN_NONE exports)
 
 # Each variant breaks one rule (or, CONF_GOOD_*, does what the SPEC allows but few plug-ins do). Its CTest expects
-# exactly the failing sections, at least the sections with warnings, the extra sixteen-check arguments (commas for
+# exactly the failing sections, at least the sections with warnings, the extra sp16plugins-check arguments (commas for
 # spaces), and an output pattern that must not appear.
-set(SIXTEEN_BROKEN_VARIANTS
+set(SP16PLUGINS_BROKEN_VARIANTS
     "block-size|CONF_BROKEN_BLOCK_SIZE|3.2"
     "state|CONF_BROKEN_STATE|7.1||--only,state"
     "random-state|CONF_BROKEN_RANDOM_STATE|7.1||--only,state"
@@ -68,49 +68,49 @@ set(SIXTEEN_BROKEN_VARIANTS
     "exit|CONF_BROKEN_EXIT|8.1,10.1||--only,presets"
     "allowed|CONF_GOOD_ALLOWED||9.4"
     "host-paths|CONF_GOOD_HOST_PATHS|")
-foreach(variant IN LISTS SIXTEEN_BROKEN_VARIANTS)
+foreach(variant IN LISTS SP16PLUGINS_BROKEN_VARIANTS)
   string(REPLACE "|" ";" fields "${variant}")
   list(GET fields 0 name)
   list(GET fields 1 define)
   string(REPLACE "-" "_" cname "${name}")
-  sixteen_conformance_plugin(sixteen_conformance_broken_${cname} sixteen-conformance-broken-${name} ${define} exports)
+  sp16plugins_conformance_plugin(sp16plugins_conformance_broken_${cname} sp16plugins-conformance-broken-${name} ${define} exports)
 endforeach()
 
-# ---- The host core and sixteen-check ---------------------------------------------------------------------------
-add_library(sixteen_kit_host STATIC host/kit_host.cpp)
-target_include_directories(sixteen_kit_host PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/host)
-target_link_libraries(sixteen_kit_host PUBLIC sixteen_conformance_api Threads::Threads ${CMAKE_DL_LIBS})
-target_compile_options(sixteen_kit_host PRIVATE ${SIXTEEN_WARNINGS})
+# ---- The host core and sp16plugins-check ---------------------------------------------------------------------------
+add_library(sp16plugins_kit_host STATIC host/kit_host.cpp)
+target_include_directories(sp16plugins_kit_host PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/host)
+target_link_libraries(sp16plugins_kit_host PUBLIC sp16plugins_conformance_api Threads::Threads ${CMAKE_DL_LIBS})
+target_compile_options(sp16plugins_kit_host PRIVATE ${SP16PLUGINS_WARNINGS})
 
-add_executable(sixteen-check check/main.cpp check/render.cpp check/groups.cpp check/elf_check.cpp check/zip_check.cpp)
-target_link_libraries(sixteen-check PRIVATE sixteen_kit_host)
-target_compile_options(sixteen-check PRIVATE ${SIXTEEN_WARNINGS})
+add_executable(sp16plugins-check check/main.cpp check/render.cpp check/groups.cpp check/elf_check.cpp check/zip_check.cpp)
+target_link_libraries(sp16plugins-check PRIVATE sp16plugins_kit_host)
+target_compile_options(sp16plugins-check PRIVATE ${SP16PLUGINS_WARNINGS})
 
 # ---- Self-tests --------------------------------------------------------------------------------------------------
-add_executable(sixteen-bad-host tests/bad_host.cpp)
-target_link_libraries(sixteen-bad-host PRIVATE sixteen_kit_host)
-target_compile_options(sixteen-bad-host PRIVATE ${SIXTEEN_WARNINGS})
+add_executable(sp16plugins-bad-host tests/bad_host.cpp)
+target_link_libraries(sp16plugins-bad-host PRIVATE sp16plugins_kit_host)
+target_compile_options(sp16plugins-bad-host PRIVATE ${SP16PLUGINS_WARNINGS})
 
-add_executable(sixteen-kit-unit-tests tests/unit_tests.cpp check/elf_check.cpp check/zip_check.cpp)
-target_link_libraries(sixteen-kit-unit-tests PRIVATE sixteen_kit_host)
-target_compile_options(sixteen-kit-unit-tests PRIVATE ${SIXTEEN_WARNINGS})
+add_executable(sp16plugins-kit-unit-tests tests/unit_tests.cpp check/elf_check.cpp check/zip_check.cpp)
+target_link_libraries(sp16plugins-kit-unit-tests PRIVATE sp16plugins_kit_host)
+target_compile_options(sp16plugins-kit-unit-tests PRIVATE ${SP16PLUGINS_WARNINGS})
 
-set(SIXTEEN_CHECK_JOBS 3 CACHE STRING "Check processes sixteen-check runs at once in the self-tests")
-set(SIXTEEN_CHECK_ARGS -j ${SIXTEEN_CHECK_JOBS})
-set(SIXTEEN_HANG_TIMEOUT 5) # seconds for the check that hangs on purpose
+set(SP16PLUGINS_CHECK_JOBS 3 CACHE STRING "Check processes sp16plugins-check runs at once in the self-tests")
+set(SP16PLUGINS_CHECK_ARGS -j ${SP16PLUGINS_CHECK_JOBS})
+set(SP16PLUGINS_HANG_TIMEOUT 5) # seconds for the check that hangs on purpose
 if(CMAKE_CROSSCOMPILING)
-  list(APPEND SIXTEEN_CHECK_ARGS --unit --timeout 1800)
-  set(SIXTEEN_HANG_TIMEOUT 60)
+  list(APPEND SP16PLUGINS_CHECK_ARGS --unit --timeout 1800)
+  set(SP16PLUGINS_HANG_TIMEOUT 60)
 endif()
 
-add_test(NAME kit-unit-tests COMMAND sixteen-kit-unit-tests)
+add_test(NAME kit-unit-tests COMMAND sp16plugins-kit-unit-tests)
 # The checker passes the strict plug-in, and the plug-in reports no host violations by the checker.
-add_test(NAME check-strict-plugin COMMAND sixteen-check ${SIXTEEN_CHECK_ARGS} --expect-fail ""
-         $<TARGET_FILE:sixteen_conformance>)
-add_test(NAME check-strict-plugin-no-fork COMMAND sixteen-check --no-fork --expect-fail ""
-         $<TARGET_FILE:sixteen_conformance>)
+add_test(NAME check-strict-plugin COMMAND sp16plugins-check ${SP16PLUGINS_CHECK_ARGS} --expect-fail ""
+         $<TARGET_FILE:sp16plugins_conformance>)
+add_test(NAME check-strict-plugin-no-fork COMMAND sp16plugins-check --no-fork --expect-fail ""
+         $<TARGET_FILE:sp16plugins_conformance>)
 # Each variant fails exactly its sections.
-foreach(variant IN LISTS SIXTEEN_BROKEN_VARIANTS)
+foreach(variant IN LISTS SP16PLUGINS_BROKEN_VARIANTS)
   string(REPLACE "|" ";" fields "${variant}")
   list(LENGTH fields count)
   list(GET fields 0 name)
@@ -129,51 +129,51 @@ foreach(variant IN LISTS SIXTEEN_BROKEN_VARIANTS)
     list(GET fields 5 pattern)
   endif()
   string(REPLACE "-" "_" cname "${name}")
-  add_test(NAME check-broken-${name} COMMAND sixteen-check ${SIXTEEN_CHECK_ARGS} ${args} --expect-fail "${sections}"
-           --expect-warn "${warnings}" $<TARGET_FILE:sixteen_conformance_broken_${cname}>)
+  add_test(NAME check-broken-${name} COMMAND sp16plugins-check ${SP16PLUGINS_CHECK_ARGS} ${args} --expect-fail "${sections}"
+           --expect-warn "${warnings}" $<TARGET_FILE:sp16plugins_conformance_broken_${cname}>)
   if(pattern)
     set_tests_properties(check-broken-${name} PROPERTIES FAIL_REGULAR_EXPRESSION "${pattern}")
   endif()
 endforeach()
 # A plug-in that hangs fails the section being checked; one that crashes in clap_entry.deinit fails 10.1.
-add_test(NAME check-broken-exit-hang COMMAND sixteen-check ${SIXTEEN_CHECK_ARGS} --only screen --timeout
-         ${SIXTEEN_HANG_TIMEOUT} --expect-fail 9.1,10.1 $<TARGET_FILE:sixteen_conformance_broken_exit>)
+add_test(NAME check-broken-exit-hang COMMAND sp16plugins-check ${SP16PLUGINS_CHECK_ARGS} --only screen --timeout
+         ${SP16PLUGINS_HANG_TIMEOUT} --expect-fail 9.1,10.1 $<TARGET_FILE:sp16plugins_conformance_broken_exit>)
 # --plugin: a requested id the file lacks fails; --zip: a missing ZIP fails 2.5; --elf-only: only the binary rules.
-add_test(NAME check-plugin-option COMMAND sixteen-check ${SIXTEEN_CHECK_ARGS} --only sleep --plugin
-         org.sixteen.conformance.mono-fx --plugin org.sixteen.conformance.missing --expect-fail 1.1
-         $<TARGET_FILE:sixteen_conformance>)
-add_test(NAME check-zip-option COMMAND sixteen-check --zip no-such-release.zip --expect-fail 2.5)
+add_test(NAME check-plugin-option COMMAND sp16plugins-check ${SP16PLUGINS_CHECK_ARGS} --only sleep --plugin
+         org.sp16plugins.conformance.mono-fx --plugin org.sp16plugins.conformance.missing --expect-fail 1.1
+         $<TARGET_FILE:sp16plugins_conformance>)
+add_test(NAME check-zip-option COMMAND sp16plugins-check --zip no-such-release.zip --expect-fail 2.5)
 if(CMAKE_CROSSCOMPILING)
   set(elf_only_fails "")
 else()
   set(elf_only_fails 1.3) # a desktop build is no ARM ELF
 endif()
-add_test(NAME check-elf-only COMMAND sixteen-check --elf-only --expect-fail "${elf_only_fails}"
-         $<TARGET_FILE:sixteen_conformance>)
+add_test(NAME check-elf-only COMMAND sp16plugins-check --elf-only --expect-fail "${elf_only_fails}"
+         $<TARGET_FILE:sp16plugins_conformance>)
 if(CMAKE_CROSSCOMPILING)
   # Only the unit's binary checks see these: one export too many (SPEC 1.2), code built for VFPv4 (SPEC 1.3), and no
   # clap_entry with a symbol that has no version (1.2, 1.3).
-  sixteen_conformance_plugin(sixteen_conformance_broken_export sixteen-conformance-broken-export CONF_BROKEN_EXPORT
+  sp16plugins_conformance_plugin(sp16plugins_conformance_broken_export sp16plugins-conformance-broken-export CONF_BROKEN_EXPORT
                              exports-broken)
-  add_test(NAME check-broken-export COMMAND sixteen-check ${SIXTEEN_CHECK_ARGS} --expect-fail 1.2
-           $<TARGET_FILE:sixteen_conformance_broken_export>)
-  sixteen_conformance_plugin(sixteen_conformance_broken_vfpv4 sixteen-conformance-broken-vfpv4 CONF_BROKEN_NONE exports)
-  target_compile_options(sixteen_conformance_broken_vfpv4 PRIVATE -mfpu=neon-vfpv4)
-  add_test(NAME check-broken-vfpv4 COMMAND sixteen-check ${SIXTEEN_CHECK_ARGS} --expect-fail 1.3
-           $<TARGET_FILE:sixteen_conformance_broken_vfpv4>)
-  sixteen_conformance_plugin(sixteen_conformance_broken_elf sixteen-conformance-broken-elf CONF_BROKEN_ELF none)
-  add_test(NAME check-broken-elf COMMAND sixteen-check --elf-only --expect-fail 1.2,1.3
-           $<TARGET_FILE:sixteen_conformance_broken_elf>)
+  add_test(NAME check-broken-export COMMAND sp16plugins-check ${SP16PLUGINS_CHECK_ARGS} --expect-fail 1.2
+           $<TARGET_FILE:sp16plugins_conformance_broken_export>)
+  sp16plugins_conformance_plugin(sp16plugins_conformance_broken_vfpv4 sp16plugins-conformance-broken-vfpv4 CONF_BROKEN_NONE exports)
+  target_compile_options(sp16plugins_conformance_broken_vfpv4 PRIVATE -mfpu=neon-vfpv4)
+  add_test(NAME check-broken-vfpv4 COMMAND sp16plugins-check ${SP16PLUGINS_CHECK_ARGS} --expect-fail 1.3
+           $<TARGET_FILE:sp16plugins_conformance_broken_vfpv4>)
+  sp16plugins_conformance_plugin(sp16plugins_conformance_broken_elf sp16plugins-conformance-broken-elf CONF_BROKEN_ELF none)
+  add_test(NAME check-broken-elf COMMAND sp16plugins-check --elf-only --expect-fail 1.2,1.3
+           $<TARGET_FILE:sp16plugins_conformance_broken_elf>)
   set_tests_properties(check-broken-elf PROPERTIES FAIL_REGULAR_EXPRESSION "PASS +1[.]2 +exports exactly one symbol")
 endif()
 # Each broken host mode shows up in the strict plug-in's report; "good" and the allowed modes show nothing.
-set(SIXTEEN_BAD_HOST_MODES good init-twice deinit-live no-deinit process-main activate-audio no-start
+set(SP16PLUGINS_BAD_HOST_MODES good init-twice deinit-live no-deinit process-main activate-audio no-start
     deactivate-processing held-note reset-after-stop activate-args big-block unsorted midi-to-clap clap-to-midi
     no-transport transport-event-only transport-no-header transport-flags steady-time-backwards wildcard-partial
     off-key-wildcard latency-not-read restart-ignored param-mod-unmodulatable gesture flush-main-active
     render-after-close render-unrequested canvas-not-preferred canvas-size v1-with-v2 input-after-close destroy-open
     unnamed-preset touch-outside foreign-preset input-not-silent velocity note-id-reused off-unknown-id
     no-host-extensions)
-foreach(mode IN LISTS SIXTEEN_BAD_HOST_MODES)
-  add_test(NAME bad-host-${mode} COMMAND sixteen-bad-host $<TARGET_FILE:sixteen_conformance> ${mode})
+foreach(mode IN LISTS SP16PLUGINS_BAD_HOST_MODES)
+  add_test(NAME bad-host-${mode} COMMAND sp16plugins-bad-host $<TARGET_FILE:sp16plugins_conformance> ${mode})
 endforeach()

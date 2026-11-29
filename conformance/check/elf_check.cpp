@@ -10,7 +10,7 @@
 #include <set>
 #include <tuple>
 
-namespace sixteen::check
+namespace sp16plugins::check
 {
 namespace
 {
@@ -396,4 +396,4 @@ ElfReport checkUnitBinary(const std::string& path)
     return r;
 }
 
-} // namespace sixteen::check
+} // namespace sp16plugins::check

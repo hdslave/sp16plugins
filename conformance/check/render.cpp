@@ -13,7 +13,7 @@
 #include <set>
 #include <unistd.h>
 
-namespace sixteen::check
+namespace sp16plugins::check
 {
 
 const char* statusName(Status s)
@@ -95,7 +95,7 @@ void Reporter::plugin(const std::string& id, const std::string& name, const std:
     write("P\t" + clean(id) + "\t" + clean(name) + "\t" + clean(kind));
 }
 
-void Reporter::hostViolation(const sixteen_conformance_violation_t& v)
+void Reporter::hostViolation(const sp16plugins_conformance_violation_t& v)
 {
     write("H\t" + clean(v.section) + "\t" + clean(v.code) + "\t" + clean(v.plugin_id) + "\t" + std::to_string(v.count) +
           "\t" + clean(v.message));
@@ -145,17 +145,17 @@ void Session::finish()
     lib.deinit();
     if (const auto fn = lib.reportFn())
     {
-        const auto* r = fn(SIXTEEN_CONFORMANCE_FINAL);
+        const auto* r = fn(SP16PLUGINS_CONFORMANCE_FINAL);
         // The report's own size must cover the violations it lists.
-        if (r && r->violation_count <= SIXTEEN_CONFORMANCE_MAX_VIOLATIONS &&
-            r->struct_size >= offsetof(sixteen_conformance_report_t, violations) +
-                                  r->violation_count * sizeof(sixteen_conformance_violation_t))
+        if (r && r->violation_count <= SP16PLUGINS_CONFORMANCE_MAX_VIOLATIONS &&
+            r->struct_size >= offsetof(sp16plugins_conformance_report_t, violations) +
+                                  r->violation_count * sizeof(sp16plugins_conformance_violation_t))
         {
             for (uint32_t i = 0; i < r->violation_count; ++i)
                 out.hostViolation(r->violations[i]);
             if (r->violations_lost)
             {
-                sixteen_conformance_violation_t lost{};
+                sp16plugins_conformance_violation_t lost{};
                 std::snprintf(lost.section, sizeof lost.section, "-");
                 std::snprintf(lost.code, sizeof lost.code, "lost");
                 std::snprintf(lost.message, sizeof lost.message, "%u violation(s) not listed",
@@ -1042,4 +1042,4 @@ uint64_t quietFrom(const Audio& a, double thr, uint64_t from)
     return std::max(q, from);
 }
 
-} // namespace sixteen::check
+} // namespace sp16plugins::check

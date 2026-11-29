@@ -14,7 +14,7 @@
 #include <xlocale.h>
 #endif
 
-namespace sixteen::kit
+namespace sp16plugins::kit
 {
 
 // ---- Library ----------------------------------------------------------------------------------------------------
@@ -67,7 +67,7 @@ bool Library::open(const std::string& path, std::string& error)
         handle_ = nullptr;
         return false;
     }
-    report_ = reinterpret_cast<sixteen_conformance_report_fn>(dlsym(handle_, SIXTEEN_CONFORMANCE_REPORT_SYMBOL));
+    report_ = reinterpret_cast<sp16plugins_conformance_report_fn>(dlsym(handle_, SP16PLUGINS_CONFORMANCE_REPORT_SYMBOL));
     return true;
 }
 
@@ -314,8 +314,8 @@ Host::Host(Offer offer, std::thread::id mainThread, std::thread::id audioThread)
     const bool plain = offer == Offer::OtherStrings; // a plug-in must not depend on the host's strings (SPEC 14.3)
     host_.clap_version = CLAP_VERSION;
     host_.host_data = this;
-    host_.name = plain ? "x" : "sixteen-check";
-    host_.vendor = plain ? "" : "sixteen-clap";
+    host_.name = plain ? "x" : "sp16plugins-check";
+    host_.vendor = plain ? "" : "sp16plugins";
     host_.url = plain ? "about:blank" : "";
     host_.version = plain ? "0" : "0.2.0";
     host_.get_extension = &Host::getExtension;
@@ -735,4 +735,4 @@ bool readParamsV1(const std::string& text, std::vector<std::pair<clap_id, double
     return true;
 }
 
-} // namespace sixteen::kit
+} // namespace sp16plugins::kit

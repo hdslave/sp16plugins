@@ -9,7 +9,7 @@
 #include <map>
 #include <set>
 
-namespace sixteen::check
+namespace sp16plugins::check
 {
 namespace
 {
@@ -209,4 +209,4 @@ std::vector<Finding> checkReleaseZip(const std::string& path)
     return out;
 }
 
-} // namespace sixteen::check
+} // namespace sp16plugins::check

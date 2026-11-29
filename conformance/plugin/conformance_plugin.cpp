@@ -1,28 +1,28 @@
 // SPDX-License-Identifier: MIT
 //
-// The SIXTEEN conformance plug-in: a strict CLAP plug-in for host test suites.
+// The sp16plugins conformance plug-in: a strict CLAP plug-in for host test suites.
 //
 // One .clap with four plug-ins that together use everything SPEC.md lets a plug-in use:
-//   org.sixteen.conformance.instrument   clap.state, clap.params, clap.remote-controls, clap.note-ports (CLAP and
+//   org.sp16plugins.conformance.instrument   clap.state, clap.params, clap.remote-controls, clap.note-ports (CLAP and
 //                                        MIDI dialects, MIDI preferred: a host still sends CLAP), a silent side input
 //                                        (SPEC 3.4), bundled presets (clap.preset-discovery, PLUGIN location,
 //                                        clap.preset-load), and org.sixteen.screen/2 (its touches edit Depth from the
 //                                        plug-in's side, SPEC 6.7) and /1 (with a /1 knobs() bank)
-//   org.sixteen.conformance.params-only  clap.params without clap.state (SPEC 7.2), a MIDI-only note port, a mono
+//   org.sp16plugins.conformance.params-only  clap.params without clap.state (SPEC 7.2), a MIDI-only note port, a mono
 //                                        output, org.sixteen.screen/1 only, no remote-controls (the 6.2 fallback)
-//   org.sixteen.conformance.stereo-fx    a stereo effect
-//   org.sixteen.conformance.mono-fx      a mono effect with clap.latency and clap.tail
+//   org.sp16plugins.conformance.stereo-fx    a stereo effect
+//   org.sp16plugins.conformance.mono-fx      a mono effect with clap.latency and clap.tail
 //
 // Every host call is checked against SPEC.md (and the CLAP 1.2 thread and state rules SPEC 10 refers to) and every
-// breach is recorded with its SPEC section. sixteen_conformance_report() (include/sixteen/conformance.h) returns
-// what was seen. The audio is simple, deterministic and the same for any block sizes, so sixteen-check passes it.
+// breach is recorded with its SPEC section. sp16plugins_conformance_report() (include/sixteen/conformance.h) returns
+// what was seen. The audio is simple, deterministic and the same for any block sizes, so sp16plugins-check passes it.
 //
 // Built with CONF_BROKEN set to one of the CONF_BROKEN_* values, the plug-in breaks a rule on purpose; the kit's
-// self-tests show that sixteen-check catches each of them. A CONF_GOOD_* value makes it do what the SPEC allows but
-// few plug-ins do, which sixteen-check must pass.
+// self-tests show that sp16plugins-check catches each of them. A CONF_GOOD_* value makes it do what the SPEC allows but
+// few plug-ins do, which sp16plugins-check must pass.
 
 #include <clap/clap.h>
-#include <sixteen/conformance.h>
+#include <sp16plugins/conformance.h>
 #include <sixteen/screen-v1.h>
 #include <sixteen/screen.h>
 
@@ -196,9 +196,9 @@ class Recorder
         }
         auto* list = warning ? warnings_ : list_;
         auto& count = warning ? warningCount_ : count_;
-        const uint32_t max = warning ? SIXTEEN_CONFORMANCE_MAX_WARNINGS : SIXTEEN_CONFORMANCE_MAX_VIOLATIONS;
+        const uint32_t max = warning ? SP16PLUGINS_CONFORMANCE_MAX_WARNINGS : SP16PLUGINS_CONFORMANCE_MAX_VIOLATIONS;
         bool first = false;
-        auto* found = static_cast<sixteen_conformance_violation_t*>(nullptr);
+        auto* found = static_cast<sp16plugins_conformance_violation_t*>(nullptr);
         for (uint32_t i = 0; i < count; ++i)
             if (std::strcmp(list[i].section, section) == 0 && std::strcmp(list[i].code, code) == 0 &&
                 std::strcmp(list[i].plugin_id, pluginId) == 0)
@@ -222,9 +222,9 @@ class Recorder
         return first;
     }
 
-    const sixteen_conformance_report_t* report(uint32_t flags)
+    const sp16plugins_conformance_report_t* report(uint32_t flags)
     {
-        if (flags & SIXTEEN_CONFORMANCE_FINAL)
+        if (flags & SP16PLUGINS_CONFORMANCE_FINAL)
         {
             char text[160];
             if (entryInitCount.load() > 0)
@@ -245,8 +245,8 @@ class Recorder
         acquire(true);
         auto& r = snapshot_;
         r = {};
-        r.struct_size = sizeof(sixteen_conformance_report_t);
-        r.version = SIXTEEN_CONFORMANCE_REPORT_VERSION;
+        r.struct_size = sizeof(sp16plugins_conformance_report_t);
+        r.version = SP16PLUGINS_CONFORMANCE_REPORT_VERSION;
 #define CONF_COPY(name) r.name = name.load();
         CONF_COUNTERS(CONF_COPY)
         CONF_LIVE(CONF_COPY)
@@ -271,7 +271,7 @@ class Recorder
         r.warning_count = warningCount_;
         std::memcpy(r.violations, list_, sizeof(list_[0]) * count_);
         std::memcpy(r.warnings, warnings_, sizeof(warnings_[0]) * warningCount_);
-        if (flags & SIXTEEN_CONFORMANCE_RESET)
+        if (flags & SP16PLUGINS_CONFORMANCE_RESET)
         {
 #define CONF_ZERO(name) name.store(0);
             CONF_COUNTERS(CONF_ZERO)
@@ -304,11 +304,11 @@ class Recorder
     void release() { busy_.clear(std::memory_order_release); }
 
     std::atomic_flag busy_ = ATOMIC_FLAG_INIT;
-    sixteen_conformance_violation_t list_[SIXTEEN_CONFORMANCE_MAX_VIOLATIONS]{};
-    sixteen_conformance_violation_t warnings_[SIXTEEN_CONFORMANCE_MAX_WARNINGS]{};
+    sp16plugins_conformance_violation_t list_[SP16PLUGINS_CONFORMANCE_MAX_VIOLATIONS]{};
+    sp16plugins_conformance_violation_t warnings_[SP16PLUGINS_CONFORMANCE_MAX_WARNINGS]{};
     uint32_t count_ = 0, warningCount_ = 0;
     std::atomic<uint32_t> total_{0}, lost_{0};
-    sixteen_conformance_report_t snapshot_{};
+    sp16plugins_conformance_report_t snapshot_{};
 };
 
 Recorder rec;
@@ -381,19 +381,19 @@ struct Desc
 };
 
 #define CONF_DESC(id, name, features, description)                                                                  \
-    {CLAP_VERSION_INIT, id, name, "sixteen-clap", "", "", "", "0.2.0", description, features}
+    {CLAP_VERSION_INIT, id, name, "sp16plugins", "", "", "", "0.2.0", description, features}
 
 const Desc descs[] = {
-    {CONF_DESC(SIXTEEN_CONFORMANCE_INSTRUMENT_ID, "Conformance Instrument", instrumentFeatures,
-               "Strict test instrument of the SIXTEEN conformance kit"),
+    {CONF_DESC(SP16PLUGINS_CONFORMANCE_INSTRUMENT_ID, "Conformance Instrument", instrumentFeatures,
+               "Strict test instrument of the sp16plugins conformance kit"),
      Kind::Instrument, instrumentParams, 9},
-    {CONF_DESC(SIXTEEN_CONFORMANCE_PARAMS_ONLY_ID, "Conformance Params-only", instrumentFeatures,
+    {CONF_DESC(SP16PLUGINS_CONFORMANCE_PARAMS_ONLY_ID, "Conformance Params-only", instrumentFeatures,
                "Strict test instrument without clap.state (SPEC 7.2)"),
      Kind::ParamsOnly, paramsOnlyParams, 5},
-    {CONF_DESC(SIXTEEN_CONFORMANCE_STEREO_FX_ID, "Conformance Stereo FX", effectFeatures,
+    {CONF_DESC(SP16PLUGINS_CONFORMANCE_STEREO_FX_ID, "Conformance Stereo FX", effectFeatures,
                "Strict test stereo effect"),
      Kind::StereoFx, stereoFxParams, 4},
-    {CONF_DESC(SIXTEEN_CONFORMANCE_MONO_FX_ID, "Conformance Mono FX", effectFeatures,
+    {CONF_DESC(SP16PLUGINS_CONFORMANCE_MONO_FX_ID, "Conformance Mono FX", effectFeatures,
                "Strict test mono effect with latency"),
      Kind::MonoFx, monoFxParams, 3},
 };
@@ -522,7 +522,7 @@ void record(const Inst* in, bool mayWait, bool warning, const char* section, con
     if (first && in && in->log)
     {
         char line[200];
-        std::snprintf(line, sizeof line, "SIXTEEN SPEC %s%s: %s", section, warning ? " (warning)" : "", text);
+        std::snprintf(line, sizeof line, "sp16plugins SPEC %s%s: %s", section, warning ? " (warning)" : "", text);
         in->log->log(in->host, warning ? CLAP_LOG_WARNING : CLAP_LOG_HOST_MISBEHAVING, line);
     }
 }
@@ -2048,10 +2048,10 @@ struct Preset
     const char* pluginId; // nullptr: names no plug-in
 };
 const Preset presets[] = {
-    {"init", "Init", SIXTEEN_CONFORMANCE_INSTRUMENT_ID},
-    {"bright", "Bright", SIXTEEN_CONFORMANCE_INSTRUMENT_ID},
+    {"init", "Init", SP16PLUGINS_CONFORMANCE_INSTRUMENT_ID},
+    {"bright", "Bright", SP16PLUGINS_CONFORMANCE_INSTRUMENT_ID},
     {"shared", "Shared", nullptr},
-    {"foreign", "Foreign", "org.sixteen.conformance.not-in-this-file"}, // names a plug-in this file does not have
+    {"foreign", "Foreign", "org.sp16plugins.conformance.not-in-this-file"}, // names a plug-in this file does not have
 };
 
 bool presetLoad(const clap_plugin_t* p, uint32_t kind, const char* location, const char* key)
@@ -2112,7 +2112,7 @@ bool presetLoad(const clap_plugin_t* p, uint32_t kind, const char* location, con
 const clap_plugin_preset_load_t presetLoadExt = {presetLoad};
 
 const clap_preset_discovery_provider_descriptor_t providerDesc = {
-    CLAP_VERSION_INIT, "org.sixteen.conformance.presets", "SIXTEEN conformance presets", "sixteen-clap"};
+    CLAP_VERSION_INIT, "org.sp16plugins.conformance.presets", "sp16plugins conformance presets", "sp16plugins"};
 
 struct Provider
 {
@@ -2708,13 +2708,13 @@ const void* entryFactory(const char* id)
 extern "C" CLAP_EXPORT const clap_plugin_entry_t clap_entry = {CLAP_VERSION_INIT, entryInit, entryDeinit, entryFactory};
 
 // Test only: see include/sixteen/conformance.h. Not part of the plug-in ABI of SPEC 1.2.
-extern "C" CLAP_EXPORT const sixteen_conformance_report_t* sixteen_conformance_report(uint32_t flags)
+extern "C" CLAP_EXPORT const sp16plugins_conformance_report_t* sp16plugins_conformance_report(uint32_t flags)
 {
     return rec.report(flags);
 }
 
 #if CONF_BROKEN == CONF_BROKEN_EXPORT
-extern "C" CLAP_EXPORT int sixteen_conformance_extra_symbol(void)
+extern "C" CLAP_EXPORT int sp16plugins_conformance_extra_symbol(void)
 {
     return 1;
 }
@@ -2722,6 +2722,6 @@ extern "C" CLAP_EXPORT int sixteen_conformance_extra_symbol(void)
 
 #if CONF_BROKEN == CONF_BROKEN_ELF
 // Defined in no library: an undefined global symbol without a version (SPEC 1.3). Never called.
-extern "C" int sixteen_conformance_missing(void);
-extern "C" int (*const sixteen_conformance_needs)(void) = sixteen_conformance_missing;
+extern "C" int sp16plugins_conformance_missing(void);
+extern "C" int (*const sp16plugins_conformance_needs)(void) = sp16plugins_conformance_missing;
 #endif
