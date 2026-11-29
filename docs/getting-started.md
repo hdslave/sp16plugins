@@ -95,6 +95,9 @@ This downloads Debian wheezy's C library and the GNU sources and compiles GCC; a
 
 ## 5. Build for the unit
 
+Docker must be able to see your project folder: Docker Desktop and Colima share your home folder by default, so keep
+the project under it (a folder in `/tmp` shows up empty inside the container).
+
 ```sh
 docker run --rm -v "$PWD/my-synth":/work -w /work sixteen-toolchain cmake -S . -B build-unit -DCMAKE_TOOLCHAIN_FILE=cmake/sixteen-unit.cmake
 ```
