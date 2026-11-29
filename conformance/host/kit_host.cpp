@@ -8,7 +8,11 @@
 #include <cstdlib>
 #include <cstring>
 #include <dlfcn.h>
+#include <locale.h>
 #include <sys/stat.h>
+#if defined(__APPLE__)
+#include <xlocale.h>
+#endif
 
 namespace sixteen::kit
 {
@@ -118,11 +122,6 @@ const clap_preset_discovery_factory_t* Library::presetFactory() const
     return f;
 }
 
-void* Library::symbol(const char* name) const
-{
-    return handle_ ? dlsym(handle_, name) : nullptr;
-}
-
 // ---- AudioThread --------------------------------------------------------------------------------------------------
 
 AudioThread::AudioThread()
@@ -134,17 +133,25 @@ AudioThread::AudioThread()
 
 AudioThread::~AudioThread()
 {
+    stop();
+}
+
+void AudioThread::stop()
+{
     {
         std::lock_guard<std::mutex> hold(lock_);
         quit_ = true;
     }
     wake_.notify_all();
-    thread_.join();
+    if (thread_.joinable())
+        thread_.join();
 }
 
 void AudioThread::run(const std::function<void()>& job)
 {
     std::unique_lock<std::mutex> hold(lock_);
+    if (quit_)
+        return;
     job_ = &job;
     done_ = false;
     wake_.notify_all();
@@ -183,7 +190,7 @@ Host& self(const clap_host_t* h)
 void paramsRescan(const clap_host_t* h, clap_param_rescan_flags)
 {
     self(h).mainOnly("clap_host_params.rescan");
-    ++self(h).rescans;
+    ++self(h).paramRescans;
 }
 void paramsClear(const clap_host_t* h, clap_id, clap_param_clear_flags)
 {
@@ -192,7 +199,6 @@ void paramsClear(const clap_host_t* h, clap_id, clap_param_clear_flags)
 void paramsRequestFlush(const clap_host_t* h)
 {
     self(h).notAudio("clap_host_params.request_flush");
-    ++self(h).flushRequests;
     self(h).flushPending = true;
 }
 const clap_host_params_t hostParams = {paramsRescan, paramsClear, paramsRequestFlush};
@@ -201,8 +207,6 @@ void logLog(const clap_host_t* h, clap_log_severity severity, const char* msg)
 {
     static const char* const names[] = {"debug", "info", "warning", "error", "fatal", "host-misbehaving",
                                         "plugin-misbehaving"};
-    if (severity == CLAP_LOG_PLUGIN_MISBEHAVING)
-        ++self(h).misbehavingLogs;
     const char* name = severity >= 0 && severity <= 6 ? names[severity] : "?";
     self(h).addLog(std::string(name) + ": " + (msg ? msg : ""));
 }
@@ -221,19 +225,18 @@ const clap_host_thread_check_t hostThreadCheck = {isMain, isAudio};
 void stateDirty(const clap_host_t* h)
 {
     self(h).mainOnly("clap_host_state.mark_dirty");
-    ++self(h).dirtyMarks;
 }
 const clap_host_state_t hostState = {stateDirty};
 
 void latencyChanged(const clap_host_t* h)
 {
     self(h).mainOnly("clap_host_latency.changed");
-    ++self(h).latencyChanges;
 }
 const clap_host_latency_t hostLatency = {latencyChanged};
 
 void tailChanged(const clap_host_t* h)
 {
+    self(h).audioOnly("clap_host_tail.changed");
     ++self(h).tailChanges;
 }
 const clap_host_tail_t hostTail = {tailChanged};
@@ -246,6 +249,7 @@ uint32_t noteDialects(const clap_host_t* h)
 void noteRescan(const clap_host_t* h, uint32_t)
 {
     self(h).mainOnly("clap_host_note_ports.rescan");
+    ++self(h).noteRescans;
 }
 const clap_host_note_ports_t hostNotePorts = {noteDialects, noteRescan};
 
@@ -263,7 +267,6 @@ const clap_host_audio_ports_t hostAudioPorts = {audioRescanSupported, audioResca
 void remoteChanged(const clap_host_t* h)
 {
     self(h).mainOnly("clap_host_remote_controls.changed");
-    ++self(h).remoteChanges;
 }
 void remoteSuggest(const clap_host_t* h, clap_id)
 {
@@ -280,7 +283,6 @@ void presetError(const clap_host_t* h, uint32_t, const char*, const char*, int32
 void presetLoaded(const clap_host_t* h, uint32_t, const char*, const char*)
 {
     self(h).mainOnly("clap_host_preset_load.loaded");
-    ++self(h).presetLoads;
 }
 const clap_host_preset_load_t hostPresetLoad = {presetError, presetLoaded};
 
@@ -298,7 +300,6 @@ void requestRestart(const clap_host_t* h)
 }
 void requestProcess(const clap_host_t* h)
 {
-    ++self(h).processRequests;
     self(h).processPending = true;
 }
 void requestCallback(const clap_host_t* h)
@@ -349,7 +350,7 @@ const void* Host::getExtension(const clap_host_t* h, const char* id)
         return &hostRemote;
     if (! std::strcmp(id, CLAP_EXT_PRESET_LOAD) || ! std::strcmp(id, CLAP_EXT_PRESET_LOAD_COMPAT))
         return &hostPresetLoad;
-    if (! std::strcmp(id, SIXTEEN_EXT_SCREEN_HOST))
+    if (! std::strcmp(id, SIXTEEN_EXT_SCREEN_HOST) && self(h).offer_ != Offer::ScreenV1)
         return &hostScreen;
     return nullptr;
 }
@@ -360,6 +361,15 @@ void Host::mainOnly(const char* what)
     {
         std::lock_guard<std::mutex> hold(lock_);
         threadErrors_.push_back(std::string(what) + " called off the main thread");
+    }
+}
+
+void Host::audioOnly(const char* what)
+{
+    if (std::this_thread::get_id() != audio_)
+    {
+        std::lock_guard<std::mutex> hold(lock_);
+        threadErrors_.push_back(std::string(what) + " called off the audio thread");
     }
 }
 
@@ -376,15 +386,6 @@ void Host::addLog(const std::string& line)
 {
     if (printLog)
         std::fprintf(stderr, "  plug-in log: %s\n", line.c_str());
-    std::lock_guard<std::mutex> hold(lock_);
-    if (log_.size() < 1000)
-        log_.push_back(line);
-}
-
-std::vector<std::string> Host::takeLog()
-{
-    std::lock_guard<std::mutex> hold(lock_);
-    return std::move(log_);
 }
 
 std::vector<std::string> Host::takeThreadErrors()
@@ -475,25 +476,23 @@ void EventList::push(const clap_event_header_t& e)
     items_.push_back(s);
 }
 
-void EventList::sortByTime()
-{
-    std::stable_sort(items_.begin(), items_.end(),
-                     [](const Storage& a, const Storage& b) { return a.header.time < b.header.time; });
-}
-
 OutEvents::OutEvents()
 {
+    items.reserve(256);
     iface_.ctx = this;
     iface_.try_push = [](const clap_output_events_t* list, const clap_event_header_t* e) -> bool
     {
         auto* self = static_cast<OutEvents*>(list->ctx);
-        ++self->count;
-        if (e && e->space_id == CLAP_CORE_EVENT_SPACE_ID && e->type == CLAP_EVENT_PARAM_VALUE &&
-            e->size >= sizeof(clap_event_param_value_t) && self->params.size() < 4096)
+        if (! e || e->space_id != CLAP_CORE_EVENT_SPACE_ID || self->items.size() >= 4096)
+            return true;
+        if (e->type == CLAP_EVENT_PARAM_VALUE && e->size >= sizeof(clap_event_param_value_t))
         {
             const auto* p = reinterpret_cast<const clap_event_param_value_t*>(e);
-            self->params.emplace_back(p->param_id, p->value);
+            self->items.push_back({e->type, p->param_id, p->value});
         }
+        else if ((e->type == CLAP_EVENT_PARAM_GESTURE_BEGIN || e->type == CLAP_EVENT_PARAM_GESTURE_END) &&
+                 e->size >= sizeof(clap_event_param_gesture_t))
+            self->items.push_back({e->type, reinterpret_cast<const clap_event_param_gesture_t*>(e)->param_id, 0});
         return true;
     };
 }
@@ -514,7 +513,12 @@ bool readPorts(const clap_plugin_t* plugin, Ports& ports)
         {
             clap_audio_port_info_t info{};
             if (! ext->get(plugin, i, input, &info))
+            {
+                // Keep the index: buffer k is port k (CLAP). A port it cannot describe gets no channels.
+                ++ports.failedGets;
+                (input ? ports.in : ports.out).push_back({CLAP_INVALID_ID, 0, 0, "(get failed)"});
                 continue;
+            }
             PortInfo p;
             p.id = info.id;
             p.channels = std::min<uint32_t>(info.channel_count, 64);
@@ -586,8 +590,32 @@ IStream::IStream(std::vector<uint8_t> bytes, std::size_t maxChunk) : data_(std::
 
 // ---- params-v1 ----------------------------------------------------------------------------------------------------
 
+namespace
+{
+// The "C" locale for this thread while it lives: a plug-in may have set another (a decimal comma) with setlocale.
+class CLocale
+{
+  public:
+    CLocale() : c_(newlocale(LC_ALL_MASK, "C", static_cast<locale_t>(nullptr))), old_(c_ ? uselocale(c_) : nullptr) {}
+    ~CLocale()
+    {
+        if (c_)
+        {
+            uselocale(old_);
+            freelocale(c_);
+        }
+    }
+    CLocale(const CLocale&) = delete;
+    CLocale& operator=(const CLocale&) = delete;
+
+  private:
+    locale_t c_, old_;
+};
+} // namespace
+
 std::string writeParamsV1(const std::vector<std::pair<clap_id, double>>& values)
 {
+    const CLocale c;
     std::string out = "params-v1:[";
     bool first = true;
     for (const auto& [id, v] : values)
@@ -663,11 +691,10 @@ struct Json
 };
 } // namespace
 
-bool readParamsV1(const std::string& text, std::vector<std::pair<clap_id, double>>& values, std::string& error,
-                  uint32_t* skippedIds)
+bool readParamsV1(const std::string& text, std::vector<std::pair<clap_id, double>>& values, std::string& error)
 {
+    const CLocale c;
     values.clear();
-    uint32_t skipped = 0;
     static const char prefix[] = "params-v1:";
     if (text.compare(0, sizeof prefix - 1, prefix) != 0)
     {
@@ -692,8 +719,6 @@ bool readParamsV1(const std::string& text, std::vector<std::pair<clap_id, double
             }
             if (id >= 0 && id <= 4294967294.0 && std::floor(id) == id)
                 values.emplace_back(static_cast<clap_id>(id), v);
-            else
-                ++skipped;
         } while (j.eat(','));
         if (! j.eat(']'))
         {
@@ -707,8 +732,6 @@ bool readParamsV1(const std::string& text, std::vector<std::pair<clap_id, double
         error = "text after the array";
         return false;
     }
-    if (skippedIds)
-        *skippedIds = skipped;
     return true;
 }
 

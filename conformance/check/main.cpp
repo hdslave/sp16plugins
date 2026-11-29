@@ -3,9 +3,10 @@
 // sixteen-check: checks a .clap against the SIXTEEN CLAP plug-in standard (SPEC.md).
 //
 //   sixteen-check [--unit] [options] <file.clap>
+//   sixteen-check --zip <release.zip>
 //
 // Each group of checks runs in its own child process, which loads the library, calls clap_entry.init once, runs the
-// group and calls deinit: a plug-in that crashes or hangs fails that group and the others still run.
+// group and calls deinit: a plug-in that crashes, hangs or exits fails that group and the others still run.
 #include "check.h"
 #include "elf_check.h"
 
@@ -31,7 +32,7 @@ const char* const kVersion = "0.2.0";
 
 struct Options
 {
-    std::string path;
+    std::string path, zip;
     bool unit = false, elfOnly = false, fork = true, verbose = false, quiet = false;
     std::set<std::string> plugins, groups;
     int jobs = 1;
@@ -110,13 +111,17 @@ void runInSession(Session& s, const Job& job)
     }
 }
 
+// The child reports 'G' when its checks are done and 'E' when the library is closed; the parent takes a missing
+// marker as a crash, so a plug-in that calls exit() does not leave half a group passing.
 int childMain(const Options& o, const Job& job, int fd)
 {
     Reporter rep(fd);
     Session s(o.path, rep, o.verbose);
     if (s.open())
         runInSession(s, job);
+    rep.marker('G');
     s.finish();
+    rep.marker('E');
     return 0;
 }
 
@@ -215,6 +220,8 @@ int usage()
 {
     std::fprintf(stderr,
                  "usage: sixteen-check [options] <file.clap>\n"
+                 "       sixteen-check --zip <release.zip>\n"
+                 "  --zip FILE             check a release ZIP's layout (SPEC 2.5)\n"
                  "  --unit                 also check the binary for the unit (SPEC 1.2, 1.3)\n"
                  "  --elf-only             only the binary checks (implies --unit), for a host that cannot load the file\n"
                  "  --plugin ID            check only this plug-in (repeatable)\n"
@@ -223,7 +230,7 @@ int usage()
                  "  --timeout SECONDS      per check process (default 600)\n"
                  "  --no-fork              run everything in this process (a crash ends the run)\n"
                  "  --expect-fail S1,S2    succeed only if exactly these SPEC sections fail (the kit's self-tests)\n"
-                 "  --expect-warn S1,S2    and only if these sections have warnings\n"
+                 "  --expect-warn S1,S2    and only if at least these sections have warnings\n"
                  "  --verbose              print the plug-in's log; --quiet: print only FAIL and WARN lines\n");
     return 2;
 }
@@ -286,6 +293,8 @@ int main(int argc, char** argv)
             o.unit = o.elfOnly = true;
         else if (a == "--plugin")
             o.plugins.insert(value());
+        else if (a == "--zip")
+            o.zip = value();
         else if (a == "--only")
             o.groups = splitList(value());
         else if (a == "-j")
@@ -322,7 +331,7 @@ int main(int argc, char** argv)
         else
             return usage();
     }
-    if (o.path.empty() || o.timeout <= 0)
+    if ((o.path.empty() && o.zip.empty()) || o.timeout <= 0)
         return usage();
     for (const auto& g : o.groups)
         if (std::none_of(std::begin(kGroups), std::end(kGroups), [&](const Group& k) { return g == k.name; }))
@@ -331,10 +340,18 @@ int main(int argc, char** argv)
             return usage();
         }
 
-    std::printf("sixteen-check %s (SIXTEEN CLAP standard 0.2)\nfile: %s\n", kVersion, o.path.c_str());
+    std::printf("sixteen-check %s (SIXTEEN CLAP standard 0.2)\n", kVersion);
     Printed printed;
+    if (! o.zip.empty())
+    {
+        std::printf("\nrelease ZIP %s (SPEC 2.5)\n", o.zip.c_str());
+        for (const auto& f : checkReleaseZip(o.zip))
+            printResult(o, printed, f.status, f.section, f.message);
+    }
+    if (! o.path.empty())
+        std::printf("\nfile: %s\n", o.path.c_str());
     ElfReport elf;
-    if (o.unit)
+    if (o.unit && ! o.path.empty())
     {
         elf = checkUnitBinary(o.path);
         std::printf("\nbinary for the unit (SPEC 1.2, 1.3)\n");
@@ -350,8 +367,17 @@ int main(int argc, char** argv)
 
     auto collect = [&](const Job& job, const std::string& output) {
         std::vector<Line> results;
+        std::string stage;
+        bool checked = false, closed = false;
         for (const auto& l : parse(output))
         {
+            if (l.f[0] == "S" && l.f.size() >= 2)
+                stage = l.f[1];
+            else if (l.f[0] == "M" && l.f.size() >= 2)
+            {
+                checked = checked || l.f[1] == "G";
+                closed = closed || l.f[1] == "E";
+            }
             if (l.f[0] == "P" && l.f.size() >= 4 && ! job.group)
                 plugins.push_back({l.f[1], l.f[2], l.f[3]});
             else if (l.f[0] == "R" && l.f.size() >= 5)
@@ -363,17 +389,25 @@ int main(int argc, char** argv)
                 hostCounts[key] += static_cast<uint32_t>(std::strtoul(l.f[4].c_str(), nullptr, 10));
             }
         }
-        if (! job.crash.empty())
+        if (o.fork && (! closed || ! job.crash.empty()))
         {
+            const std::string what = job.crash.empty() ? "the check process ended early (exit status 0: did the plug-in "
+                                                         "call exit?)"
+                                                       : job.crash;
+            const std::string checks = job.group ? std::string("the ") + job.group->name + " checks" : "loading";
             Line l;
-            l.f = {"R", "FAIL", job.group ? job.group->section : "1.1", job.plugin,
-                   job.crash + (job.group ? std::string(" during the ") + job.group->name + " checks" : " while loading")};
+            if (! checked) // during the checks: the section being checked
+                l.f = {"R", "FAIL", ! stage.empty() ? stage : job.group ? job.group->section : "1.1", job.plugin,
+                       what + " during " + checks};
+            else // after them: clap_entry.deinit, the library's unloading
+                l.f = {"R", "FAIL", "10.1", job.plugin,
+                       what + " in clap_entry.deinit or while the library was unloaded, after " + checks};
             results.push_back(l);
         }
         return results;
     };
 
-    if (! o.elfOnly)
+    if (! o.elfOnly && ! o.path.empty())
     {
         // Discovery first: which plug-ins the file has.
         std::unique_ptr<Reporter> sharedRep;
@@ -395,6 +429,13 @@ int main(int argc, char** argv)
             sharedRep->lines.clear();
         }
         sections.push_back({"library", collect(discover, discover.output)});
+        for (const auto& want : o.plugins)
+            if (std::none_of(plugins.begin(), plugins.end(), [&](const PluginEntry& p) { return p.id == want; }))
+            {
+                Line l;
+                l.f = {"R", "FAIL", "1.1", want, "the file has no plug-in with this id (--plugin)"};
+                sections.front().second.push_back(l);
+            }
         for (const auto& p : plugins)
         {
             if (! o.plugins.empty() && ! o.plugins.count(p.id))
@@ -441,7 +482,7 @@ int main(int argc, char** argv)
     }
 
     // SPEC 1.2 with the file's ids known: only the conformance plug-in may also export its report function.
-    if (o.unit && elf.elf)
+    if (o.unit && elf.elf && (elf.entry || ! elf.exports.empty())) // without clap_entry the 1.2 FAIL is above
     {
         const bool conformanceIds = ! plugins.empty() && std::all_of(plugins.begin(), plugins.end(), [](const PluginEntry& p) {
             return p.id.rfind(SIXTEEN_CONFORMANCE_ID_PREFIX, 0) == 0;
@@ -457,7 +498,7 @@ int main(int argc, char** argv)
         if (elf.exports.size() > 8)
             list += fmt(", ... (%zu in all)", elf.exports.size());
         std::printf("\nexported symbols (SPEC 1.2)\n");
-        if (elf.exports.empty())
+        if (elf.exports.empty() && elf.entry)
             printResult(o, printed, "PASS", "1.2", "exports exactly one symbol, clap_entry");
         else if (reportOnly && conformanceIds)
             printResult(o, printed, "PASS", "1.2",
@@ -469,7 +510,7 @@ int main(int argc, char** argv)
                         "read the ids)");
         else
             printResult(o, printed, "FAIL", "1.2",
-                        fmt("exports %zu symbol(s) besides clap_entry: %s", elf.exports.size(), list.c_str()));
+                        fmt("exports %zu symbol(s) other than clap_entry: %s", elf.exports.size(), list.c_str()));
     }
 
     for (const auto& [header, lines] : sections)
@@ -481,7 +522,7 @@ int main(int argc, char** argv)
             printResult(o, printed, l.f[1], l.f[2], (header == "library" && ! l.f[3].empty() ? l.f[3] + ": " : "") + l.f[4]);
     }
 
-    if (! o.elfOnly)
+    if (! o.elfOnly && ! o.path.empty())
     {
         std::printf("\nhost self-test (the conformance plug-in's own report)\n");
         bool any = false;

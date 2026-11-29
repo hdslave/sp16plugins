@@ -105,9 +105,17 @@ std::string diffText(const Diff& d)
     return d.identical ? "bit-identical" : fmt("largest difference %.3g at %s", d.maxAbs, seconds(d.at).c_str());
 }
 
-// PASS when b matches a; `mismatch` (FAIL) when not, unless two fresh renders of the reference differ too (then WARN).
+struct Judge
+{
+    Status mismatch = Status::Fail;
+    double failAbove = 0; // > 0: a difference up to this is a warning, a larger one `mismatch` (SPEC 3.2, 11.6)
+};
+
+// PASS when b matches a. Otherwise `mismatch`, unless two fresh renders of the reference already differ
+// (randomness per instance): then b still fails when it differs clearly more than they do, sample by sample or in
+// level (RMS over 1024 frames), and is not judged (WARN) when it does not.
 void judgeSame(Session& s, const char* section, const std::string& id, const std::string& what, const Audio& a,
-               const Audio& b, const std::function<bool(Audio&)>& again, Status mismatch = Status::Fail)
+               const Audio& b, const std::function<bool(Audio&)>& again, Judge j = {})
 {
     const Diff d = compare(a, b);
     if (d.maxAbs <= kSameTolerance)
@@ -116,14 +124,46 @@ void judgeSame(Session& s, const char* section, const std::string& id, const std
         return;
     }
     Audio a2;
-    if (again && again(a2) && compare(a, a2).maxAbs > kSameTolerance)
+    if (again && again(a2))
     {
-        add(s, Status::Warn, section, id,
-            what + ": not judged, two fresh instances given the same input already differ (" +
-                diffText(compare(a, a2)) + ")");
-        return;
+        const Diff noise = compare(a, a2);
+        if (noise.maxAbs > kSameTolerance)
+        {
+            const Diff level = compareLevels(a, b), levelNoise = compareLevels(a, a2);
+            const bool samples = d.maxAbs > 4 * noise.maxAbs && d.maxAbs > kClearDifference;
+            const bool levels = level.maxAbs > 4 * levelNoise.maxAbs && level.maxAbs > kClearDifference;
+            if (samples || levels)
+                add(s, j.mismatch, section, id,
+                    what + fmt(": two fresh instances differ (%.3g, level %.3g), but this differs clearly more "
+                               "(%.3g at %s, level %.3g at %s)",
+                               noise.maxAbs, levelNoise.maxAbs, d.maxAbs, seconds(d.at).c_str(), level.maxAbs,
+                               seconds(level.at).c_str()));
+            else
+                add(s, Status::Warn, section, id,
+                    what + ": not judged, two fresh instances given the same input already differ (" + diffText(noise) +
+                        ")");
+            return;
+        }
     }
-    add(s, mismatch, section, id, what + ": " + diffText(d) + fmt(" (tolerance %g)", kSameTolerance));
+    const bool clear = j.failAbove <= 0 || d.maxAbs > j.failAbove;
+    add(s, clear ? j.mismatch : Status::Warn, section, id,
+        what + ": " + diffText(d) + fmt(" (tolerance %g", kSameTolerance) +
+            (j.failAbove > 0 && ! clear ? fmt("; a warning up to %g)", j.failAbove) : std::string(")")));
+}
+
+// Whether a render is quiet from frame q on for longer than its last 0.25 s, which the host's final choke silences.
+bool quietBeforeEnd(const Audio& a, uint64_t q)
+{
+    return q + frames(0.25) <= a.l.size();
+}
+
+// Whether the sound ends after an off at frame `off`: quiet before the end of the render, or quieter 0.5 to 1 s after
+// the off than just before it.
+bool releases(const Audio& a, uint64_t off, double thr)
+{
+    if (quietBeforeEnd(a, quietFrom(a, thr, off)))
+        return true;
+    return peak(a, off + frames(0.5), off + frames(1.0)) < peak(a, off > frames(0.1) ? off - frames(0.1) : 0, off);
 }
 
 bool isReverseDomain(const std::string& id)
@@ -146,6 +186,389 @@ bool isReverseDomain(const std::string& id)
 std::string versionText(const clap_version_t& v)
 {
     return fmt("%u.%u.%u", v.major, v.minor, v.revision);
+}
+
+// The state of one instance, saved (main thread). False when it has no clap.state or save fails.
+bool saveState(Instance& in, std::vector<uint8_t>& bytes, std::size_t chunk = SIZE_MAX)
+{
+    const auto* st = in.ext<clap_plugin_state_t>(CLAP_EXT_STATE);
+    kit::OStream o(chunk);
+    if (! st || ! st->save || ! st->save(in.plugin(), o.clap()))
+        return false;
+    bytes = o.data;
+    return true;
+}
+
+// Loads a state and lets the plug-in finish the load (on_main_thread, its own threads) before anything else.
+bool loadState(Instance& in, const std::vector<uint8_t>& bytes, std::size_t chunk = SIZE_MAX)
+{
+    const auto* st = in.ext<clap_plugin_state_t>(CLAP_EXT_STATE);
+    kit::IStream i(bytes, chunk);
+    const bool ok = st && st->load && st->load(in.plugin(), i.clap());
+    in.settle();
+    return ok;
+}
+
+// ---- Bundled presets (SPEC 8.1) -------------------------------------------------------------------------------
+
+struct FoundPreset
+{
+    std::string name, key;
+    std::vector<std::string> pluginIds; // clap ids only
+    bool namesAny = false;
+};
+
+struct Indexer
+{
+    std::vector<clap_preset_discovery_location_t> locations;
+    std::vector<std::string> names;
+    std::vector<bool> hasPath;
+};
+
+struct Receiver
+{
+    std::vector<FoundPreset> presets;
+    std::string error;
+};
+
+// The presets of the file's PLUGIN locations. `report` gets what is wrong with the providers (nothing when null).
+std::vector<FoundPreset> discoverPresets(Session& s, const std::string& id,
+                                         const std::function<void(Status, const std::string&)>& report)
+{
+    const auto note = [&](Status st, const std::string& text) {
+        if (report)
+            report(st, text);
+    };
+    std::vector<FoundPreset> found;
+    const auto* factory = s.lib.presetFactory();
+    const uint32_t providers = factory && factory->count && factory->get_descriptor && factory->create
+                                   ? factory->count(factory)
+                                   : 0;
+    for (uint32_t i = 0; i < providers; ++i)
+    {
+        const auto* d = factory->get_descriptor(factory, i);
+        if (! d || ! d->id)
+        {
+            note(Status::Fail, fmt("preset provider %u has no descriptor", i));
+            continue;
+        }
+        Indexer idx;
+        clap_preset_discovery_indexer_t indexer{};
+        indexer.clap_version = CLAP_VERSION;
+        indexer.name = "sixteen-check";
+        indexer.vendor = "sixteen-clap";
+        indexer.url = "";
+        indexer.version = "0.2.0";
+        indexer.indexer_data = &idx;
+        indexer.declare_filetype = [](const clap_preset_discovery_indexer_t*, const clap_preset_discovery_filetype_t* t) {
+            return t != nullptr;
+        };
+        indexer.declare_location = [](const clap_preset_discovery_indexer_t* self, const clap_preset_discovery_location_t* l) {
+            if (! l)
+                return false;
+            auto& x = *static_cast<Indexer*>(self->indexer_data);
+            x.locations.push_back(*l);
+            x.names.push_back(l->name ? l->name : "");
+            x.hasPath.push_back(l->location != nullptr);
+            return true;
+        };
+        indexer.declare_soundpack = [](const clap_preset_discovery_indexer_t*, const clap_preset_discovery_soundpack_t* p) {
+            return p != nullptr;
+        };
+        indexer.get_extension = [](const clap_preset_discovery_indexer_t*, const char*) -> const void* { return nullptr; };
+        const auto* provider = factory->create(factory, &indexer, d->id);
+        if (! provider || ! provider->init || ! provider->get_metadata || ! provider->destroy)
+        {
+            note(Status::Fail, fmt("preset provider %s could not be created (or lacks init, get_metadata or destroy)", d->id));
+            if (provider && provider->destroy)
+                provider->destroy(provider);
+            continue;
+        }
+        if (! provider->init(provider))
+        {
+            note(Status::Fail, fmt("preset provider %s: init returned false", d->id));
+            provider->destroy(provider);
+            continue;
+        }
+        for (std::size_t k = 0; k < idx.locations.size(); ++k)
+        {
+            const auto& l = idx.locations[k];
+            if (l.kind == CLAP_PRESET_DISCOVERY_LOCATION_FILE)
+            {
+                note(Status::Info, fmt("provider %s declares a FILE location \"%s\" (SPEC 8.1: a host MAY support it; not "
+                                       "checked)",
+                                       d->id, idx.names[k].c_str()));
+                continue;
+            }
+            if (l.kind != CLAP_PRESET_DISCOVERY_LOCATION_PLUGIN)
+                continue;
+            if (idx.hasPath[k])
+                note(Status::Fail,
+                     fmt("provider %s: a PLUGIN location with a location string (CLAP: null for PLUGIN)", d->id));
+            Receiver r;
+            clap_preset_discovery_metadata_receiver_t rec{};
+            rec.receiver_data = &r;
+            rec.on_error = [](const clap_preset_discovery_metadata_receiver_t* self, int32_t, const char* msg) {
+                static_cast<Receiver*>(self->receiver_data)->error = msg ? msg : "error";
+            };
+            rec.begin_preset = [](const clap_preset_discovery_metadata_receiver_t* self, const char* name, const char* key) {
+                static_cast<Receiver*>(self->receiver_data)->presets.push_back({name ? name : "", key ? key : "", {}, false});
+                return true;
+            };
+            rec.add_plugin_id = [](const clap_preset_discovery_metadata_receiver_t* self, const clap_universal_plugin_id_t* pid) {
+                auto& list = static_cast<Receiver*>(self->receiver_data)->presets;
+                if (list.empty() || ! pid)
+                    return;
+                list.back().namesAny = true;
+                if (pid->abi && pid->id && std::strcmp(pid->abi, "clap") == 0)
+                    list.back().pluginIds.push_back(pid->id);
+            };
+            rec.set_soundpack_id = [](const clap_preset_discovery_metadata_receiver_t*, const char*) {};
+            rec.set_flags = [](const clap_preset_discovery_metadata_receiver_t*, uint32_t) {};
+            rec.add_creator = [](const clap_preset_discovery_metadata_receiver_t*, const char*) {};
+            rec.set_description = [](const clap_preset_discovery_metadata_receiver_t*, const char*) {};
+            rec.set_timestamps = [](const clap_preset_discovery_metadata_receiver_t*, clap_timestamp, clap_timestamp) {};
+            rec.add_feature = [](const clap_preset_discovery_metadata_receiver_t*, const char*) {};
+            rec.add_extra_info = [](const clap_preset_discovery_metadata_receiver_t*, const char*, const char*) {};
+            if (! provider->get_metadata(provider, CLAP_PRESET_DISCOVERY_LOCATION_PLUGIN, nullptr, &rec))
+                note(Status::Fail, fmt("provider %s: get_metadata(PLUGIN) returned false", d->id));
+            if (! r.error.empty())
+                note(Status::Warn, fmt("provider %s reported an error: %s", d->id, r.error.c_str()));
+            found.insert(found.end(), r.presets.begin(), r.presets.end());
+        }
+        provider->destroy(provider);
+    }
+    return found;
+}
+
+// SPEC 8.1: a host lists the presets that name this plug-in, and in a file with a single plug-in those that name none.
+std::vector<FoundPreset> listed(Session& s, const std::string& id, const std::vector<FoundPreset>& found, int* named = nullptr,
+                                int* none = nullptr, int* other = nullptr)
+{
+    const auto* plugins = s.lib.pluginFactory();
+    const bool single = plugins && plugins->get_plugin_count && plugins->get_plugin_count(plugins) == 1;
+    std::vector<FoundPreset> out;
+    int n = 0, z = 0, o = 0;
+    for (const auto& p : found)
+    {
+        if (std::find(p.pluginIds.begin(), p.pluginIds.end(), id) != p.pluginIds.end())
+            ++n;
+        else if (! p.namesAny)
+        {
+            ++z;
+            if (! single)
+                continue;
+        }
+        else
+        {
+            ++o;
+            continue;
+        }
+        out.push_back(p);
+    }
+    if (named)
+        *named = n, *none = z, *other = o;
+    return out;
+}
+
+// Loads one of its own presets and lets the plug-in finish the load. False when from_location fails or reports an
+// error through clap_host_preset_load.on_error (SPEC 8.1).
+bool loadPreset(Instance& in, const std::string& key, std::string* why = nullptr, bool settle = true)
+{
+    const auto* l = in.ext<clap_plugin_preset_load_t>(CLAP_EXT_PRESET_LOAD, CLAP_EXT_PRESET_LOAD_COMPAT);
+    if (! l || ! l->from_location)
+    {
+        if (why)
+            *why = "no clap.preset-load from_location";
+        return false;
+    }
+    in.host().presetErrors = 0;
+    const bool ok = l->from_location(in.plugin(), CLAP_PRESET_DISCOVERY_LOCATION_PLUGIN, nullptr, key.c_str());
+    if (settle)
+        in.settle();
+    else
+        in.pump();
+    if (! ok)
+    {
+        if (why)
+            *why = "from_location returned false";
+        return false;
+    }
+    if (in.host().presetErrors.load() > 0)
+    {
+        if (why)
+            *why = "from_location returned true but the plug-in reported an error (clap_host_preset_load.on_error)";
+        return false;
+    }
+    return true;
+}
+
+// ---- The screen (SPEC 9) --------------------------------------------------------------------------------------
+
+constexpr uint32_t kSentinelA = 0x13579BDFu, kSentinelB = 0x2468ACE0u, kCanary = 0xC0FFEE11u;
+
+struct Surface
+{
+    uint16_t w, h, stride;
+    std::vector<uint32_t> px; // stride * (h + 2): two guard rows
+    Surface(uint16_t width, uint16_t height) : w(width), h(height), stride(static_cast<uint16_t>(width + 8))
+    {
+        px.assign(static_cast<std::size_t>(stride) * (h + 2u), kCanary);
+        for (int y = 0; y < h; ++y)
+            for (int x = 0; x < w; ++x)
+                at(x, y) = (x + y) & 1 ? kSentinelA : kSentinelB;
+    }
+    uint32_t& at(int x, int y) { return px[static_cast<std::size_t>(y) * stride + static_cast<std::size_t>(x)]; }
+    std::size_t unpainted() const
+    {
+        std::size_t n = 0;
+        for (int y = 0; y < h; ++y)
+            for (int x = 0; x < w; ++x)
+            {
+                const uint32_t v = px[static_cast<std::size_t>(y) * stride + static_cast<std::size_t>(x)];
+                n += v == ((x + y) & 1 ? kSentinelA : kSentinelB) ? 1 : 0;
+            }
+        return n;
+    }
+    // Pixels written outside the canvas: in the row padding (x >= width inside the stride), or past the last row.
+    void outside(bool& padding, bool& past) const
+    {
+        padding = past = false;
+        for (std::size_t i = 0; i < px.size(); ++i)
+        {
+            const std::size_t x = i % stride, y = i / stride;
+            if ((x >= w || y >= h) && px[i] != kCanary)
+                (y >= h ? past : padding) = true;
+        }
+        for (std::size_t i = static_cast<std::size_t>(stride) * h; i < px.size(); ++i)
+            past = past || px[i] != kCanary;
+    }
+};
+
+// Reports writes outside the canvas: past the last row fails (the surface ends there); the row padding a host allots
+// is not the plug-in's to paint, a warning (SPEC 9.4).
+bool checkOutside(Session& s, const std::string& id, const char* section, const std::string& what, Surface& sf,
+                  bool& paddingWarned)
+{
+    bool padding, past;
+    sf.outside(padding, past);
+    if (padding && ! paddingWarned)
+    {
+        add(s, Status::Warn, "9.4", id, what + ": render wrote into the row padding (x >= width inside the stride)");
+        paddingWarned = true;
+    }
+    if (past)
+        add(s, Status::Fail, section, id, what + ": render wrote past the last row of the canvas");
+    return ! past;
+}
+
+uint32_t nowMs()
+{
+    using namespace std::chrono;
+    return static_cast<uint32_t>(duration_cast<milliseconds>(steady_clock::now().time_since_epoch()).count());
+}
+
+// 14.2 beyond one render: with a host that offers only clap.log and clap.params, open the screen, save and load a
+// state, and load a preset, each also on a full host. A plug-in that uses a host extension without checking the
+// pointer shows here: it fails (or crashes) only with the minimal host.
+void minimalHostExtras(Session& s, const std::string& id)
+{
+    std::vector<std::string> worked, failed;
+    const auto both = [&](const std::string& what, const std::function<bool(Instance&)>& op) {
+        auto full = make(s, id);
+        auto bare = make(s, id, kit::Host::Offer::LogAndParams);
+        if (! full || ! bare || ! op(*full))
+            return; // the full host's own failure is for the other groups to report
+        (op(*bare) ? worked : failed).push_back(what);
+    };
+    const auto openScreen = [](Instance& in) {
+        const void* p = in.plugin();
+        if (const auto* scr = in.ext<sixteen_plugin_screen_t>(SIXTEEN_EXT_SCREEN))
+        {
+            if (scr->struct_size < sizeof(sixteen_plugin_screen_t) || ! scr->render)
+                return false;
+            uint16_t w = SIXTEEN_SCREEN_DEFAULT_WIDTH, h = SIXTEEN_SCREEN_DEFAULT_HEIGHT;
+            if (scr->preferred_size && scr->preferred_size(p, &w, &h))
+            {
+                w = static_cast<uint16_t>(std::clamp<int>(w, 32, SIXTEEN_SCREEN_DEFAULT_WIDTH));
+                h = static_cast<uint16_t>(std::clamp<int>(h, 32, SIXTEEN_SCREEN_DEFAULT_HEIGHT));
+            }
+            Surface sf(w, h);
+            sixteen_screen_surface_t surface{sizeof surface, SIXTEEN_SCREEN_VERSION, sf.px.data(), w, h, sf.stride, 0, nowMs()};
+            sixteen_screen_rect_t rects[SIXTEEN_SCREEN_MAX_DIRTY];
+            if (scr->on_open)
+                scr->on_open(p, w, h);
+            scr->render(p, &surface, true, rects, SIXTEEN_SCREEN_MAX_DIRTY);
+            const bool touched = scr->touch && scr->touch(p, SIXTEEN_TOUCH_DOWN, w / 4, h * 3 / 4);
+            if (scr->touch)
+                scr->touch(p, SIXTEEN_TOUCH_UP, w / 4, h * 3 / 4);
+            const bool turned = scr->selector_turn && scr->selector_turn(p, 1);
+            in.pump();
+            if (touched || turned || in.host().redrawPending.exchange(false))
+                scr->render(p, &surface, false, rects, SIXTEEN_SCREEN_MAX_DIRTY);
+            if (scr->on_close)
+                scr->on_close(p);
+            return true;
+        }
+        if (const auto* v1 = in.ext<sixteen_plugin_screen_v1_t>(SIXTEEN_EXT_SCREEN_V1))
+        {
+            if (! v1->render)
+                return false;
+            Surface sf(SIXTEEN_SCREEN_V1_WIDTH, SIXTEEN_SCREEN_V1_HEIGHT);
+            sixteen_screen_surface_v1_t surface{sf.px.data(), sf.w, sf.h, sf.stride, nowMs()};
+            if (v1->on_open)
+                v1->on_open(p);
+            v1->render(p, &surface, true);
+            if (v1->touch)
+            {
+                v1->touch(p, SIXTEEN_TOUCH_V1_DOWN, sf.w / 4, sf.h * 3 / 4);
+                v1->touch(p, SIXTEEN_TOUCH_V1_UP, sf.w / 4, sf.h * 3 / 4);
+            }
+            if (v1->selector_turn)
+                v1->selector_turn(p, 1);
+            in.pump();
+            v1->render(p, &surface, false);
+            if (v1->on_close)
+                v1->on_close(p);
+            return true;
+        }
+        return false;
+    };
+    s.out.stage("14.2");
+    both("its screen", openScreen);
+    both("a state saved and loaded", [](Instance& in) {
+        std::vector<uint8_t> bytes;
+        return saveState(in, bytes) && loadState(in, bytes);
+    });
+    const auto presets = listed(s, id, discoverPresets(s, id, {}));
+    if (! presets.empty() && ! presets.front().key.empty())
+        both("a preset loaded", [&](Instance& in) { return loadPreset(in, presets.front().key); });
+    std::string list;
+    for (const auto& w : failed)
+        list += (list.empty() ? "" : ", ") + w;
+    if (! failed.empty())
+        add(s, Status::Fail, "14.2", id, "with a host that offers only clap.log and clap.params, " + list +
+                                             " fails where it works with a full host (SPEC 14.2: check each host "
+                                             "extension pointer)");
+    list.clear();
+    for (const auto& w : worked)
+        list += (list.empty() ? "" : ", ") + w;
+    if (! worked.empty())
+        add(s, Status::Pass, "14.2", id, "with a host that offers only clap.log and clap.params: " + list + " work");
+}
+
+bool samePorts(const Instance& a, const Instance& b)
+{
+    const auto same = [](const std::vector<kit::PortInfo>& x, const std::vector<kit::PortInfo>& y) {
+        if (x.size() != y.size())
+            return false;
+        for (std::size_t i = 0; i < x.size(); ++i)
+            if (x[i].channels != y[i].channels || x[i].flags != y[i].flags)
+                return false;
+        return true;
+    };
+    return a.dialect == b.dialect && a.notePort == b.notePort && a.legacyNotes == b.legacyNotes &&
+           same(a.ports.in, b.ports.in) && same(a.ports.out, b.ports.out);
 }
 } // namespace
 
@@ -210,6 +633,7 @@ void groupDiscover(Session& s)
 
 void groupBasics(Session& s, const std::string& id)
 {
+    s.out.stage("3");
     auto in = make(s, id);
     if (! in)
         return;
@@ -225,6 +649,10 @@ void groupBasics(Session& s, const std::string& id)
     const char* outSection = in->role == Role::Effect ? "3.5" : "3.4";
     if (! in->hasPorts)
         add(s, Status::Fail, "3.3", id, "no clap.audio-ports (SPEC 3.3: MUST); checked with a legacy stereo fallback");
+    else if (ports.failedGets)
+        add(s, Status::Fail, "3.3", id,
+            fmt("audio-ports.get returned false for %u port(s) below its count (checked as ports without channels)",
+                ports.failedGets));
     else
         add(s, Status::Pass, "3.3", id, "clap.audio-ports; the main ports are IS_MAIN, else port 0");
     if (ports.out.empty())
@@ -277,9 +705,11 @@ void groupBasics(Session& s, const std::string& id)
     std::set<clap_id> ids;
     if (! pext)
         add(s, Status::Info, "6.1", id, "no clap.params");
+    else if (! pext->count || ! pext->get_info || ! pext->get_value)
+        add(s, Status::Fail, "6.1", id, "clap.params without count, get_info or get_value");
     else
     {
-        const uint32_t n = pext->count ? pext->count(in->plugin()) : 0;
+        const uint32_t n = pext->count(in->plugin());
         int bad = 0;
         for (uint32_t i = 0; i < n && i < 100000; ++i)
         {
@@ -305,7 +735,7 @@ void groupBasics(Session& s, const std::string& id)
                 ++bad;
             }
             double v = 0;
-            if (! pext->get_value || ! pext->get_value(in->plugin(), info.id, &v))
+            if (! pext->get_value(in->plugin(), info.id, &v))
             {
                 add(s, Status::Fail, "6.1", id, fmt("params.get_value(%u) returned false", info.id));
                 ++bad;
@@ -401,12 +831,11 @@ void groupBasics(Session& s, const std::string& id)
     in.reset();
 
     // A plain render with the full host.
-    Audio a;
     if (auto i2 = make(s, id))
     {
-        a = render(*i2, basic(*i2, 1.0));
+        const Audio a = render(*i2, basic(*i2, 1.0));
         if (a.error)
-            add(s, Status::Fail, "3.2", id, a.errorText);
+            add(s, Status::Fail, a.errorSection, id, a.errorText);
         else if (a.nonFinite)
             add(s, Status::Fail, "3", id, "output is not finite (NaN or infinity) at " + seconds(a.nonFiniteAt));
         else
@@ -415,57 +844,84 @@ void groupBasics(Session& s, const std::string& id)
 
     // 14.2: a host that offers only clap.log and clap.params; 14.3: other host name, vendor, url and version strings.
     const Scenario plain = in2Scenario(s, id);
-    Audio full, bare, strings;
+    Audio full, strings;
     if (renderFresh(s, id, plain, {}, full, "14.2"))
     {
         const auto again = [&](Audio& o) { return renderFresh(s, id, plain, {}, o, "14.2"); };
-        if (renderFresh(s, id, plain, {}, bare, "14.2", {}, kit::Host::Offer::LogAndParams))
-            judgeSame(s, "14.2", id, "with a host that offers only clap.log and clap.params it sounds the same", full,
-                      bare, again);
+        s.out.stage("14.2");
+        auto ref = make(s, id);
+        auto bare = make(s, id, kit::Host::Offer::LogAndParams);
+        if (ref && bare)
+        {
+            const bool same = samePorts(*ref, *bare);
+            ref.reset();
+            const Audio b = render(*bare, plain);
+            bare.reset();
+            if (b.error)
+                add(s, Status::Fail, "14.2", id, "with a host that offers only clap.log and clap.params: " + b.errorText);
+            else if (b.nonFinite)
+                add(s, Status::Fail, "14.2", id, "with a host that offers only clap.log and clap.params the output is not "
+                                                 "finite at " + seconds(b.nonFiniteAt));
+            else if (! same) // a plug-in may adapt its ports to the host's extensions; then only "it renders" is judged
+                add(s, Status::Info, "14.2", id,
+                    "with a host that offers only clap.log and clap.params it offers other audio or note ports (or "
+                    "another note dialect): it renders, the sound is not compared");
+            else
+                judgeSame(s, "14.2", id, "with a host that offers only clap.log and clap.params it sounds the same", full,
+                          b, again);
+        }
+        minimalHostExtras(s, id);
+        s.out.stage("14.3");
         if (renderFresh(s, id, plain, {}, strings, "14.3", {}, kit::Host::Offer::OtherStrings))
             judgeSame(s, "14.3", id, "with other host name, vendor, url and version strings it sounds the same", full,
                       strings, again);
     }
 
-    // 3.7: any number of instances, never activated, state-only, destroyed and made again from state at any time.
+    // 3.7: any number of instances, never activated, state-only, destroyed and made again from state at any time,
+    // and two processed block by block in turn on one audio thread, each as it sounds alone.
+    s.out.stage("3.7");
     {
         std::vector<std::unique_ptr<Instance>> many;
         for (int i = 0; i < 6; ++i)
             if (auto x = make(s, id))
                 many.push_back(std::move(x));
         bool ok = many.size() == 6;
-        std::vector<uint8_t> saved;
+        std::unique_ptr<Instance> again;
+        Scenario sc;
         if (ok)
         {
-            const Scenario sc = basic(*many[0], 0.3);
+            sc = basic(*many[0], 0.5);
             ok = ! render(*many[0], sc, {Blocks{}, false, true}).error; // stays active while the others come and go
-            if (const auto* st = many[1]->ext<clap_plugin_state_t>(CLAP_EXT_STATE)) // a state-only instance
-            {
-                kit::OStream o;
-                ok = st->save(many[1]->plugin(), o.clap()) && ok;
-                saved = o.data;
-                kit::IStream i(saved);
-                ok = st->load(many[1]->plugin(), i.clap()) && ok;
-            }
+            std::vector<uint8_t> saved;
+            const bool hasState = many[1]->ext<clap_plugin_state_t>(CLAP_EXT_STATE) != nullptr;
+            if (hasState) // a state-only instance
+                ok = saveState(*many[1], saved) && loadState(*many[1], saved) && ok;
             many[2].reset(); // destroyed, never activated
-            if (auto again = make(s, id))
-            {
-                if (const auto* st = again->ext<clap_plugin_state_t>(CLAP_EXT_STATE))
-                {
-                    kit::IStream i(saved);
-                    ok = st->load(again->plugin(), i.clap()) && ok;
-                }
-                ok = ! render(*again, sc, {}).error && ok;
-            }
-            else
-                ok = false;
-            ok = ! render(*many[3], sc, {}).error && ok;
+            again = make(s, id);
+            if (again && hasState)
+                ok = loadState(*again, saved) && ok;
+            ok = ok && again && ! render(*many[3], sc).error;
             many[0]->deactivate();
         }
+        Audio solo;
+        if (ok && renderFresh(s, id, sc, {}, solo, "3.7"))
+        {
+            const auto both = renderTogether({many[0].get(), again.get()}, sc);
+            if (both[0].error || both[1].error)
+                ok = false;
+            else
+            {
+                const Diff d0 = compare(solo, both[0]), d1 = compare(solo, both[1]);
+                judgeSame(s, "3.7", id, "two instances processed block by block in turn sound as one does alone", solo,
+                          d0.maxAbs >= d1.maxAbs ? both[0] : both[1],
+                          [&](Audio& o) { return renderFresh(s, id, sc, {}, o, "3.7"); });
+            }
+        }
         many.clear();
+        again.reset();
         add(s, ok ? Status::Pass : Status::Fail, "3.7", id,
             ok ? "six instances at once: one playing, one state-only, one destroyed unused, one made again from state"
-               : "fails with several instances (never activated, state-only, or made again from state)");
+               : "fails with several instances (never activated, state-only, made again from state, or two processing)");
     }
 }
 
@@ -473,6 +929,7 @@ void groupBasics(Session& s, const std::string& id)
 
 void groupBlocks(Session& s, const std::string& id)
 {
+    s.out.stage("3.2");
     auto probe = make(s, id);
     if (! probe)
         return;
@@ -492,7 +949,7 @@ void groupBlocks(Session& s, const std::string& id)
         sc.signal(0, 0.8);
     if (const auto p = editable(probe->params()))
     {
-        // A host edit at a block start, inside a gesture (SPEC 6.1, 6.4).
+        // A host edit inside a block, inside a gesture (SPEC 6.1, 6.4).
         sc.events.push_back({7000, Ev::GestureBegin, -1, -1, 0, p->id});
         sc.events.push_back({7000, Ev::Param, -1, -1, edited(*p), p->id});
         sc.events.push_back({7040, Ev::GestureEnd, -1, -1, 0, p->id});
@@ -515,8 +972,9 @@ void groupBlocks(Session& s, const std::string& id)
         Audio b;
         if (! renderFresh(s, id, sc, o, b, "3.2"))
             continue;
-        // SPEC 3.2: a plug-in MUST accept 1 to 64 frames and time by frames; a different output is a warning.
-        judgeSame(s, "3.2", id, v.name() + " blocks against 64-frame blocks", a, b, again, Status::Warn);
+        // SPEC 3.2: a plug-in MUST accept 1 to 64 frames and time by frames, so its output does not depend on how a host
+        // splits blocks (within floating-point rounding): a clear difference fails, a small one is a warning.
+        judgeSame(s, "3.2", id, v.name() + " blocks against 64-frame blocks", a, b, again, {Status::Fail, kClearDifference});
     }
 }
 
@@ -524,6 +982,7 @@ void groupBlocks(Session& s, const std::string& id)
 
 void groupNotes(Session& s, const std::string& id)
 {
+    s.out.stage("4");
     auto probe = make(s, id);
     if (! probe)
         return;
@@ -553,6 +1012,7 @@ void groupNotes(Session& s, const std::string& id)
     }
     const double thr = std::max(1e-4, 4 * idlePeak);
 
+    s.out.stage("4.4");
     Scenario one;
     one.playing = false;
     one.length = frames(11.05);
@@ -560,36 +1020,53 @@ void groupNotes(Session& s, const std::string& id)
     Audio a;
     if (! renderFresh(s, id, one, {}, a, "4.4"))
         return;
-    const bool sustains = peak(a, frames(0.95), frames(1.05)) > thr;
-    const uint64_t q = quietFrom(a, thr, frames(1.05));
-    if (q >= a.l.size())
-    {
+    const uint64_t off1 = frames(1.05);
+    const bool sustains = peak(a, frames(0.95), off1) > thr;
+    const uint64_t q = quietFrom(a, thr, off1);
+    const bool quiet = quietBeforeEnd(a, q);
+    const double release = quiet ? static_cast<double>(q - off1) / kRate : 0;
+    if (quiet)
+        add(s, Status::Info, "4", id,
+            fmt("a single note %s while held and is quiet %.3f s after its off%s", sustains ? "sounds" : "has died away",
+                release, dialect));
+    else if (sustains && ! releases(a, off1, thr))
+        add(s, Status::Fail, "4.4", id,
+            fmt("a single note does not end after its off%s: 0.5-1 s after it the level is %.3g, %.3g just before it "
+                "(the release-time checks are skipped; the all-notes-off and choke checks run)",
+                dialect, peak(a, off1 + frames(0.5), off1 + frames(1.0)), peak(a, off1 - frames(0.1), off1)));
+    else
         add(s, Status::Warn, "4.4", id,
-            "a single note is not quiet within 10 s of its off (a long tail or a stuck note?): release checks skipped");
-        return;
-    }
-    const double release = static_cast<double>(q - frames(1.05)) / kRate;
-    add(s, Status::Info, "4", id,
-        fmt("a single note %s while held and is quiet %.3f s after its off%s", sustains ? "sounds" : "has died away", release,
-            dialect));
-    const double slack = release + 0.5;
+            std::string("a single note is not quiet within 10 s of its off") + dialect +
+                " (a long tail?): the release-time checks are skipped");
+    // Notes summed take longer to fall below the threshold than one, and an internal reverb rings with them: twice the
+    // single note's release, plus 0.5 s (2 s when that is unknown).
+    const double slack = quiet ? 2 * release + 0.5 : 2.0;
 
-    // 4.4: an off with -1 releases by key just as an off with the note's id does.
-    if (clap)
+    if (quiet && clap)
     {
+        // 4.4: an off with -1 releases by key just as an off with the note's id does (a plug-in may use the id for
+        // more than the release, so the time to quiet is compared, not the samples).
         Scenario b = one;
         b.events.clear();
         b.on(0.05, 60, -1).off(1.05, 60, -1);
         Audio bb;
         if (renderFresh(s, id, b, {}, bb, "4.4"))
-            judgeSame(s, "4.4", id, "a note with id -1 released by key sounds like one released by its id", a, bb,
-                      [&](Audio& out) { return renderFresh(s, id, one, {}, out, "4.4"); });
+        {
+            const uint64_t qb = quietFrom(bb, thr, off1);
+            const double rb = static_cast<double>(qb - off1) / kRate;
+            const bool ok = quietBeforeEnd(bb, qb) && std::fabs(rb - release) <= 0.05 + 0.25 * release;
+            add(s, ok ? Status::Pass : Status::Fail, "4.4", id,
+                quietBeforeEnd(bb, qb)
+                    ? fmt("a note with id -1 released by key is quiet %.3f s after its off, one released by its id %.3f s", rb,
+                          release)
+                    : std::string("a note with id -1 is not released by an off with its key and id -1"));
+        }
 
         // Two notes of one key, released by id.
         const double off11 = 0.8 + release + 0.4;
         Scenario two;
         two.playing = false;
-        two.length = frames(off11 + release + 1.0);
+        two.length = frames(off11 + slack + 1.0);
         two.on(0.05, 60, 10).on(0.30, 60, 11).off(0.80, 60, 10).off(off11, 60, 11);
         Audio t;
         if (renderFresh(s, id, two, {}, t, "4.4"))
@@ -611,12 +1088,15 @@ void groupNotes(Session& s, const std::string& id)
         }
     }
 
-    // Two notes of one key with -1, one off each.
+    // Two notes of one key with -1, one off each. In CLAP the first off releases both (SPEC 4.4: -1 applies to every
+    // held note of the key); MIDI 1.0 leaves open what one note-off does to two notes of a key, so there both need
+    // only end after the second off.
+    if (quiet)
     {
-        const double off2 = 0.8 + release + 0.4;
+        const double off2 = 0.8 + slack + 0.4; // the pair rings longer than one note: wait the slack
         Scenario two;
         two.playing = false;
-        two.length = frames(off2 + release + 1.0);
+        two.length = frames(off2 + slack + 1.0);
         two.on(0.05, 60, -1).on(0.30, 60, -1).off(0.80, 60, -1).off(off2, 60, -1);
         Audio t;
         if (renderFresh(s, id, two, {}, t, "4.4"))
@@ -625,16 +1105,19 @@ void groupNotes(Session& s, const std::string& id)
             if (tq > frames(off2 + slack))
                 add(s, Status::Fail, "4.4", id, std::string("two notes of one key without ids") + dialect +
                                                     ": still sounding after an off for each");
-            else if (sustains && peak(t, frames(off2 - 0.2), frames(off2)) > thr)
+            else if (clap && sustains && peak(t, frames(off2 - 0.2), frames(off2)) > thr)
                 add(s, Status::Fail, "4.4", id,
-                    std::string("two notes of one key without ids") + dialect +
-                        ": the first off released only one (SPEC 4.4: -1 applies to every held note of the key)");
+                    "two notes of one key without ids: the first off released only one (SPEC 4.4: -1 applies to every "
+                    "held note of the key)");
             else
-                add(s, Status::Pass, "4.4", id, std::string("two notes of one key without ids") + dialect + ": handled");
+                add(s, Status::Pass, "4.4", id,
+                    clap ? std::string("two notes of one key without ids: the first off releases both")
+                         : std::string("two notes of one key without ids (MIDI): both end after the second note-off"));
         }
     }
 
     // 4.5: all-notes-off and the wildcard choke.
+    s.out.stage("4.5");
     Scenario chord;
     chord.playing = false;
     chord.length = frames(0.8 + slack + 1.0);
@@ -644,35 +1127,43 @@ void groupNotes(Session& s, const std::string& id)
     each.off(0.8, 60, clap ? 1 : -1).off(0.8, 64, clap ? 2 : -1).off(0.8, 67, -1);
     choke.choke(0.8, -1, -1);
     Audio w, e, c;
+    const uint64_t at = frames(0.8);
     if (renderFresh(s, id, wild, {}, w, "4.5") && renderFresh(s, id, each, {}, e, "4.5"))
     {
         const Diff d = compare(w, e);
-        const uint64_t wq = quietFrom(w, thr, frames(0.8));
+        const uint64_t wq = quietFrom(w, thr, at), eq = quietFrom(e, thr, at);
         const std::string what = clap ? "NOTE_OFF with key -1" : "CC 123";
-        if (d.maxAbs <= kSameTolerance)
+        if (! releases(w, at, thr))
+            add(s, Status::Fail, "4.5", id, what + " (all-notes-off) left notes sounding");
+        else if (d.maxAbs <= kSameTolerance)
             add(s, Status::Pass, "4.5", id, what + " releases every note, like an off for each (" + diffText(d) + ")");
-        else if (wq <= frames(0.8 + slack))
+        else if (wq <= eq + frames(0.5))
             add(s, Status::Warn, "4.5", id, what + " ends every note but not like an off for each (" + diffText(d) + ")");
         else
-            add(s, Status::Fail, "4.5", id, what + " (all-notes-off) left notes sounding");
+            add(s, Status::Fail, "4.5", id,
+                what + fmt(" (all-notes-off) left notes sounding: quiet %.2f s after it, an off for each %.2f s",
+                           static_cast<double>(wq - at) / kRate, static_cast<double>(eq - at) / kRate));
     }
     // A choke stops the voices at once, though an effect stage inside the plug-in (its reverb) may ring on (SPEC 4.5).
     // From 4 blocks (256 frames) after the choke, over the next 1024 frames, the voices count as stopped when the
     // level is 12 dB below the level just before the choke, or when the output differs from a release of the same
-    // notes by at least half the release's level (a choke handled like a release does not differ at all).
-    const auto judgeChoke = [&](const Audio& ch, const Audio& rel, double at, const char* section, const std::string& what) {
-        const uint64_t f = frames(at);
+    // notes by at least half the release's level (a choke handled like a release does not differ at all). A choke
+    // must not ring longer than the release of the same notes (plus 0.5 s).
+    const auto judgeChoke = [&](const Audio& ch, const Audio& rel, double when, const char* section, const std::string& what) {
+        const uint64_t f = frames(when);
         const double before = peak(ch, f > 1024 ? f - 1024 : 0, f);
         const double after = peak(ch, f + 256, f + 256 + 1024), afterRelease = peak(rel, f + 256, f + 256 + 1024);
         const double gap = compare(ch, rel, f + 256, f + 256 + 1024).maxAbs;
-        const uint64_t cq = quietFrom(ch, thr, f);
+        const uint64_t cq = quietFrom(ch, thr, f), rq = quietFrom(rel, thr, f);
         const double ms = static_cast<double>(cq - f) * 1000.0 / kRate;
         if (before <= thr)
             add(s, Status::Skip, section, id, what + ": nothing sounds when the choke comes");
         else if (cq <= f + frames(0.02))
             add(s, Status::Pass, section, id, what + fmt(" silences at once (quiet after %.1f ms)", ms));
-        else if (cq > frames(at + slack))
-            add(s, Status::Fail, section, id, what + " left notes sounding");
+        else if (cq > rq + frames(0.5))
+            add(s, Status::Fail, section, id,
+                what + fmt(" left notes sounding: quiet %.0f ms after it, a release of the same notes %.0f ms", ms,
+                           static_cast<double>(rq - f) * 1000.0 / kRate));
         else if (after <= 0.25 * before || gap >= 0.5 * afterRelease)
             add(s, Status::Pass, section, id,
                 what + fmt(" stops the voices at once (6-29 ms after it: peak %.3g, %.3g before; a release there peaks "
@@ -690,6 +1181,7 @@ void groupNotes(Session& s, const std::string& id)
     // 4.4: a choke with the note's id, against an off with it.
     if (clap)
     {
+        s.out.stage("4.4");
         Scenario ch, rel;
         ch.playing = rel.playing = false;
         ch.length = rel.length = frames(0.5 + slack + 1.0);
@@ -700,20 +1192,34 @@ void groupNotes(Session& s, const std::string& id)
             judgeChoke(cc, rr, 0.5, "4.4", "a NOTE_CHOKE with the note's id");
     }
 
-    // 4.3: the edges of the key and velocity ranges.
+    // 4.3: the edges of the key range at full velocity, and (CLAP) a note of velocity 0. Every key is a pitch
+    // (SPEC 4.3: 60 is the track's pitch 0), so keys 0 and 127 should sound where key 60 does.
+    s.out.stage("4.3");
     Scenario edge;
     edge.playing = false;
     edge.length = frames(1.0);
-    edge.on(0.05, 0, clap ? 20 : -1, 0.0).on(0.06, 127, clap ? 21 : -1, 1.0).off(0.5, 0, clap ? 20 : -1).off(0.5, 127, clap ? 21 : -1);
+    edge.on(0.05, 0, clap ? 20 : -1, 1.0).on(0.06, 127, clap ? 21 : -1, 1.0).off(0.5, 0, clap ? 20 : -1).off(0.5, 127, clap ? 21 : -1);
+    if (clap)
+        edge.on(0.6, 60, 22, 0.0).off(0.8, 60, 22);
     Audio ed;
     if (renderFresh(s, id, edge, {}, ed, "4.3"))
-        add(s, Status::Pass, "4.3", id, "keys 0 and 127 with velocities 0 and 1 play without error");
+    {
+        const std::string what = clap ? "keys 0 and 127 at velocity 1, and key 60 at velocity 0,"
+                                      : "keys 0 and 127 at velocity 127 (MIDI: a note-on of velocity 0 is a note-off)";
+        if (peak(ed, frames(0.05), frames(0.5)) > thr || peak(a, frames(0.05), off1) <= thr)
+            add(s, Status::Pass, "4.3", id, what + " play without error");
+        else
+            add(s, Status::Warn, "4.3", id,
+                what + " play without error, but keys 0 and 127 make no sound where key 60 does (SPEC 4.3: each key is "
+                       "a pitch)");
+    }
 }
 
 // ---- 5: the transport ---------------------------------------------------------------------------------------------
 
 void groupTransport(Session& s, const std::string& id)
 {
+    s.out.stage("5");
     auto probe = make(s, id);
     if (! probe)
         return;
@@ -740,6 +1246,7 @@ void groupTransport(Session& s, const std::string& id)
 
 void groupState(Session& s, const std::string& id)
 {
+    s.out.stage("7");
     auto a = make(s, id);
     if (! a)
         return;
@@ -797,20 +1304,35 @@ void groupState(Session& s, const std::string& id)
         x.pump();
         return true;
     };
+    // A round trip proves something only when the edits change the output: else SKIP (unless it differs).
+    const auto judgeTrip = [&](const char* section, const std::string& what, const Audio& ra, const Audio& rb,
+                               const std::function<bool(Audio&)>& again) {
+        Audio rd;
+        if (renderFresh(s, id, sc, {}, rd, section) && compare(ra, rd).maxAbs <= kSameTolerance &&
+            compare(ra, rb).maxAbs <= kSameTolerance)
+            add(s, Status::Skip, section, id,
+                what + ": not judged, the parameter edits do not change this scenario's output");
+        else
+            judgeSame(s, section, id, what, ra, rb, again);
+    };
 
     if (state)
     {
-        kit::OStream saved;
-        if (! state->save(a->plugin(), saved.clap()))
+        s.out.stage("7.1");
+        if (! state->save || ! state->load)
+        {
+            add(s, Status::Fail, "7.1", id, "clap.state without save or load");
+            return;
+        }
+        std::vector<uint8_t> saved, chunked;
+        if (! saveState(*a, saved))
         {
             add(s, Status::Fail, "7.1", id, "state.save returned false");
             return;
         }
-        if (saved.data.empty())
+        if (saved.empty())
             add(s, Status::Warn, "7.1", id, "state.save wrote no bytes (SPEC 8.3: hosts refuse an empty state)");
-        kit::OStream chunkedSave(5);
-        const bool chunkOk = state->save(a->plugin(), chunkedSave.clap());
-        if (! chunkOk || chunkedSave.data != saved.data)
+        if (! saveState(*a, chunked, 5) || chunked != saved)
             add(s, Status::Warn, "7.1", id,
                 "state.save into a stream that takes at most 5 bytes per call gives other bytes (CLAP lets a stream take fewer)");
         const Audio ra = render(*a, sc);
@@ -820,12 +1342,9 @@ void groupState(Session& s, const std::string& id)
             return;
         }
         a.reset();
-        Audio rb;
         const auto loadInto = [&](std::size_t chunk) {
             return [&, chunk](Instance& b) {
-                kit::IStream stream(saved.data, chunk);
-                const auto* st = b.ext<clap_plugin_state_t>(CLAP_EXT_STATE);
-                if (! st || ! st->load(b.plugin(), stream.clap()))
+                if (! loadState(b, saved, chunk))
                 {
                     add(s, chunk == SIZE_MAX ? Status::Fail : Status::Warn, "7.1", id,
                         chunk == SIZE_MAX ? "state.load of its own state returned false into a fresh instance"
@@ -834,37 +1353,30 @@ void groupState(Session& s, const std::string& id)
                                                 chunk));
                     return false;
                 }
-                b.pump();
                 return true;
             };
         };
+        Audio rb;
         if (renderFresh(s, id, sc, {}, rb, "7.1", loadInto(SIZE_MAX)))
-        {
-            judgeSame(s, "7.1", id, fmt("its state (%zu bytes) loaded into a fresh instance sounds the same", saved.data.size()),
-                      ra, rb, [&](Audio& out) { return renderFresh(s, id, sc, {}, out, "7.1", sameEdits); });
-            Audio rd;
-            if (renderFresh(s, id, sc, {}, rd, "7.1") && compare(ra, rd).maxAbs <= kSameTolerance)
-                add(s, Status::Info, "7.1", id, "the parameter edits do not change this scenario's output: the round trip proves little");
-        }
+            judgeTrip("7.1", fmt("its state (%zu bytes) loaded into a fresh instance sounds the same", saved.size()), ra, rb,
+                      [&](Audio& out) { return renderFresh(s, id, sc, {}, out, "7.1", sameEdits); });
         Audio rc;
         if (renderFresh(s, id, sc, {}, rc, "7.1", loadInto(3)) && compare(ra, rc).maxAbs > kSameTolerance)
             add(s, Status::Warn, "7.1", id, "a state read 3 bytes at a time sounds different (" + diffText(compare(ra, rc)) + ")");
         // The bytes after a round trip.
         if (auto b = make(s, id))
         {
-            kit::IStream stream(saved.data);
-            const auto* st = b->ext<clap_plugin_state_t>(CLAP_EXT_STATE);
-            kit::OStream again;
-            if (st && st->load(b->plugin(), stream.clap()) && st->save(b->plugin(), again.clap()))
+            std::vector<uint8_t> again;
+            if (loadState(*b, saved) && saveState(*b, again))
                 add(s, Status::Info, "7.1", id,
-                    again.data == saved.data ? "saving a loaded state gives the same bytes"
-                                             : fmt("saving a loaded state gives other bytes (%zu, was %zu)",
-                                                   again.data.size(), saved.data.size()));
+                    again == saved ? "saving a loaded state gives the same bytes"
+                                   : fmt("saving a loaded state gives other bytes (%zu, was %zu)", again.size(), saved.size()));
         }
         return;
     }
 
     // 7.2: params-v1
+    s.out.stage("7.2");
     Values writableValues;
     for (const auto& p : a->params())
         if (! (p.info.flags & CLAP_PARAM_IS_READONLY))
@@ -898,8 +1410,8 @@ void groupState(Session& s, const std::string& id)
     Audio rb;
     if (! renderFresh(s, id, sc, {}, rb, "7.2", apply))
         return;
-    judgeSame(s, "7.2", id, fmt("params-v1 text (%zu bytes) applied to a fresh instance sounds the same", text.size()), ra,
-              rb, [&](Audio& out) { return renderFresh(s, id, sc, {}, out, "7.2", sameEdits); });
+    judgeTrip("7.2", fmt("params-v1 text (%zu bytes) applied to a fresh instance sounds the same", text.size()), ra, rb,
+              [&](Audio& out) { return renderFresh(s, id, sc, {}, out, "7.2", sameEdits); });
     if (auto b = make(s, id))
     {
         apply(*b);
@@ -912,173 +1424,33 @@ void groupState(Session& s, const std::string& id)
             text2 == text ? "params-v1 text is byte for byte the same after a round trip"
                           : "params-v1 text differs after a round trip (get_value does not return what was set)");
     }
-    Audio rd;
-    if (renderFresh(s, id, sc, {}, rd, "7.2") && compare(ra, rd).maxAbs <= kSameTolerance)
-        add(s, Status::Info, "7.2", id, "the parameter edits do not change this scenario's output: the round trip proves little");
 }
 
 // ---- 8.1: bundled presets -----------------------------------------------------------------------------------------
 
-namespace
-{
-struct FoundPreset
-{
-    std::string name, key;
-    std::vector<std::string> pluginIds; // clap ids only
-    bool namesAny = false;
-};
-
-struct Indexer
-{
-    std::vector<clap_preset_discovery_location_t> locations;
-    std::vector<std::string> names, paths;
-    std::vector<bool> hasPath;
-};
-
-struct Receiver
-{
-    std::vector<FoundPreset> presets;
-    std::string error;
-};
-} // namespace
-
 void groupPresets(Session& s, const std::string& id)
 {
+    s.out.stage("8.1");
     auto in = make(s, id);
     if (! in)
         return;
     const auto* load = in->ext<clap_plugin_preset_load_t>(CLAP_EXT_PRESET_LOAD, CLAP_EXT_PRESET_LOAD_COMPAT);
-    const auto* factory = s.lib.presetFactory();
-    if (! factory)
+    if (! s.lib.presetFactory())
     {
         add(s, load ? Status::Info : Status::Skip, "8.1", id,
             load ? "has clap.preset-load but the file has no preset discovery" : "no bundled presets");
         return;
     }
-    std::vector<FoundPreset> found;
-    const uint32_t providers = factory->count ? factory->count(factory) : 0;
-    for (uint32_t i = 0; i < providers; ++i)
-    {
-        const auto* d = factory->get_descriptor ? factory->get_descriptor(factory, i) : nullptr;
-        if (! d || ! d->id)
-        {
-            add(s, Status::Fail, "8.1", id, fmt("preset provider %u has no descriptor", i));
-            continue;
-        }
-        Indexer idx;
-        clap_preset_discovery_indexer_t indexer{};
-        indexer.clap_version = CLAP_VERSION;
-        indexer.name = "sixteen-check";
-        indexer.vendor = "sixteen-clap";
-        indexer.url = "";
-        indexer.version = "0.2.0";
-        indexer.indexer_data = &idx;
-        indexer.declare_filetype = [](const clap_preset_discovery_indexer_t*, const clap_preset_discovery_filetype_t* t) {
-            return t != nullptr;
-        };
-        indexer.declare_location = [](const clap_preset_discovery_indexer_t* self, const clap_preset_discovery_location_t* l) {
-            if (! l)
-                return false;
-            auto& x = *static_cast<Indexer*>(self->indexer_data);
-            x.locations.push_back(*l);
-            x.names.push_back(l->name ? l->name : "");
-            x.hasPath.push_back(l->location != nullptr);
-            x.paths.push_back(l->location ? l->location : "");
-            return true;
-        };
-        indexer.declare_soundpack = [](const clap_preset_discovery_indexer_t*, const clap_preset_discovery_soundpack_t* p) {
-            return p != nullptr;
-        };
-        indexer.get_extension = [](const clap_preset_discovery_indexer_t*, const char*) -> const void* { return nullptr; };
-        const auto* provider = factory->create ? factory->create(factory, &indexer, d->id) : nullptr;
-        if (! provider)
-        {
-            add(s, Status::Fail, "8.1", id, fmt("preset provider %s could not be created", d->id));
-            continue;
-        }
-        if (! provider->init || ! provider->init(provider))
-        {
-            add(s, Status::Fail, "8.1", id, fmt("preset provider %s: init returned false", d->id));
-            provider->destroy(provider);
-            continue;
-        }
-        for (std::size_t k = 0; k < idx.locations.size(); ++k)
-        {
-            const auto& l = idx.locations[k];
-            if (l.kind == CLAP_PRESET_DISCOVERY_LOCATION_FILE)
-            {
-                add(s, Status::Info, "8.1", id,
-                    fmt("provider %s declares a FILE location \"%s\" (SPEC 8.1: a host MAY support it; not checked)", d->id,
-                        idx.names[k].c_str()));
-                continue;
-            }
-            if (l.kind != CLAP_PRESET_DISCOVERY_LOCATION_PLUGIN)
-                continue;
-            if (idx.hasPath[k])
-                add(s, Status::Fail, "8.1", id,
-                    fmt("provider %s: a PLUGIN location with a location string (CLAP: null for PLUGIN)", d->id));
-            Receiver r;
-            clap_preset_discovery_metadata_receiver_t rec{};
-            rec.receiver_data = &r;
-            rec.on_error = [](const clap_preset_discovery_metadata_receiver_t* self, int32_t, const char* msg) {
-                static_cast<Receiver*>(self->receiver_data)->error = msg ? msg : "error";
-            };
-            rec.begin_preset = [](const clap_preset_discovery_metadata_receiver_t* self, const char* name, const char* key) {
-                static_cast<Receiver*>(self->receiver_data)->presets.push_back({name ? name : "", key ? key : "", {}, false});
-                return true;
-            };
-            rec.add_plugin_id = [](const clap_preset_discovery_metadata_receiver_t* self, const clap_universal_plugin_id_t* pid) {
-                auto& list = static_cast<Receiver*>(self->receiver_data)->presets;
-                if (list.empty() || ! pid)
-                    return;
-                list.back().namesAny = true;
-                if (pid->abi && pid->id && std::strcmp(pid->abi, "clap") == 0)
-                    list.back().pluginIds.push_back(pid->id);
-            };
-            rec.set_soundpack_id = [](const clap_preset_discovery_metadata_receiver_t*, const char*) {};
-            rec.set_flags = [](const clap_preset_discovery_metadata_receiver_t*, uint32_t) {};
-            rec.add_creator = [](const clap_preset_discovery_metadata_receiver_t*, const char*) {};
-            rec.set_description = [](const clap_preset_discovery_metadata_receiver_t*, const char*) {};
-            rec.set_timestamps = [](const clap_preset_discovery_metadata_receiver_t*, clap_timestamp, clap_timestamp) {};
-            rec.add_feature = [](const clap_preset_discovery_metadata_receiver_t*, const char*) {};
-            rec.add_extra_info = [](const clap_preset_discovery_metadata_receiver_t*, const char*, const char*) {};
-            if (! provider->get_metadata(provider, CLAP_PRESET_DISCOVERY_LOCATION_PLUGIN, nullptr, &rec))
-                add(s, Status::Fail, "8.1", id, fmt("provider %s: get_metadata(PLUGIN) returned false", d->id));
-            if (! r.error.empty())
-                add(s, Status::Warn, "8.1", id, fmt("provider %s reported an error: %s", d->id, r.error.c_str()));
-            found.insert(found.end(), r.presets.begin(), r.presets.end());
-        }
-        provider->destroy(provider);
-    }
-
-    // SPEC 8.1: list the presets that name this plug-in, and in a file with a single plug-in those that name none.
-    const auto* plugins = s.lib.pluginFactory();
-    const bool single = plugins && plugins->get_plugin_count && plugins->get_plugin_count(plugins) == 1;
-    std::vector<FoundPreset> listed;
-    int named = 0, none = 0, other = 0;
-    for (const auto& p : found)
-    {
-        const bool names = std::find(p.pluginIds.begin(), p.pluginIds.end(), id) != p.pluginIds.end();
-        if (names)
-            ++named;
-        else if (! p.namesAny)
-        {
-            ++none;
-            if (! single)
-                continue;
-        }
-        else
-        {
-            ++other;
-            continue;
-        }
-        listed.push_back(p);
-    }
+    const auto found = discoverPresets(s, id, [&](Status st, const std::string& text) { add(s, st, "8.1", id, text); });
     if (found.empty())
     {
         add(s, Status::Skip, "8.1", id, "no bundled presets in PLUGIN locations");
         return;
     }
+    int named = 0, none = 0, other = 0;
+    const auto list = listed(s, id, found, &named, &none, &other);
+    const auto* plugins = s.lib.pluginFactory();
+    const bool single = plugins && plugins->get_plugin_count && plugins->get_plugin_count(plugins) == 1;
     add(s, Status::Info, "8.1", id,
         fmt("%zu bundled preset(s) found; for this plug-in %d name it, %d name none (%s), %d name another plug-in (not "
             "listed)",
@@ -1086,13 +1458,18 @@ void groupPresets(Session& s, const std::string& id)
             other));
     if (! load)
     {
-        if (! listed.empty())
-            add(s, Status::Fail, "8.1", id, fmt("%zu preset(s) are listed for it but it has no clap.preset-load", listed.size()));
+        if (! list.empty())
+            add(s, Status::Fail, "8.1", id, fmt("%zu preset(s) are listed for it but it has no clap.preset-load", list.size()));
+        return;
+    }
+    if (! load->from_location)
+    {
+        add(s, Status::Fail, "8.1", id, "clap.preset-load without from_location");
         return;
     }
     int failures = 0, tried = 0;
     const std::size_t cap = 64;
-    for (const auto& p : listed)
+    for (const auto& p : list)
     {
         if (static_cast<std::size_t>(tried) >= cap)
             break;
@@ -1103,49 +1480,35 @@ void groupPresets(Session& s, const std::string& id)
             continue;
         }
         ++tried;
-        if (! load->from_location(in->plugin(), CLAP_PRESET_DISCOVERY_LOCATION_PLUGIN, nullptr, p.key.c_str()))
+        std::string why;
+        if (! loadPreset(*in, p.key, &why, false))
         {
-            add(s, Status::Fail, "8.1", id, "could not load its own preset \"" + p.name + "\" (key " + p.key + ")");
+            add(s, Status::Fail, "8.1", id, "could not load its own preset \"" + p.name + "\" (key " + p.key + "): " + why);
             ++failures;
         }
-        in->pump();
     }
     if (! failures)
         add(s, Status::Pass, "8.1", id,
-            fmt("loaded %d listed preset(s) through clap.preset-load%s", tried, listed.size() > cap ? " (the first 64)" : ""));
+            fmt("loaded %d listed preset(s) through clap.preset-load%s", tried, list.size() > cap ? " (the first 64)" : ""));
     // After the loads it still plays.
     const Audio a = render(*in, basic(*in, 0.5));
     if (a.error || a.nonFinite)
         add(s, Status::Fail, "8.1", id, "after loading presets it does not render: " + a.errorText);
     // The last preset's state round trip (SPEC 7.1, 8.4).
-    const auto* state = in->ext<clap_plugin_state_t>(CLAP_EXT_STATE);
-    if (state && ! listed.empty())
+    if (in->ext<clap_plugin_state_t>(CLAP_EXT_STATE) && ! list.empty())
     {
-        const auto& p = listed[std::min(listed.size(), cap) - 1];
+        const auto& p = list[std::min(list.size(), cap) - 1];
         const Scenario sc = basic(*in, 1.0);
-        const auto loadPreset = [&](Instance& b) {
-            const auto* l = b.ext<clap_plugin_preset_load_t>(CLAP_EXT_PRESET_LOAD, CLAP_EXT_PRESET_LOAD_COMPAT);
-            return l && l->from_location(b.plugin(), CLAP_PRESET_DISCOVERY_LOCATION_PLUGIN, nullptr, p.key.c_str());
-        };
-        Audio ra, rb;
+        const auto fromPreset = [&](Instance& b) { return loadPreset(b, p.key); };
         std::vector<uint8_t> bytes;
-        const auto loadState = [&](Instance& b) {
-            kit::IStream st(bytes);
-            const auto* x = b.ext<clap_plugin_state_t>(CLAP_EXT_STATE);
-            return x && x->load(b.plugin(), st.clap());
-        };
         auto src = make(s, id);
-        if (src && loadPreset(*src))
+        Audio rb;
+        if (src && fromPreset(*src) && saveState(*src, bytes))
         {
-            kit::OStream out;
-            if (state->save(src->plugin(), out.clap()))
-            {
-                bytes = out.data;
-                ra = render(*src, sc);
-                if (renderFresh(s, id, sc, {}, rb, "7.1", loadState))
-                    judgeSame(s, "7.1", id, "the state of preset \"" + p.name + "\" loaded into a fresh instance sounds the same",
-                              ra, rb, [&](Audio& o) { return renderFresh(s, id, sc, {}, o, "7.1", loadPreset); });
-            }
+            const Audio ra = render(*src, sc);
+            if (renderFresh(s, id, sc, {}, rb, "7.1", [&](Instance& b) { return loadState(b, bytes); }))
+                judgeSame(s, "7.1", id, "the state of preset \"" + p.name + "\" loaded into a fresh instance sounds the same",
+                          ra, rb, [&](Audio& o) { return renderFresh(s, id, sc, {}, o, "7.1", fromPreset); });
         }
     }
 }
@@ -1154,43 +1517,6 @@ void groupPresets(Session& s, const std::string& id)
 
 namespace
 {
-constexpr uint32_t kSentinelA = 0x13579BDFu, kSentinelB = 0x2468ACE0u, kCanary = 0xC0FFEE11u;
-
-struct Surface
-{
-    uint16_t w, h, stride;
-    std::vector<uint32_t> px; // stride * (h + 2): two guard rows
-    Surface(uint16_t width, uint16_t height) : w(width), h(height), stride(static_cast<uint16_t>(width + 8))
-    {
-        px.assign(static_cast<std::size_t>(stride) * (h + 2u), kCanary);
-        for (int y = 0; y < h; ++y)
-            for (int x = 0; x < w; ++x)
-                at(x, y) = (x + y) & 1 ? kSentinelA : kSentinelB;
-    }
-    uint32_t& at(int x, int y) { return px[static_cast<std::size_t>(y) * stride + static_cast<std::size_t>(x)]; }
-    std::size_t unpainted() const
-    {
-        std::size_t n = 0;
-        for (int y = 0; y < h; ++y)
-            for (int x = 0; x < w; ++x)
-            {
-                const uint32_t v = px[static_cast<std::size_t>(y) * stride + static_cast<std::size_t>(x)];
-                n += v == ((x + y) & 1 ? kSentinelA : kSentinelB) ? 1 : 0;
-            }
-        return n;
-    }
-    bool canaryIntact() const
-    {
-        for (std::size_t i = 0; i < px.size(); ++i)
-        {
-            const std::size_t x = i % stride, y = i / stride;
-            if ((x >= w || y >= h) && px[i] != kCanary)
-                return false;
-        }
-        return true;
-    }
-};
-
 bool inside(const sixteen_screen_rect_t& r, uint16_t w, uint16_t h)
 {
     return r.x >= 0 && r.y >= 0 && r.x + r.width <= w && r.y + r.height <= h;
@@ -1199,7 +1525,7 @@ bool inside(const sixteen_screen_rect_t& r, uint16_t w, uint16_t h)
 // Checks one version 2 render: rectangles in the canvas, no pixel changed outside them, nothing written outside it.
 bool checkRender2(Session& s, const std::string& id, const std::string& what, Surface& sf,
                   const std::vector<uint32_t>& before, uint32_t n, const sixteen_screen_rect_t* rects, uint32_t maxDirty,
-                  bool full)
+                  bool full, bool& paddingWarned)
 {
     bool ok = true;
     if (n > maxDirty)
@@ -1233,7 +1559,7 @@ bool checkRender2(Session& s, const std::string& id, const std::string& what, Su
     }
     else
     {
-        std::size_t outside = 0;
+        std::size_t outsideRects = 0;
         for (int y = 0; y < sf.h; ++y)
             for (int x = 0; x < sf.w; ++x)
             {
@@ -1244,27 +1570,16 @@ bool checkRender2(Session& s, const std::string& id, const std::string& what, Su
                 for (uint32_t k = 0; k < n && ! covered; ++k)
                     covered = x >= rects[k].x && y >= rects[k].y && x < rects[k].x + rects[k].width &&
                               y < rects[k].y + rects[k].height;
-                outside += covered ? 0 : 1;
+                outsideRects += covered ? 0 : 1;
             }
-        if (outside)
+        if (outsideRects)
         {
             add(s, Status::Fail, "9.1", id,
-                fmt("%s: render changed %zu pixel(s) outside the dirty rectangles it reported", what.c_str(), outside));
+                fmt("%s: render changed %zu pixel(s) outside the dirty rectangles it reported", what.c_str(), outsideRects));
             ok = false;
         }
     }
-    if (! sf.canaryIntact())
-    {
-        add(s, Status::Fail, "9.1", id, what + ": render wrote outside the canvas (row padding or past the last row)");
-        ok = false;
-    }
-    return ok;
-}
-
-uint32_t nowMs()
-{
-    using namespace std::chrono;
-    return static_cast<uint32_t>(duration_cast<milliseconds>(steady_clock::now().time_since_epoch()).count());
+    return checkOutside(s, id, "9.1", what, sf, paddingWarned) && ok;
 }
 
 void screenV2(Session& s, const std::string& id, Instance& in, const sixteen_plugin_screen_t* scr)
@@ -1290,17 +1605,19 @@ void screenV2(Session& s, const std::string& id, Instance& in, const sixteen_plu
                                      nowMs()};
     sixteen_screen_rect_t rects[SIXTEEN_SCREEN_MAX_DIRTY];
     int renders = 0;
-    bool ok = true;
+    bool ok = true, paddingWarned = false;
     auto doRender = [&](bool full, const std::string& what) {
         const std::vector<uint32_t> before = sf.px;
         surface.now_ms = nowMs();
         std::fill(std::begin(rects), std::end(rects), sixteen_screen_rect_t{0, 0, 0, 0});
         const uint32_t n = scr->render(p, &surface, full, rects, SIXTEEN_SCREEN_MAX_DIRTY);
         ++renders;
-        ok = checkRender2(s, id, what, sf, before, n, rects, SIXTEEN_SCREEN_MAX_DIRTY, full) && ok;
+        ok = checkRender2(s, id, what, sf, before, n, rects, SIXTEEN_SCREEN_MAX_DIRTY, full, paddingWarned) && ok;
     };
-    // The host renders only when asked (SPEC 9.1): after request_redraw, a consumed input, or a new canvas.
+    // The host renders only when asked (SPEC 9.1): after request_redraw, a consumed input, or a new canvas. Between
+    // inputs its main thread answers the plug-in's requests (on_main_thread, request_flush: SPEC 6.7).
     auto renderIfAsked = [&](bool consumed, const std::string& what) {
+        in.pump();
         const bool asked = in.host().redrawPending.exchange(false);
         if (consumed || asked)
             doRender(false, what);
@@ -1348,6 +1665,7 @@ void screenV2(Session& s, const std::string& id, Instance& in, const sixteen_plu
     doRender(true, "first render after reopening");
     if (scr->on_close)
         scr->on_close(p);
+    in.pump();
     in.deactivate();
     if (ok)
         add(s, Status::Pass, "9.1", id,
@@ -1366,14 +1684,8 @@ void screenV1(Session& s, const std::string& id, Instance& in, const sixteen_plu
     const void* p = in.plugin();
     Surface sf(SIXTEEN_SCREEN_V1_WIDTH, SIXTEEN_SCREEN_V1_HEIGHT);
     sixteen_screen_surface_v1_t surface{sf.px.data(), sf.w, sf.h, sf.stride, nowMs()};
-    bool ok = true;
-    auto checkCanary = [&](const char* what) {
-        if (! sf.canaryIntact())
-        {
-            add(s, Status::Fail, "9.2", id, std::string(what) + ": render wrote outside the 780x285 canvas");
-            ok = false;
-        }
-    };
+    bool ok = true, paddingWarned = false;
+    auto checkCanary = [&](const char* what) { ok = checkOutside(s, id, "9.2", what, sf, paddingWarned) && ok; };
     if (scr->on_open)
         scr->on_open(p);
     if (! scr->render(p, &surface, true))
@@ -1386,6 +1698,7 @@ void screenV1(Session& s, const std::string& id, Instance& in, const sixteen_plu
     checkCanary("first render");
     // The host calls render at its frame rate while the page is open; false must mean unchanged.
     auto frame = [&](const char* what) {
+        in.pump();
         const std::vector<uint32_t> before = sf.px;
         surface.now_ms = nowMs();
         const bool changed = scr->render(p, &surface, false);
@@ -1453,6 +1766,7 @@ void screenV1(Session& s, const std::string& id, Instance& in, const sixteen_plu
     }
     if (scr->on_close)
         scr->on_close(p);
+    in.pump();
     if (ok)
         add(s, Status::Pass, "9.2", id, "version 1: 780x285 canvas painted in full when forced, false only when unchanged");
 }
@@ -1461,6 +1775,7 @@ void screenV1(Session& s, const std::string& id, Instance& in, const sixteen_plu
 void groupScreen(Session& s, const std::string& id)
 {
     // Version 2, as a host that has it.
+    s.out.stage("9.1");
     bool v2 = false, v1 = false, remote = false;
     if (auto a = make(s, id))
     {
@@ -1471,8 +1786,9 @@ void groupScreen(Session& s, const std::string& id)
             screenV2(s, id, *a, scr);
         }
     }
-    // Version 1, as a host that has only version 1 (it never asks for version 2).
-    if (auto b = make(s, id))
+    // Version 1, as a host that has only version 1: it never asks for version 2 and offers no screen-host/2.
+    s.out.stage("9.2");
+    if (auto b = make(s, id, kit::Host::Offer::ScreenV1))
         if (const auto* scr = b->ext<sixteen_plugin_screen_v1_t>(SIXTEEN_EXT_SCREEN_V1))
         {
             v1 = true;
@@ -1492,6 +1808,7 @@ void groupScreen(Session& s, const std::string& id)
 
 void groupSleep(Session& s, const std::string& id)
 {
+    s.out.stage("11.6");
     auto probe = make(s, id);
     if (! probe)
         return;
@@ -1518,23 +1835,31 @@ void groupSleep(Session& s, const std::string& id)
         add(s, Status::Info, "11", id, "never slept: no SLEEP, and never quiet long enough for its status");
         return;
     }
+    // SPEC 11.6: a plug-in returns a sleeping status only when its output would stay quiet (peak at most 1e-6) until the
+    // next wake. Under CONTINUE the host stops it after 3450 quiet blocks; a plug-in that must keep running asks with
+    // request_process (11.4).
     static const char* const why[] = {"ERROR", "CONTINUE (3450 quiet blocks)", "CONTINUE_IF_NOT_QUIET (a quiet block)",
                                       "TAIL (its tail of quiet)", "SLEEP"};
-    static const char* const section[] = {"11", "11.4", "11.2", "11.3", "11.1"};
-    bool bad = false;
+    bool bad = false, warned = false;
     for (const auto& span : z.asleep)
     {
         const double p = peak(n, span.from, span.to);
+        if (p <= kSilence)
+            continue;
+        const bool known = span.why >= 0 && span.why <= 4;
+        const char* section = span.why == CLAP_PROCESS_CONTINUE ? "11.4" : "11.6";
+        const Diff d = compare(n, z, span.from, span.to);
+        const std::string text = fmt("asleep from %s (after %s) but processing on gives peak %.3g at %s",
+                                     seconds(span.from).c_str(), known ? why[span.why] : "?", p, seconds(d.at).c_str());
         if (p > kSounding)
         {
-            Diff d = compare(n, z, span.from, span.to);
-            const bool known = span.why >= 0 && span.why <= 4;
-            add(s, Status::Fail, known ? section[span.why] : "11", id,
-                fmt("asleep from %s (after %s) but processing on gives peak %.3g at %s", seconds(span.from).c_str(),
-                    known ? why[span.why] : "?", p, seconds(d.at).c_str()));
+            add(s, Status::Fail, section, id, text);
             bad = true;
             break;
         }
+        if (! warned)
+            add(s, Status::Warn, section, id, text + " (SPEC 11: quiet is a peak of at most 1e-6)");
+        warned = true;
     }
     if (bad)
         return;
@@ -1544,13 +1869,13 @@ void groupSleep(Session& s, const std::string& id)
         if (span.to - span.from >= frames(0.01))
             spans += (spans.empty() ? "" : ", ") + fmt("%.2f-%.2f s", span.from / kRate, span.to / kRate);
     if (d.maxAbs <= kSameTolerance)
-        add(s, Status::Pass, "11", id,
+        add(s, Status::Pass, "11.6", id,
             fmt("slept %zu time(s) (%s) and woke %u time(s); the output equals processing every block (%s)", z.asleep.size(),
                 spans.c_str(), z.wakes, diffText(d).c_str()));
     else
-        add(s, Status::Warn, "11.5", id,
-            fmt("slept and woke (%s), but after a wake the output differs from processing every block (%s; free-running "
-                "modulation?)",
+        add(s, d.maxAbs > kClearDifference ? Status::Fail : Status::Warn, "11.6", id,
+            fmt("slept and woke (%s), but after a wake the output differs from processing every block (%s; SPEC 11.6: "
+                "sleeping must not change what is heard; free-running modulation?)",
                 spans.c_str(), diffText(d).c_str()));
 }
 

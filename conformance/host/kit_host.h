@@ -40,7 +40,6 @@ class Library
     const clap_preset_discovery_factory_t* presetFactory() const;
     // The conformance plug-in's test-only report, or null for any other plug-in.
     sixteen_conformance_report_fn reportFn() const { return report_; }
-    void* symbol(const char* name) const;
     const std::string& path() const { return path_; }
     bool initialized() const { return initialized_; }
 
@@ -61,6 +60,9 @@ class AudioThread
     AudioThread(const AudioThread&) = delete;
     AudioThread& operator=(const AudioThread&) = delete;
     void run(const std::function<void()>& job);
+    // Ends the thread and waits for it, so that a plug-in's thread_local destructors run while its library is still
+    // loaded (glibc before 2.18 does not keep a library loaded for them). Later run() calls do nothing.
+    void stop();
     std::thread::id id() const { return id_; }
 
   private:
@@ -83,6 +85,7 @@ class Host
         All,          // every host extension the kit has
         LogAndParams, // only clap.log and clap.params, the two a plug-in may require (SPEC 14.2)
         OtherStrings, // every extension, other name, vendor, url and version strings (SPEC 14.3)
+        ScreenV1,     // every extension but org.sixteen.screen-host/2: a host that has only version 1 (SPEC 9.2)
         None
     };
     Host(Offer offer, std::thread::id mainThread, std::thread::id audioThread);
@@ -91,23 +94,21 @@ class Host
     const clap_host_t* clap() const { return &host_; }
 
     std::atomic<bool> callbackPending{false}, processPending{false}, redrawPending{false}, flushPending{false};
-    std::atomic<int> restartRequests{0}, processRequests{0}, redrawRequests{0}, flushRequests{0};
-    std::atomic<int> rescans{0}, latencyChanges{0}, tailChanges{0}, dirtyMarks{0}, remoteChanges{0};
-    std::atomic<int> presetErrors{0}, presetLoads{0};
-    std::atomic<int> misbehavingLogs{0}; // CLAP_LOG_PLUGIN_MISBEHAVING the plug-in logged about itself
+    std::atomic<int> restartRequests{0}, redrawRequests{0}, tailChanges{0};
+    std::atomic<int> paramRescans{0}, noteRescans{0}; // clap_host_params.rescan, clap_host_note_ports.rescan
+    std::atomic<int> presetErrors{0};                 // clap_host_preset_load.on_error (SPEC 8.1)
     bool printLog = false;
 
-    std::vector<std::string> takeLog();
     std::vector<std::string> takeThreadErrors();
     // Calls on_main_thread if the plug-in asked for it. Main thread only.
     void pump(const clap_plugin_t* plugin);
 
-    Offer offer() const { return offer_; }
     std::thread::id mainThread() const { return main_; }
     std::thread::id audioThread() const { return audio_; }
 
-    void mainOnly(const char* what); // records a breach when not on the main thread
-    void notAudio(const char* what); // records a breach when on the audio thread
+    void mainOnly(const char* what);  // records a breach when not on the main thread
+    void audioOnly(const char* what); // records a breach when not on the audio thread
+    void notAudio(const char* what);  // records a breach when on the audio thread
     void addLog(const std::string& line);
 
   private:
@@ -116,7 +117,7 @@ class Host
     Offer offer_;
     std::thread::id main_, audio_;
     std::mutex lock_;
-    std::vector<std::string> log_, threadErrors_;
+    std::vector<std::string> threadErrors_;
 };
 
 // A list of input events, kept in the order they are pushed.
@@ -134,8 +135,6 @@ class EventList
     void transport(const clap_event_transport_t& t);
     void push(const clap_event_header_t& e); // any core event of at most the size of the largest kind above
     const clap_input_events_t* clap() const { return &iface_; }
-    // Sorts by time, keeping the order of events on one frame (SPEC 4.2).
-    void sortByTime();
 
   private:
     union Storage {
@@ -151,14 +150,19 @@ class EventList
     clap_input_events_t iface_{};
 };
 
-// Output events: counted and kept (parameter values the plug-in reports).
+// Output events: the parameter values and gestures the plug-in reports (SPEC 6.7), in order.
 class OutEvents
 {
   public:
+    struct Item
+    {
+        uint16_t type; // CLAP_EVENT_PARAM_VALUE, _GESTURE_BEGIN or _GESTURE_END
+        clap_id param;
+        double value;
+    };
     OutEvents();
     const clap_output_events_t* clap() const { return &iface_; }
-    uint32_t count = 0;
-    std::vector<std::pair<clap_id, double>> params;
+    std::vector<Item> items; // at most 4096 between two reads; the rest are dropped
 
   private:
     clap_output_events_t iface_{};
@@ -175,6 +179,7 @@ struct PortInfo
 struct Ports
 {
     std::vector<PortInfo> in, out;
+    uint32_t failedGets = 0; // audio-ports.get returned false for an index below count (kept as a 0-channel port)
 };
 
 // Reads a plug-in's audio ports (main thread). False when it has no clap.audio-ports.
@@ -224,10 +229,9 @@ class IStream
 };
 
 // The params-v1: text of SPEC 7.2. The writer writes each value with 17 significant digits and leaves out values that
-// are not finite; the reader accepts any JSON whitespace and number form. Ids that are not integers in 0..2^32-2 are
-// returned as skipped. Neither depends on the C locale being anything but "C" (the kit never changes it).
+// are not finite; the reader accepts any JSON whitespace and number form and leaves out ids that are not integers in
+// 0..2^32-2. Both use the "C" locale whatever locale the process (or a plug-in in it) has set.
 std::string writeParamsV1(const std::vector<std::pair<clap_id, double>>& values);
-bool readParamsV1(const std::string& text, std::vector<std::pair<clap_id, double>>& values, std::string& error,
-                  uint32_t* skippedIds = nullptr);
+bool readParamsV1(const std::string& text, std::vector<std::pair<clap_id, double>>& values, std::string& error);
 
 } // namespace sixteen::kit

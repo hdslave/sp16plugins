@@ -336,7 +336,7 @@ std::vector<Mode> modes()
                      r.play(pl, {e});
                      pl.p->deactivate(pl.p);
                  }});
-    m.push_back({"transport-event-only", "5", "transport-missing",
+    m.push_back({"transport-event-only", "5", "transport-as-event",
                  "the transport as a CLAP_EVENT_TRANSPORT event, clap_process.transport null", [](Rig& r) {
                      auto& pl = r.create(kStereoFx);
                      pl.p->activate(pl.p, 44100, 1, 64);
@@ -418,7 +418,7 @@ std::vector<Mode> modes()
                      auto& pl = r.create(kStereoFx);
                      pl.p->activate(pl.p, 44100, 1, 64);
                      r.play(pl, {EventList{}, EventList{}});
-                     r.steady -= 1000;
+                     r.steady -= 100; // 28 after 64: backwards, still >= -1
                      r.play(pl, {EventList{}});
                      pl.p->deactivate(pl.p);
                  }});
@@ -465,10 +465,17 @@ std::vector<Mode> modes()
                      scr->render(pl.p, &sf, false, dirty, SIXTEEN_SCREEN_MAX_DIRTY);
                      scr->on_close(pl.p);
                  }});
-    m.push_back({"canvas-size", "9.1", "canvas-not-preferred", "opens 780x285 for a preferred 640x240", [](Rig& r) {
+    m.push_back({"canvas-not-preferred", "9.1", "canvas-not-preferred", "opens 780x285 for a preferred 640x240",
+                 [](Rig& r) {
                      auto& pl = r.create(kInstrument);
                      const auto* scr = static_cast<const sixteen_plugin_screen_t*>(screen2(pl));
                      scr->on_open(pl.p, 780, 285);
+                     scr->on_close(pl.p);
+                 }});
+    m.push_back({"canvas-size", "9.1", "canvas-size", "opens a 800x300 canvas, past 780x285", [](Rig& r) {
+                     auto& pl = r.create(kInstrument);
+                     const auto* scr = static_cast<const sixteen_plugin_screen_t*>(screen2(pl));
+                     scr->on_open(pl.p, 800, 300);
                      scr->on_close(pl.p);
                  }});
     m.push_back({"v1-with-v2", "9.3", "v1-with-v2", "asks for version 2, then uses version 1", [](Rig& r) {
@@ -539,6 +546,42 @@ std::vector<Mode> modes()
                      r.play(pl, {e, chokeAll()});
                      pl.p->deactivate(pl.p);
                  }});
+    m.push_back({"reset-after-stop", nullptr, nullptr, "stops with a note held, then reset ends it (SPEC 4.6 allows it)",
+                 [](Rig& r) {
+                     auto& pl = r.create(kInstrument);
+                     pl.p->activate(pl.p, 44100, 1, 64);
+                     EventList on;
+                     on.note(CLAP_EVENT_NOTE_ON, 0, 60, 1, 0.8);
+                     r.play(pl, {on, EventList{}});
+                     r.audio.run([&] { pl.p->reset(pl.p); });
+                     pl.p->deactivate(pl.p);
+                 }});
+    m.push_back({"off-key-wildcard", nullptr, nullptr,
+                 "an off for a key with port, channel and id -1 (CLAP's wildcard rules, SPEC 4.4 allows it)", [](Rig& r) {
+                     auto& pl = r.create(kInstrument);
+                     pl.p->activate(pl.p, 44100, 1, 64);
+                     EventList on;
+                     on.note(CLAP_EVENT_NOTE_ON, 0, 60, 1, 0.8);
+                     EventList off;
+                     off.note(CLAP_EVENT_NOTE_OFF, 0, 60, -1, 0, -1, -1);
+                     r.play(pl, {on, off});
+                     pl.p->deactivate(pl.p);
+                 }});
+    m.push_back({"transport-no-header", "5", "transport-header",
+                 "clap_process.transport without its event header (a warning: SPEC 5 and CLAP do not ask for it)",
+                 [](Rig& r) {
+                     auto& pl = r.create(kStereoFx);
+                     pl.p->activate(pl.p, 44100, 1, 64);
+                     auto t = transport();
+                     t.header = {};
+                     r.audio.run([&] {
+                         pl.p->start_processing(pl.p);
+                         r.processHere(pl, EventList{}, 64, &t);
+                         pl.p->stop_processing(pl.p);
+                     });
+                     pl.p->deactivate(pl.p);
+                 },
+                 true});
     m.push_back({"off-unknown-id", "4.4", "off-unknown-id", "an off with a note id no note carried", [](Rig& r) {
                      auto& pl = r.create(kInstrument);
                      pl.p->activate(pl.p, 44100, 1, 64);
@@ -610,8 +653,8 @@ int main(int argc, char** argv)
     }
     if (! mode->section)
     {
-        std::printf("%s\n", rep->violation_count == 0 ? "no violations, as expected" : "violations, but none were expected");
-        return rep->violation_count == 0 ? 0 : 1;
+        std::printf("%s\n", rep->violation_total == 0 ? "no violations, as expected" : "violations, but none were expected");
+        return rep->violation_total == 0 ? 0 : 1;
     }
     std::printf("expected SPEC %s %s%s: %s\n", mode->section, mode->code, mode->warning ? " (a warning)" : "",
                 found ? "reported" : "NOT reported");

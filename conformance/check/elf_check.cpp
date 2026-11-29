@@ -308,6 +308,7 @@ ElfReport checkUnitBinary(const std::string& path)
     }
     const Section* versym = findType(SHT_GNU_VERSYM);
     std::map<std::string, std::vector<std::string>> tooNew; // version -> symbols
+    std::vector<std::string> unversioned;                   // undefined GLOBAL symbols without a version
     bool entryOk = false;
     std::string entryProblem = "clap_entry is not exported";
     for (uint32_t i = 1; i < count; ++i)
@@ -320,9 +321,12 @@ ElfReport checkUnitBinary(const std::string& path)
         const int bind = info >> 4, stype = info & 0xf, vis = other & 3;
         if (shndx == 0) // undefined: an import
         {
+            const uint16_t v = versym ? b.u16(versym->offset + static_cast<uint64_t>(i) * 2) & 0x7fff : 0;
+            // SPEC 1.3: only undefined weak symbols may lack a version (0 local, 1 global: none).
+            if (bind == 1 && v <= 1 && ! name.empty())
+                unversioned.push_back(name);
             if (versym)
             {
-                const uint16_t v = b.u16(versym->offset + static_cast<uint64_t>(i) * 2) & 0x7fff;
                 const auto it = versionNames.find(v);
                 int ma, mi, pa;
                 if (it != versionNames.end() && glibcVersion(it->second, ma, mi, pa) && (ma > 2 || (ma == 2 && mi > 13)))
@@ -346,6 +350,7 @@ ElfReport checkUnitBinary(const std::string& path)
         }
         r.exports.push_back(name);
     }
+    r.entry = entryOk;
     if (entryOk)
         add("PASS", "1.2", "exports clap_entry");
     else
@@ -364,6 +369,17 @@ ElfReport checkUnitBinary(const std::string& path)
             bestMa = ma, bestMi = mi, bestPa = pa;
             newest = v;
         }
+    }
+    if (! unversioned.empty())
+    {
+        std::string names;
+        for (std::size_t k = 0; k < unversioned.size() && k < 6; ++k)
+            names += (k ? ", " : "") + unversioned[k];
+        if (unversioned.size() > 6)
+            names += ", ...";
+        add("FAIL", "1.3",
+            std::to_string(unversioned.size()) + " undefined global symbol(s) without a version (" + names +
+                "); SPEC 1.3: only undefined weak symbols may lack one, the unit's libraries version theirs");
     }
     if (tooNew.empty())
         add("PASS", "1.3", "glibc symbol versions <= 2.13 (newest needed: " + newest + ")");
