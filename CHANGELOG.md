@@ -2,6 +2,8 @@
 
 ## 0.2 (unreleased)
 
+- Shared `PluginDocs/` keeps manuals and licences outside plug-in discovery. The template uses it for new packages.
+  The ZIP checker accepts it alongside existing `Plugins/`-only layouts.
 - For plug-in authors: [docs/getting-started.md](docs/getting-started.md) (from a copy of the template to a plug-in
   on the unit), guides on notes, parameters and the encoders, the screen, state and presets, performance, testing and
   release, and licensing; [template/](template/README.md), a working instrument and effect in one `.clap` with a

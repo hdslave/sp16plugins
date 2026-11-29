@@ -60,25 +60,27 @@ and the plug-in next to the other tracks of a full project.
 A release for the unit is one ZIP that unzips at the root of the stick (SPEC 2.5):
 
 ```
-Plugins/template-plugins.clap          the plug-in: exactly one .clap
-Plugins/template-plugins-docs/         everything else: readme, licences, data
+Plugins/template-plugins.clap          exactly one .clap
+PluginDocs/template-plugins-docs/       readme and licences
 ```
 
-Nothing else, anywhere: no other folders, and never anything in `Presets/`, which holds the user's presets. The
-`.clap` may instead sit in a folder of its own (`Plugins/<Folder>/<File>.clap`), with its other files beside it in
-that folder. `template/package.sh` makes the first layout:
+The ZIP uses the two shared folders above. User presets live under `Presets/`. A manually packaged `.clap` can also
+sit in `Plugins/<Folder>/<File>.clap`, with runtime data beside it. The checker also accepts existing packages that
+keep their documentation in the single support folder under `Plugins/`. Use the template for the shared layout:
 
 ```sh
 ./package.sh build-unit/template-plugins.clap release-docs template-plugins-0.1.0.zip
 ```
 
 The docs folder is named after the plug-in as users see it, which may differ from the file name: pass that name with
-`--name` (`./package.sh --name "Template Synth" ...` makes `Plugins/Template Synth-docs/`); without it, the file's
+`--name` (`./package.sh --name "Template Synth" ...` makes `PluginDocs/Template Synth-docs/`); without it, the file's
 name is used. The script refuses a desktop build, and two names that differ only in ASCII case, which the stick's
 FAT32 takes for one. Check the finished ZIP against SPEC 2.5 with `sp16plugins-check --zip template-plugins-0.1.0.zip`.
 
-Put in the docs folder: a README (what the plug-in does, its version, how to install and remove it), your licence
-and the notices of everything you ship ([licensing.md](licensing.md)), and any data files the plug-in reads.
+Put the README, your licence, and notices for everything you ship in the docs folder. Use `--data <folder>` for
+files the plug-in reads or for file-backed factory presets. The script installs that folder's contents under
+`Plugins/<File>/`, using the binary's filename stem. Keep the runtime paths your plug-in expects when upgrading an
+existing release. [Licensing guide](licensing.md)
 
 ## Versions
 
@@ -101,5 +103,5 @@ version and convert old values; keep in mind that recorded automation of the old
 - [ ] `sp16plugins-check` passes on the desktop build, and under qemu on the unit build with `--unit`.
 - [ ] States and user presets saved with your previous release load and sound the same.
 - [ ] Played on the unit, in the worst case, next to other tracks.
-- [ ] The ZIP holds only `Plugins/` entries; the docs folder has the README, your licence and every notice.
+- [ ] The ZIP's `Plugins/` entries contain the binary and its runtime files, and `PluginDocs/` has the README, licence and notices.
 - [ ] Ids, file name, parameter ids and preset keys are the same as in your previous release.

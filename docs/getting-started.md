@@ -142,8 +142,8 @@ What the ZIP holds, and how to name its docs folder after your plug-in with `--n
 
 ## 8. Put it on the stick and open it
 
-1. Unzip the ZIP at the root of the stick. The plug-in lands in `Plugins/` there, where a host that follows SPEC 2.1
-   looks when the boot menu starts it ([hosts.md](hosts.md) says which hosts do).
+1. Unzip the ZIP at the root of the stick. The host looks for the plug-in in `Plugins/` when the boot menu starts it.
+   The manuals and licences go in the shared `PluginDocs/`. [Host support](hosts.md)
 2. Start the host app from the boot menu.
 3. Put the instrument on a track and the effect in an effect slot, as the host app's own instructions say.
 4. Play. In hosts that support them ([hosts.md](hosts.md)), the six encoders follow the plug-in's remote-controls

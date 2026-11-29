@@ -187,8 +187,27 @@ int main(int, char** argv)
         {"a .clap and its documentation folder",
          {{"Plugins/", 040755}, {"Plugins/Synth.clap"}, {"Plugins/Synth-docs/", 040755}, {"Plugins/Synth-docs/README.txt"}},
          true},
+        {"a .clap with shared documentation",
+         {{"Plugins/Synth.clap"}, {"PluginDocs/", 040755}, {"PluginDocs/Display Name-docs/", 040755},
+          {"PluginDocs/Display Name-docs/README.txt"}, {"PluginDocs/Display Name-docs/licenses/LICENSE.txt"}}, true},
+        {"shared documentation and runtime files",
+         {{"Plugins/Synth/Synth.clap"}, {"Plugins/Synth/data/wave.bin"}, {"PluginDocs/Synth-docs/README.txt"}}, true},
         {"a .clap in a folder of its own, with its files", {{"Plugins/Synth/Synth.clap"}, {"Plugins/Synth/data/wave.bin"}}, true},
         {"no .clap", {{"Plugins/Synth-docs/README.txt"}}, false},
+        {"a .clap in PluginDocs",
+         {{"Plugins/Synth.clap"}, {"PluginDocs/Synth-docs/Other.CLAP"}}, false},
+        {"a .clap bundle in PluginDocs",
+         {{"Plugins/Synth.clap"}, {"PluginDocs/Synth-docs/Other.clap/Contents/MacOS/Other"}}, false},
+        {"loose documentation", {{"Plugins/Synth.clap"}, {"PluginDocs/README.txt"}}, false},
+        {"a docs folder without the suffix", {{"Plugins/Synth.clap"}, {"PluginDocs/Synth/README.txt"}}, false},
+        {"two docs folders",
+         {{"Plugins/Synth.clap"}, {"PluginDocs/Synth-docs/README.txt"}, {"PluginDocs/Other-docs/", 040755}}, false},
+        {"two spellings of the docs root",
+         {{"Plugins/Synth.clap"}, {"PluginDocs/Synth-docs/A.txt"}, {"plugindocs/Synth-docs/B.txt"}}, false},
+        {"directory mode on a file",
+         {{"Plugins/Synth.clap"}, {"PluginDocs/Synth-docs/README.txt", 040755}}, false},
+        {"NUL in a path",
+         {{"Plugins/Synth.clap"}, {"PluginDocs/Synth-docs/" + std::string("A\0B", 3)}}, false},
         {"two .clap files", {{"Plugins/A.clap"}, {"Plugins/B/B.clap"}}, false},
         {"a .clap two folders deep", {{"Plugins/a/b/Synth.clap"}}, false},
         {"a file at the root", {{"Plugins/Synth.clap"}, {"README.txt"}}, false},
@@ -224,6 +243,12 @@ int main(int, char** argv)
         expect(failed != c.ok && ! findings.empty(), std::string("release ZIP, ") + c.what + ": " +
                                                          (findings.empty() ? "" : findings[0].message));
     }
+    auto undersized = zipOf({{"Plugins/Synth.clap"}, {"PluginDocs/Synth-docs/README.txt"}});
+    undersized.replace(undersized.size() - 10, 4, std::string(4, '\0')); // central directory size in the end record
+    std::ofstream(zipPath, std::ios::binary) << undersized;
+    const auto truncatedDirectory = check::checkReleaseZip(zipPath);
+    expect(! truncatedDirectory.empty() && truncatedDirectory[0].status == "FAIL",
+           "release ZIP, records exceed the declared central directory size");
     std::ofstream(zipPath, std::ios::binary) << "not a zip";
     const auto bad = check::checkReleaseZip(zipPath);
     expect(! bad.empty() && bad[0].status == "FAIL", "release ZIP, a text file: " + (bad.empty() ? "" : bad[0].message));

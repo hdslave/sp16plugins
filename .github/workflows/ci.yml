@@ -55,6 +55,10 @@ jobs:
               -DCMAKE_TOOLCHAIN_FILE=template/cmake/sp16plugins-unit.cmake
             cmake --build build-unit
             ctest --test-dir build-unit --output-on-failure -j 3
-            ./template/package.sh build-unit/template/template-plugins.clap template/release-docs /tmp/template-plugins.zip
+            mkdir -p /tmp/template-data
+            printf "%s\n" "sample runtime file" > /tmp/template-data/wave.bin
+            ./template/package.sh --name "Template Synth" --data /tmp/template-data \
+              build-unit/template/template-plugins.clap template/release-docs /tmp/template-plugins.zip
             qemu-arm -L /opt/sp16/sysroot build-unit/conformance/sp16plugins-check --zip /tmp/template-plugins.zip
+            python3 -c "from zipfile import ZipFile; z = ZipFile(\"/tmp/template-plugins.zip\"); names = z.namelist(); assert \"PluginDocs/Template Synth-docs/README.txt\" in names; assert \"Plugins/template-plugins/wave.bin\" in names"
           '

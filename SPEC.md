@@ -42,14 +42,17 @@ How the hosts that exist today measure up is in [docs/hosts.md](docs/hosts.md).
 4. **A project's reference.** A host identifies a plug-in by its id. It MAY also store the file's path relative to
    `<shared>/Plugins/` as a hint, and MUST fall back to the id when the hinted file is gone or offers another id.
 5. **Release ZIPs.** A plug-in's SP-16 release ZIP unzips at the stick's root. It holds exactly one `.clap`, at
-   `Plugins/<File>.clap` or `Plugins/<Folder>/<File>.clap`. Its other files (documentation, licences, data it reads,
-   preset files of a FILE location) go only under one other folder of its own, `Plugins/<Folder>/`
-   (`Plugins/<Name>-docs/` for documentation, where `<Name>` is the plug-in's name as users see it, which may differ
-   from the file name). When the `.clap` is in a folder of its own, its other files MAY sit in that same folder.
-   Entries for folders are allowed. Members are regular files with relative paths: no `..`, no `\`, no
-   links; names that differ only in ASCII case are the same name (FAT32). It writes nothing else: nothing at the
-   stick's root, in any other root folder, and nothing in `Presets/` (the user's).
+   `Plugins/<File>.clap` or `Plugins/<Folder>/<File>.clap`. Documentation and licences SHOULD go in a single
+   `PluginDocs/<Name>-docs/` folder. `<Name>` is the plug-in's display name, which may differ from its file name.
+   Data the plug-in reads and presets of a FILE location go in one `Plugins/<Folder>/` folder, which MAY be the
+   folder containing the `.clap`. ZIPs with documentation and licences in that one support folder are also valid.
+   Entries for folders are allowed. Members are regular files with relative paths: no `..`, no backslashes, no
+   links. On FAT32, names that differ only in ASCII case are the same name. A release ZIP writes only under
+   `Plugins/` and `PluginDocs/`. The latter holds documentation and licences, with no `.clap` files or bundles.
+   `Presets/` is reserved for the user.
 6. **User presets.** `<shared>/Presets/Plugins/` (section 8.3).
+7. **Shared documentation.** `<shared>/PluginDocs/` is common to all hosts. A host MUST keep it outside its default
+   plug-in discovery paths so the pickers can discover plug-ins without walking the documentation tree.
 
 ## 3. Audio
 
