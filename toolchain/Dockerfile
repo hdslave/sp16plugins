@@ -7,7 +7,6 @@
 #   /opt/sp16/toolchain   binutils and GCC for C and C++, commands prefixed arm-linux-gnueabi-
 #   /opt/sp16/sysroot     wheezy armel's libc6, libc6-dev and linux-libc-dev
 #   qemu-arm              runs ARM programs (a cross-built checker, tests) on the build machine
-#   sixteen-check-glibc   lists a binary's libraries and glibc versions and fails on any the unit lacks
 #   cmake, ninja, python3 for the template (template/cmake/sixteen-unit.cmake, template/package.sh)
 #
 #   docker build -t sixteen-toolchain toolchain
@@ -93,13 +92,15 @@ RUN mkdir /tmp/build-gcc && cd /tmp/build-gcc \
  && make install-gcc install-target-libgcc install-target-libstdc++-v3 \
  && rm -rf /tmp/build-gcc /tmp/gcc-$GCC_VERSION
 
-# 5. The check script, and a smoke test: a C++ shared object with the template's flags needs nothing newer than 2.13.
-COPY sixteen-check-glibc /usr/local/bin/sixteen-check-glibc
-RUN chmod 755 /usr/local/bin/sixteen-check-glibc \
- && printf '#include <string>\nextern "C" __attribute__((visibility("default"))) int probe(int n) { return (int)std::to_string(n).size(); }\n' > /tmp/probe.cpp \
+# 5. A smoke test: a C++ shared object built with the template's flags needs only the libraries SPEC 1.3 allows and no
+#    glibc symbol newer than 2.13. (The kit's sixteen-check --elf-only checks the whole binary rule.)
+RUN printf '#include <string>\nextern "C" __attribute__((visibility("default"))) int probe(int n) { return (int)std::to_string(n).size(); }\n' > /tmp/probe.cpp \
  && $TARGET-g++ -march=armv7-a -mtune=cortex-a9 -mfpu=neon -mfloat-abi=softfp -fPIC -shared \
       -static-libstdc++ -static-libgcc -o /tmp/probe.so /tmp/probe.cpp \
- && sixteen-check-glibc /tmp/probe.so \
- && rm -f /tmp/probe.cpp /tmp/probe.so
+ && $TARGET-readelf -d /tmp/probe.so > /tmp/probe.dyn \
+ && ! grep NEEDED /tmp/probe.dyn | grep -vE '\[(libc\.so\.6|libm\.so\.6|libpthread\.so\.0|libdl\.so\.2|librt\.so\.1|ld-linux\.so\.3)\]' \
+ && $TARGET-readelf -V /tmp/probe.so > /tmp/probe.ver \
+ && ! grep -E 'Name: GLIBC_(2\.(1[4-9]|[2-9][0-9])|[3-9][0-9]*\.|PRIVATE)' /tmp/probe.ver \
+ && rm -f /tmp/probe.cpp /tmp/probe.so /tmp/probe.dyn /tmp/probe.ver
 
 WORKDIR /work

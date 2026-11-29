@@ -242,7 +242,6 @@ struct Glue
         // most; this one also works when any of these is missing (SPEC 13, Versions of this standard).
         const clap_host_t* h = s.host_;
         s.hostParams_ = static_cast<const clap_host_params_t*>(h->get_extension(h, CLAP_EXT_PARAMS));
-        s.hostLog_ = static_cast<const clap_host_log_t*>(h->get_extension(h, CLAP_EXT_LOG));
         s.hostPresetLoad_ = static_cast<const clap_host_preset_load_t*>(h->get_extension(h, CLAP_EXT_PRESET_LOAD));
         if (! s.hostPresetLoad_)
             s.hostPresetLoad_ =

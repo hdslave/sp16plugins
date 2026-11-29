@@ -14,7 +14,7 @@ for the unit, check it, package it, and play it on the unit.
   screen) and a stereo effect, a CMake helper `sixteen_add_plugin`, the toolchain file for the unit, and a script
   that makes the release ZIP.
 - **[toolchain/](toolchain/Dockerfile)**: a Docker recipe for the unit's cross toolchain (GCC for 32-bit ARM against
-  glibc 2.13, `qemu-arm`, a glibc check). Written but not yet built.
+  glibc 2.13, and `qemu-arm`).
 - **Guides**, each with code from the template:
   - [notes.md](docs/notes.md): notes, voices, note ids, wildcards, chokes, the transport;
   - [parameters.md](docs/parameters.md): parameters, the six encoders, gestures, flush;

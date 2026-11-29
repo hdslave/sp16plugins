@@ -113,16 +113,11 @@ sysroot and the static C++ runtime (SPEC 1, Format and binary). With a toolchain
 ## 6. Check the binary
 
 ```sh
-docker run --rm -v "$PWD/my-synth":/work -w /work sixteen-toolchain sixteen-check-glibc build-unit/template-plugins.clap
-```
-
-```sh
 sixteen-check --elf-only my-synth/build-unit/template-plugins.clap
 ```
 
-The first lists the libraries and glibc versions the plug-in needs; the second checks the whole binary rule on your
-desktop (one exported symbol, ARM, EABI 5, `softfp`, glibc 2.13, allowed libraries). To also play the unit build,
-run the checker under `qemu-arm` ([testing-and-release.md](testing-and-release.md#the-unit-build-under-qemu)).
+It checks the unit's binary rule on your desktop. To also play the unit build under `qemu-arm`, see
+[testing-and-release.md](testing-and-release.md#the-unit-build).
 
 ## 7. Package it
 

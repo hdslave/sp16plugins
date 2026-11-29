@@ -114,7 +114,6 @@ class PluginBase
 
     const clap_host_t* host_;
     const clap_host_params_t* hostParams_ = nullptr;
-    const clap_host_log_t* hostLog_ = nullptr;
     const clap_host_preset_load_t* hostPresetLoad_ = nullptr;
     const sixteen_host_screen_t* hostScreen_ = nullptr;
     double sampleRate_ = 44100;

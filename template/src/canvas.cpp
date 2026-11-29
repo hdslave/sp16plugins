@@ -153,14 +153,6 @@ const Glyph* glyph(char c)
 }
 } // namespace
 
-int Canvas::textWidth(const char* s, int scale)
-{
-    int n = 0;
-    for (; *s; ++s)
-        ++n;
-    return n ? (6 * n - 1) * scale : 0;
-}
-
 int Canvas::text(int x, int y, const char* s, int scale, uint32_t c)
 {
     for (; *s; ++s, x += 6 * scale)

@@ -48,13 +48,6 @@ hosts show their own controls, not your SIXTEEN page.
 
 ## The unit build
 
-`sixteen-check-glibc` (in the toolchain image) lists what the binary needs from the unit and fails on a library or a
-glibc version the unit lacks:
-
-```sh
-docker run --rm -v "$PWD":/work -w /work sixteen-toolchain sixteen-check-glibc build-unit/template-plugins.clap
-```
-
 `sixteen-check --elf-only` reads the whole binary rule on your desktop: one exported symbol (`clap_entry`), 32-bit
 ARM, EABI version 5, the soft-float calling convention, no glibc symbol newer than 2.13, only the allowed libraries
 (SPEC 1, Format and binary).
@@ -129,7 +122,6 @@ version and convert old values; keep in mind that recorded automation of the old
 ## Before you publish
 
 - [ ] `sixteen-check` passes on the desktop build, and under qemu on the unit build with `--unit`.
-- [ ] `sixteen-check-glibc` passes on the unit build.
 - [ ] States and user presets saved with your previous release load and sound the same.
 - [ ] Played on the unit, in the worst case, next to other tracks.
 - [ ] The ZIP holds only `Plugins/` entries; the docs folder has the README, your licence and every notice.
