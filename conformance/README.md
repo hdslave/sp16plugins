@@ -242,8 +242,8 @@ Built for the unit (`__arm__`), the plug-in also holds the host to the unit's fi
   many (1.2), code built for VFPv4 (1.3), and no `clap_entry` with a symbol without a version (1.2, 1.3,
   `--elf-only`). Three variants are not broken and must pass: `echo` (its own echo rings on after a choke, longer
   when louder), `allowed` (a note id that sets the phase, a MIDI-only note port with a minimal host, a MIDI note-off
-  that ends one note, a state load finished on a worker thread, a `thread_local` on the audio thread, row padding
-  written: a 9.4 warning) and `host-paths` (a restart while it plays, a tail that grows with `clap_host_tail.changed`,
+  that ends one note, a state load finished on a worker thread, per-thread data with a destructor on the audio
+  thread, which the checker's thread must run before it unloads the library, row padding written: a 9.4 warning) and `host-paths` (a restart while it plays, a tail that grows with `clap_host_tail.changed`,
   `request_process` from `on_main_thread`);
 - `check-plugin-option`, `check-zip-option`, `check-elf-only`: the options of the same names;
 - `bad-host-*`: `sixteen-bad-host` breaks one rule per mode, and the plug-in's report must show it (`good`,

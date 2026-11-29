@@ -903,10 +903,12 @@ void groupBasics(Session& s, const std::string& id)
             ok = ok && again && ! render(*many[3], sc).error;
             many[0]->deactivate();
         }
+        // Two that have not played before (a plug-in may keep state across deactivate): one made again from state.
+        auto other = ok ? make(s, id) : nullptr;
         Audio solo;
-        if (ok && renderFresh(s, id, sc, {}, solo, "3.7"))
+        if (ok && other && renderFresh(s, id, sc, {}, solo, "3.7"))
         {
-            const auto both = renderTogether({many[0].get(), again.get()}, sc);
+            const auto both = renderTogether({other.get(), again.get()}, sc);
             if (both[0].error || both[1].error)
                 ok = false;
             else
@@ -919,6 +921,7 @@ void groupBasics(Session& s, const std::string& id)
         }
         many.clear();
         again.reset();
+        other.reset();
         add(s, ok ? Status::Pass : Status::Fail, "3.7", id,
             ok ? "six instances at once: one playing, one state-only, one destroyed unused, one made again from state"
                : "fails with several instances (never activated, state-only, made again from state, or two processing)");

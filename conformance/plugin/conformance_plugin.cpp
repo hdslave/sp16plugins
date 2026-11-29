@@ -37,7 +37,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
-#include <string>
+#include <pthread.h>
 #include <thread>
 #include <unistd.h>
 
@@ -83,8 +83,8 @@ namespace
 constexpr int kBroken = CONF_BROKEN;
 // CONF_GOOD_ALLOWED: the note id sets a voice's start phase (4.4), the instrument's note port is MIDI only for a host
 // without clap.note-ports (14.2), a MIDI note-off ends the oldest note of its key (4.4), state.load finishes on a
-// worker thread 10 ms later (7.1), the audio thread keeps a thread_local buffer, and version 2 renders write into the
-// row padding (9.4: a warning).
+// worker thread 10 ms later (7.1), the audio thread gets per-thread data with a destructor (a host ends its threads
+// before it unloads the library), and version 2 renders write into the row padding (9.4: a warning).
 constexpr bool kAllowed = kBroken == CONF_GOOD_ALLOWED;
 // CONF_GOOD_HOST_PATHS: the stereo effect asks for a restart after an edit while active (3.6), the mono effect adds a
 // 3000-frame echo after a Gain edit while active and says so with clap_host_tail.changed (11.3), and the instrument,
@@ -1306,11 +1306,13 @@ clap_process_status process(const clap_plugin_t* p, const clap_process_t* pr)
     emitEdits(in, pr->out_events);
     if (in.clickPending.exchange(false))
         in.clickFrames = 64; // the same click whatever the blocks
-    if (kAllowed) // a thread_local with a destructor on the host's audio thread
+    if (kAllowed) // per-thread data with a destructor on the host's audio thread, run when that thread ends
     {
-        thread_local std::string scratch;
-        if (scratch.empty())
-            scratch.assign(64, ' ');
+        static pthread_key_t key;
+        static const bool made = pthread_key_create(&key, [](void* p) { static_cast<char*>(p)[0] = 0; }) == 0;
+        static char scratch[64];
+        if (made && ! pthread_getspecific(key))
+            pthread_setspecific(key, scratch);
     }
 
     const auto* events = pr->in_events;
