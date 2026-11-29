@@ -113,8 +113,8 @@ reader, so neither side ever waits for the other.
 - Do not change a parameter's value inside `process` on your own (for example, to follow an LFO). Parameters are the
   user's settings; modulate a copy.
 - Do not block the main thread waiting for the audio thread, or the other way round.
-- Do not count on any host extension besides `clap.log` and `clap.params`, and keep working without those too
-  (SPEC 13, Versions of this standard). The checker runs every plug-in once with a host that offers no extensions.
+- Do not require any host extension besides `clap.log` and `clap.params` (SPEC 14.2), and check every pointer
+  `get_extension` returns. The checker runs every plug-in once with a host that offers only those two.
 
 ## Checking
 

@@ -24,13 +24,13 @@ SPEC 10 (Threads and lifecycle), sleep in SPEC 11 (Sleep).
 - **lock or wait**: no mutex the main thread also takes, no condition variable, no waiting for the main thread.
   Share values through atomics, and send messages through a fixed ring with one writer and one reader, like the
   template's queue of screen edits.
-- **touch files, the network or the log.** Load samples and tables on the main thread before activation or in
-  `activate`.
-- **call into the host** except through the event lists and the functions CLAP marks as safe on the audio thread
-  (`request_process`, and the screen's `request_redraw`).
+- **touch files or the network, or log.** CLAP allows `clap.log` from any thread, but it is I/O. Load samples and
+  tables on the main thread before activation or in `activate`.
+- **call into the host** except through the event lists and the calls meant for any thread, such as
+  `request_process` and the screen's `request_redraw`.
 
 Allocate in `activate`, not in `create` or `init`: hosts may create instances that are never activated, only to read
-their parameters or load a state (SPEC 10, Threads and lifecycle).
+their parameters or load a state (SPEC 3.7).
 
 ## Making the work smaller
 
@@ -58,8 +58,8 @@ their parameters or load a state (SPEC 10, Threads and lifecycle).
    `conformance/host/kit_host.h` gives you the pieces. The number is not the unit's, but it tells you whether a change
    made your plug-in faster or slower, and by how much.
 2. **On the unit.** Play the worst case on the unit, with the other tracks you expect next to it, and listen for
-   clicks and dropouts. Use whatever load display your host app has ([hosts.md](hosts.md)). Leave room: a plug-in
-   that only just fits alone will not fit in a full project.
+   clicks and dropouts; if your host app shows the audio load, watch it too. Leave room: a plug-in that only just
+   fits alone will not fit in a full project.
 
 Do not judge speed under `qemu-arm` on a desktop: it emulates the instructions, not the unit's timing.
 

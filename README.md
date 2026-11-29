@@ -26,15 +26,17 @@ for the unit, check it, package it, and play it on the unit.
   - [licensing.md](docs/licensing.md): what you may ship, and under which terms.
 
 In short, a plug-in for the unit is a CLAP 1.2 plug-in built for 32-bit ARM (`softfp`, glibc 2.13 or older, static
-C++ runtime, `clap_entry` its only export), shipped as one ZIP that unzips into `Plugins/` on the stick. It offers
-`clap.audio-ports`, `clap.note-ports` for an instrument, `clap.params` with `clap.remote-controls` pages for the six
-encoders, `clap.state`, bundled presets through the preset-discovery factory if it has any, and its own page through
-`org.sixteen.screen/2` (and `/1` for hosts that have only version 1) if it draws one.
+C++ runtime, `clap_entry` its only export), shipped as one ZIP that unzips at the stick's root and puts everything
+under `Plugins/`. It offers `clap.audio-ports`, `clap.note-ports` for an instrument, `clap.params` with
+`clap.remote-controls` pages for the six encoders, `clap.state`, bundled presets through the preset-discovery factory
+if it has any, and its own page through `org.sixteen.screen/2` (and `/1` for hosts that have only version 1) if it
+draws one.
 
 ## The standard
 
 - [SPEC.md](SPEC.md): the standard (a draft): the binary, the shared folders, audio, notes, transport, parameters
-  and the encoders, state, presets (the user-preset file format), the plug-in's screen, threads, sleep and BYPASS.
+  and the encoders, state, presets (the user-preset file format), the plug-in's screen, threads, sleep, BYPASS,
+  versions of the standard, and the host extensions a plug-in may rely on.
 - [include/sixteen/screen.h](include/sixteen/screen.h): `org.sixteen.screen/2`, the plug-in's own picture on the
   page body. Copied unchanged from freesp16's plug-in SDK (`sdk/sp16-clap`), MIT, its copyright notice in
   [licenses/MIT-freesp16-sdk.txt](licenses/MIT-freesp16-sdk.txt). The "v2 plan (§10.2)" its comment names is

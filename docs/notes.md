@@ -84,10 +84,10 @@ What that means in practice:
 | port, channel, key and note id all -1, `NOTE_OFF` | all notes off: release everything |
 | port, channel, key and note id all -1, `NOTE_CHOKE` | silence everything at once |
 
-**Off** starts the release: the note fades as its envelope says. **Choke** stops the sound now. A cut to zero clicks,
-so the template fades over 64 frames (1.5 ms); keep any fade that short. Hosts choke for choke groups, for a track or
-instance they stop, and when they bypass or remove your plug-in, so a choke must also end any tail your instrument
-makes itself.
+**Off** starts the release: the note fades as its envelope says. **Choke** stops the note at once, within about
+20 ms (SPEC 4.5); a cut to zero clicks, so the template fades over 64 frames (1.5 ms). Hosts choke for choke groups,
+for a track or instance they stop, and when they bypass or remove your plug-in. An effect stage inside your
+instrument, such as its reverb, may still ring out after a choke.
 
 ## Telling the host a voice ended
 
@@ -115,8 +115,8 @@ if (p->transport && (p->transport->flags & CLAP_TRANSPORT_HAS_TEMPO))
 ```
 
 SIXTEEN hosts always pass a transport; check the pointer anyway, since desktop CLAP hosts may pass none. A change
-inside the block (a tempo change, the sequencer starting) arrives as a `CLAP_EVENT_TRANSPORT` event at its frame;
-handle it like any other event:
+inside the block (a tempo change, the sequencer starting) may arrive as a `CLAP_EVENT_TRANSPORT` event at its frame
+(SPEC 5); handle it like any other event:
 
 ```cpp
 case CLAP_EVENT_TRANSPORT: // a change of tempo inside the block
@@ -133,7 +133,7 @@ The template uses the tempo for its vibrato: one cycle per eighth note, starting
 | Field | Flag | Use |
 |---|---|---|
 | `tempo` (beats per minute) | `CLAP_TRANSPORT_HAS_TEMPO` | tempo-locked LFOs, delays, arpeggios |
-| `song_pos_beats`, `bar_start`, `bar_number` | `CLAP_TRANSPORT_HAS_BEATS_TIMELINE` | where the sequencer is; divide by `CLAP_BEATTIME_FACTOR` for beats |
+| `song_pos_beats`, `bar_start`, `bar_number` | `CLAP_TRANSPORT_HAS_BEATS_TIMELINE` | where the sequencer is; divide `song_pos_beats` and `bar_start` by `CLAP_BEATTIME_FACTOR` for beats (`bar_number` counts bars) |
 | `tsig_num`, `tsig_denom` | `CLAP_TRANSPORT_HAS_TIME_SIGNATURE` | bar lengths |
 | (none) | `CLAP_TRANSPORT_IS_PLAYING` | whether the sequencer runs |
 

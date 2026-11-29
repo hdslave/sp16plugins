@@ -17,8 +17,8 @@ Unzip this file at the root of the USB stick you start your host app from with t
 
 and nothing else. To remove the plug-ins, delete those two.
 
-Then, in the host app: an instrument goes on a track whose type is PLUGIN; an effect goes in an FX slot set to
-PLUGIN. What each host supports is in its own documentation.
+Then, in the host app, put the instrument on a track and the effect in an effect slot, as the host's own
+documentation says.
 
 Licence
 -------

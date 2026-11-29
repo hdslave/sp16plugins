@@ -78,14 +78,16 @@ publish it.
 
 ## Without `clap.state`
 
-A plug-in that has `clap.params` but not `clap.state` is saved by the host as text: `params-v1:` and a JSON list of
-`[id, value]` pairs, one for each writable parameter, for example `params-v1:[[1,0.5],[2,3]]` (SPEC 7, State). That
-works when your parameters are your whole sound. Then:
+A plug-in that has `clap.params` but not `clap.state` is saved by a SIXTEEN host as text: `params-v1:` and a JSON
+list of `[id, value]` pairs, one for each writable parameter, for example `params-v1:[[1,0.5],[2,3]]` (SPEC 7.2).
+That is this standard's own host behaviour, not CLAP's: CLAP's `ext/params.h` asks hosts not to save parameter values
+for plug-ins without `clap.state`, so a desktop CLAP host will lose such a plug-in's settings. Offer `clap.state`, as
+the template does. Without it:
 
 - `get_value` must return exactly the value last set, or the saved text changes on every save;
 - unknown ids are skipped and values are clamped to your ranges when the text is read, so the advice on ids above
   still holds;
-- anything that is not a parameter (a loaded sample, a sequence) is lost. Offer `clap.state` for that.
+- anything that is not a parameter (a loaded sample, a sequence) is lost.
 
 ## Bundled presets
 
@@ -113,9 +115,10 @@ for (uint32_t i = 0; i < kSynthPresetCount; ++i)
 }
 ```
 
-A host lists a preset for the plug-ins it names, or for every plug-in of the file if it names none. To load one, the
-host calls your `clap.preset-load` `from_location` with the kind, a null location and the key. The template applies
-the values, then tells the host they changed:
+A host lists a preset for the plug-ins it names; a preset that names none is listed only when the file holds a single
+plug-in (SPEC 8.1). This file holds two, so each preset names the synth. To load one, the host calls your
+`clap.preset-load` `from_location` with the kind, a null location and the key. The template applies the values, then
+tells the host they changed:
 
 ```cpp
 setAllFromMain(kSynthPresets[i].values);
