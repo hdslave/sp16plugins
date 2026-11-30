@@ -1434,7 +1434,7 @@ void groupState(Session& s, const std::string& id)
         for (const auto& [pid, value] : parsed)
         {
             const auto it = infos.find(pid);
-            if (it == infos.end() || (it->second.flags & CLAP_PARAM_IS_READONLY) || ! std::isfinite(value))
+            if (it == infos.end() || (it->second.flags & CLAP_PARAM_IS_READONLY))
                 continue; // SPEC 7.2: skip unknown or read-only ids
             v.emplace_back(pid, std::min(it->second.max_value, std::max(it->second.min_value, value)));
         }

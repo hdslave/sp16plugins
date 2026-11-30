@@ -3,6 +3,7 @@
 // SPEC 2.5, a plug-in's release ZIP, read from the ZIP's central directory (PKWARE APPNOTE 4.3.12, 4.3.16).
 #include "elf_check.h"
 
+#include <algorithm>
 #include <cstdint>
 #include <fstream>
 #include <iterator>
@@ -29,6 +30,12 @@ std::string lower(std::string s) // ASCII only: FAT32's case rule (SPEC 2.5)
         if (c >= 'A' && c <= 'Z')
             c = static_cast<char>(c - 'A' + 'a');
     return s;
+}
+
+bool fitsStick(const std::string& part)
+{
+    return part.back() != ' ' && part.back() != '.' && part.find_first_of(":*?\"<>|") == std::string::npos &&
+           std::none_of(part.begin(), part.end(), [](unsigned char ch) { return ch < 0x20 || ch == 0x7f; });
 }
 
 bool endsWithClap(const std::string& name)
@@ -152,6 +159,11 @@ std::vector<Finding> checkReleaseZip(const std::string& path)
         if (! clean)
         {
             fail("\"" + name + "\" has an empty, . or .. folder name");
+            continue;
+        }
+        if (const auto invalid = std::find_if_not(parts.begin(), parts.end(), fitsStick); invalid != parts.end())
+        {
+            fail("\"" + name + "\" has a path component that cannot be used on the stick: \"" + *invalid + "\"");
             continue;
         }
         // On FAT32, every folder prefix and file name is case-insensitive in ASCII (SPEC 2.5).

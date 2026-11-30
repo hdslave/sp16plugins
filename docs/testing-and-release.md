@@ -49,7 +49,7 @@ docker run --rm -v "$PWD":/work -w /work sp16plugins-toolchain qemu-arm -L /opt/
 This catches what only the ARM build gets wrong: a different rounding, an uninitialised value that the desktop
 happened to zero. It says nothing about speed ([performance.md](performance.md#measuring)).
 
-GitHub CI runs the desktop suites and checks the ARM template, binary format and release ZIP on branch pushes and
+GitHub CI runs the desktop suites and checks the ARM template, binary format and release ZIP on pushes to `main` and
 pull requests. The full ARM conformance suite runs on version tags (`v*`) and manually dispatched CI runs.
 
 ### On the unit
@@ -77,8 +77,8 @@ keep their documentation in the single support folder under `Plugins/`. Use the 
 
 The docs folder is named after the plug-in as users see it, which may differ from the file name: pass that name with
 `--name` (`./package.sh --name "Template Synth" ...` makes `PluginDocs/Template Synth-docs/`); without it, the file's
-name is used. The script refuses a desktop build, and two names that differ only in ASCII case, which the stick's
-FAT32 takes for one. Check the finished ZIP against SPEC 2.5 with `sp16plugins-check --zip template-plugins-0.1.0.zip`.
+name is used. The script rejects desktop binaries, path components the stick cannot store, and ASCII case collisions.
+Check the finished ZIP against SPEC 2.5 with `sp16plugins-check --zip template-plugins-0.1.0.zip`.
 
 Put the README, your licence, and notices for everything you ship in the docs folder. Use `--data <folder>` for
 files the plug-in reads or for file-backed factory presets. The script installs that folder's contents under

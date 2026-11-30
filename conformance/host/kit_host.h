@@ -230,7 +230,7 @@ class IStream
 
 // The params-v1: text of SPEC 7.2. The writer writes each value with 17 significant digits and leaves out values that
 // are not finite; the reader accepts any JSON whitespace and number form and leaves out ids that are not integers in
-// 0..2^32-2. Both use the "C" locale whatever locale the process (or a plug-in in it) has set.
+// 0..2^32-2. On failure the reader leaves no pairs. Both use the "C" locale regardless of the process locale.
 std::string writeParamsV1(const std::vector<std::pair<clap_id, double>>& values);
 bool readParamsV1(const std::string& text, std::vector<std::pair<clap_id, double>>& values, std::string& error);
 

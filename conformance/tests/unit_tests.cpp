@@ -108,12 +108,16 @@ int main(int, char** argv)
         {"params-v1:[[1.0,0.5],[2e0,30E-1]]", true, 2, 3},
         {"params-v1:[]", true, 0, 0},
         {"params-v1:[[1,0.5],[1.5,2]]", true, 1, 0},
+        {"params-v1:[[1.0000000000000000001,0.5],[4294967294.00000001,2]]", true, 0, 0},
+        {"params-v1:[[1e-9999,0.5],[-1e-9999,2]]", true, 0, 0},
+        {"params-v1:[[4294967295,0.5],[4.294967296e9,2]]", true, 0, 0},
         {"params-v1:[[-1,0.5]]", true, 0, 0},
         {"params-v1:[[1,.5]]", false, 0, 0},
         {"params-v1:[[1,+5]]", false, 0, 0},
         {"params-v1:[[1,05]]", false, 0, 0},
         {"params-v1:[[1,0.5]", false, 0, 0},
         {"params-v1:[[1,0.5]]x", false, 0, 0},
+        {"params-v1:[[1,0.5],[2,\"3\"]]", false, 0, 0},
         {"params-v1:[[1,NaN]]", false, 0, 0},
         {"params-v2:[]", false, 0, 0},
         {" params-v1:[]", false, 0, 0},
@@ -122,7 +126,7 @@ int main(int, char** argv)
     {
         Values v;
         const bool ok = kit::readParamsV1(c.text, v, error);
-        bool right = ok == c.ok && (! ok || v.size() == c.count);
+        bool right = ok == c.ok && v.size() == c.count;
         if (right && ok && c.count >= 2)
             right = v[1].second == c.second;
         std::string shown = c.text;
@@ -131,9 +135,12 @@ int main(int, char** argv)
                 ch = ' ';
         expect(right, std::string(c.ok ? "reads " : "refuses ") + shown + (ok ? "" : " (" + error + ")"));
     }
+    expect(kit::readParamsV1("params-v1:[[1200e-2,1],[0.00120e+4,2],[4294967294.000,3],[-0e-9999,4]]", back, error) &&
+               back == Values{{12, 1}, {12, 2}, {CLAP_INVALID_ID - 1, 3}, {0, 4}} && error.empty(),
+           "integral decimal spellings preserve their ids, including zero and the largest valid id");
     Values big;
     expect(kit::readParamsV1("params-v1:[[1,1e999]]", big, error) && big.size() == 1 && std::isinf(big[0].second),
-           "1e999 reads as infinity (a reader then skips it like any non-finite value)");
+           "1e999 reads as positive infinity before the host clamps it to the parameter's maximum");
 
     // A plug-in may set a locale with a decimal comma; params-v1 text stays JSON.
     const char* comma = nullptr;
@@ -208,6 +215,10 @@ int main(int, char** argv)
          {{"Plugins/Synth.clap"}, {"PluginDocs/Synth-docs/README.txt", 040755}}, false},
         {"NUL in a path",
          {{"Plugins/Synth.clap"}, {"PluginDocs/Synth-docs/" + std::string("A\0B", 3)}}, false},
+        {"colon in a runtime filename", {{"Plugins/Synth.clap"}, {"Plugins/Synth/wave:rev.bin"}}, false},
+        {"trailing space in a docs folder", {{"Plugins/Synth.clap"}, {"PluginDocs/Synth-docs/notes /Readme"}}, false},
+        {"trailing period in a filename", {{"Plugins/Synth.clap"}, {"PluginDocs/Synth-docs/README."}}, false},
+        {"control character in a filename", {{"Plugins/Synth.clap"}, {"Plugins/Synth/wave\n2.bin"}}, false},
         {"two .clap files", {{"Plugins/A.clap"}, {"Plugins/B/B.clap"}}, false},
         {"a .clap two folders deep", {{"Plugins/a/b/Synth.clap"}}, false},
         {"a file at the root", {{"Plugins/Synth.clap"}, {"README.txt"}}, false},

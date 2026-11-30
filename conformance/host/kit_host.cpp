@@ -3,12 +3,15 @@
 
 #include <algorithm>
 #include <cerrno>
+#include <charconv>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <dlfcn.h>
+#include <filesystem>
 #include <locale.h>
+#include <string_view>
 #include <sys/stat.h>
 #if defined(__APPLE__)
 #include <xlocale.h>
@@ -45,8 +48,14 @@ Library::~Library()
 bool Library::open(const std::string& path, std::string& error)
 {
     close();
-    path_ = path;
-    const std::string binary = resolveBinary(path);
+    std::error_code ec;
+    path_ = std::filesystem::absolute(path, ec).string();
+    if (ec)
+    {
+        error = "cannot resolve the plug-in path: " + ec.message();
+        return false;
+    }
+    const std::string binary = resolveBinary(path_);
     if (binary.empty())
     {
         error = "no such file or bundle binary";
@@ -632,6 +641,35 @@ std::string writeParamsV1(const std::vector<std::pair<clap_id, double>>& values)
 
 namespace
 {
+// The decimal spelling decides whether an id is integral. Converting to a double first can round a fraction to
+// a whole number, including underflow to zero.
+bool isNonnegativeInteger(std::string_view token)
+{
+    const auto marker = token.find_first_of("eE");
+    const auto coefficient = token.substr(0, marker);
+    const auto lastDigit = coefficient.find_last_of("123456789");
+    if (lastDigit == std::string_view::npos)
+        return true; // both spellings of zero
+    if (coefficient.front() == '-')
+        return false;
+
+    const auto dot = coefficient.find('.');
+    const auto point = dot == std::string_view::npos ? coefficient.size() : dot;
+    if (marker == std::string_view::npos)
+        return lastDigit < point;
+
+    auto exponent = token.substr(marker + 1);
+    const bool negative = exponent.front() == '-';
+    if (negative || exponent.front() == '+')
+        exponent.remove_prefix(1);
+    std::size_t places = 0;
+    if (std::from_chars(exponent.data(), exponent.data() + exponent.size(), places).ec == std::errc::result_out_of_range)
+        return ! negative;
+    if (negative)
+        return lastDigit < point && places <= point - lastDigit - 1;
+    return lastDigit < point || places >= lastDigit - point;
+}
+
 struct Json
 {
     const std::string& s;
@@ -652,8 +690,8 @@ struct Json
         return false;
     }
     static bool digit(char c) { return c >= '0' && c <= '9'; }
-    // One JSON number (RFC 8259 section 6), converted with strtod.
-    bool number(double& v)
+    // One JSON number (RFC 8259 section 6), with its spelling when the caller needs it.
+    bool number(double& v, std::string_view* spelling = nullptr)
     {
         ws();
         const std::size_t start = i;
@@ -686,6 +724,8 @@ struct Json
         }
         const std::string token = s.substr(start, i - start);
         v = std::strtod(token.c_str(), nullptr);
+        if (spelling)
+            *spelling = std::string_view(s).substr(start, i - start);
         return true;
     }
 };
@@ -695,6 +735,8 @@ bool readParamsV1(const std::string& text, std::vector<std::pair<clap_id, double
 {
     const CLocale c;
     values.clear();
+    error.clear();
+    std::vector<std::pair<clap_id, double>> parsed;
     static const char prefix[] = "params-v1:";
     if (text.compare(0, sizeof prefix - 1, prefix) != 0)
     {
@@ -712,13 +754,14 @@ bool readParamsV1(const std::string& text, std::vector<std::pair<clap_id, double
         do
         {
             double id = 0, v = 0;
-            if (! j.eat('[') || ! j.number(id) || ! j.eat(',') || ! j.number(v) || ! j.eat(']'))
+            std::string_view idSpelling;
+            if (! j.eat('[') || ! j.number(id, &idSpelling) || ! j.eat(',') || ! j.number(v) || ! j.eat(']'))
             {
                 error = "malformed [id, value] pair near byte " + std::to_string(j.i);
                 return false;
             }
-            if (id >= 0 && id <= 4294967294.0 && std::floor(id) == id)
-                values.emplace_back(static_cast<clap_id>(id), v);
+            if (id >= 0 && id < CLAP_INVALID_ID && isNonnegativeInteger(idSpelling))
+                parsed.emplace_back(static_cast<clap_id>(id), v);
         } while (j.eat(','));
         if (! j.eat(']'))
         {
@@ -732,6 +775,7 @@ bool readParamsV1(const std::string& text, std::vector<std::pair<clap_id, double
         error = "text after the array";
         return false;
     }
+    values = std::move(parsed);
     return true;
 }
 

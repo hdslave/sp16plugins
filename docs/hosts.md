@@ -1,7 +1,21 @@
 # The hosts and this standard
 
-Where each public SP-16 host stands against [SPEC.md](../SPEC.md) version 0.2, read from its code at the commit
-named (2026-11-28). This is a reading of source code, not a test on a unit. Corrections are welcome by pull request.
+Host support against [SPEC.md](../SPEC.md) version 0.2, pinned to the revisions below. Corrections are welcome by pull
+request.
+
+## hdslaveOS-SP16
+
+At [`b3addba5`](https://github.com/hdslave/hdslaveOS-SP16/commit/b3addba5b24279dd41cd0fbe5a354836fb9e3c4a), the
+standalone host searches the stick's `Plugins/` first and keeps `PluginDocs/` outside discovery. The shared root is
+`BOOTMENU_STICK` when provided and `/root/data` otherwise. The user preset library sits in `Presets/Plugins/`.
+The stick packager accepts the current and legacy plug-in ZIP layouts and moves the pinned legacy manuals and
+licences into `PluginDocs/`. CI exercised the preset compatibility path and built the ARM stick package.
+[Source](https://github.com/hdslave/hdslaveOS-SP16/tree/b3addba5b24279dd41cd0fbe5a354836fb9e3c4a) ·
+[CI](https://github.com/hdslave/hdslaveOS-SP16/actions/runs/46331420640)
+
+## Earlier host revisions
+
+The comparison below records source observations from November 28, 2026.
 
 | Short | Host | Commit |
 |---|---|---|
@@ -54,7 +68,7 @@ The folder, file names, members, base64 form, name rules, atomic write and refus
   refuses), an id written as `1.0` is refused, and names are compared with a locale-dependent case-insensitive match
   rather than ASCII only (v2+plugins compares ASCII only).
 
-## Release ZIPs in hdslaveOS's packager against 2.5
+## Release ZIPs in the earlier hdslaveOS-16 packager against 2.5
 
 `tools/bundle-plugins.py` refuses anything in `Presets/` and files at the stick's root, and requires exactly one
 `.clap` under `Plugins/`. It also keeps other top-level folders as they are, accepts a `.clap` and other files at any

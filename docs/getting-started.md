@@ -7,9 +7,9 @@ few commands. The other guides explain the code you will change.
 
 - A Mac or a Linux PC with CMake 3.16 or newer and a C++17 compiler (Apple clang, GCC or Clang). Ninja is optional.
 - Python 3, for `package.sh`.
-- Docker (or another tool that builds and runs Docker images), for the cross toolchain of
-  [toolchain/Dockerfile](../toolchain/Dockerfile). **That recipe has not been built yet**; any GCC cross toolchain
-  for `arm-linux-gnueabi` with a glibc 2.13 sysroot works too (step 5 says how to point at it).
+- Docker (or another tool that builds and runs Docker images) for the cross toolchain in
+  [toolchain/Dockerfile](../toolchain/Dockerfile). CI uses this image for the ARM build and checker. You can also use
+  a GCC cross toolchain for `arm-linux-gnueabi` with a glibc 2.13 sysroot (see step 5).
 - The conformance kit's checker, `sp16plugins-check`: build the kit in your copy of this repository as
   [conformance/README.md](../conformance/README.md#building) says, and put `build/conformance/sp16plugins-check` on your
   `PATH` (the steps below call it by name).

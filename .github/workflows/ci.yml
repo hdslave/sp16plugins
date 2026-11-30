@@ -77,4 +77,11 @@ jobs:
               exit 1
             fi
             test ! -e /tmp/invalid-template.zip
+            printf "%s\n" "invalid runtime filename" > /tmp/template-data/wave:rev.bin
+            if ./template/package.sh --name "Template Synth" --data /tmp/template-data \
+              build-unit/template/template-plugins.clap template/release-docs /tmp/invalid-template.zip; then
+              echo "packager accepted a runtime filename containing a colon" >&2
+              exit 1
+            fi
+            test ! -e /tmp/invalid-template.zip
           '

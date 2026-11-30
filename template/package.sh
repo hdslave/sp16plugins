@@ -98,17 +98,19 @@ def add_folder(source, target):
             path = os.path.join(root, folder)
             if os.path.islink(path) or folder.lower().endswith(".clap"):
                 sys.exit("a symbolic link or .clap bundle in the input: %s" % path)
+            if not stick_component(folder):
+                sys.exit("not a folder name the stick can hold: %r" % path)
         for f in sorted(files):
             if f.startswith("."):  # .DS_Store and other hidden files stay out
                 continue
             path = os.path.join(root, f)
             if f.lower().endswith(".clap"):
                 sys.exit("the input folder holds a .clap (%s): a release ZIP has exactly one" % path)
+            if not stick_component(f):
+                sys.exit("not a file name the stick can hold: %r" % path)
             if not stat.S_ISREG(os.lstat(path).st_mode):
                 sys.exit("not a regular file: %s" % path)
             rel = os.path.relpath(path, source).replace(os.sep, "/")
-            if "\\" in rel:
-                sys.exit("a name with a backslash: %s" % rel)
             entries.append((path, target + "/" + rel))
 
 add_folder(docs, "PluginDocs/%s-docs" % name)
