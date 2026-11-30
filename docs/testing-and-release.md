@@ -49,6 +49,9 @@ docker run --rm -v "$PWD":/work -w /work sp16plugins-toolchain qemu-arm -L /opt/
 This catches what only the ARM build gets wrong: a different rounding, an uninitialised value that the desktop
 happened to zero. It says nothing about speed ([performance.md](performance.md#measuring)).
 
+GitHub CI runs the desktop suites and checks the ARM template, binary format and release ZIP on branch pushes and
+pull requests. The full ARM conformance suite runs on version tags (`v*`) and manually dispatched CI runs.
+
 ### On the unit
 
 Finally, play it on the unit ([getting-started.md](getting-started.md#8-put-it-on-the-stick-and-open-it)): the

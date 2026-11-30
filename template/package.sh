@@ -69,8 +69,20 @@ import sys
 import zipfile
 
 clap, docs, data, out, file, name = sys.argv[1:]
-if not name or name.startswith(".") or any(c in '/\\:*?"<>|' or ord(c) < 0x20 or ord(c) == 0x7F for c in name):
+
+
+def stick_component(value):
+    return bool(value) and not value.endswith((" ", ".")) and not any(
+        c in '/\\:*?"<>|' or ord(c) < 0x20 or ord(c) == 0x7F for c in value
+    )
+
+
+if not name or name.startswith(".") or not stick_component(name + "-docs"):
     sys.exit("not a folder name the stick can hold: %r" % name)
+if not stick_component(file + ".clap"):
+    sys.exit("not a plug-in file name the stick can hold: %r" % (file + ".clap"))
+if data and (not stick_component(file) or file.lower().endswith(".clap")):
+    sys.exit("rename the plug-in file: %r cannot be the runtime data folder" % file)
 if os.path.realpath(out) == os.path.realpath(clap) or (os.path.exists(out) and os.path.samefile(clap, out)):
     sys.exit("the output ZIP would overwrite the plug-in binary")
 entries = [(clap, "Plugins/%s.clap" % file)]

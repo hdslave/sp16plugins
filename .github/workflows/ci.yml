@@ -4,7 +4,9 @@ name: CI
 on:
   push:
     branches: [main]
+    tags: ["v*"]
   pull_request:
+  workflow_dispatch:
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -33,6 +35,8 @@ jobs:
   unit-arm:
     name: Unit ARM (glibc 2.13 / qemu-arm)
     runs-on: ubuntu-latest
+    env:
+      FULL_ARM_SUITE: ${{ github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v') }}
     steps:
       - uses: actions/checkout@v4
 
@@ -50,15 +54,27 @@ jobs:
 
       - name: Build, test and package unit build under qemu-arm
         run: |
-          docker run --rm -v "$PWD":/work -w /work sp16plugins-toolchain:ci sh -eu -c '
+          docker run --rm -v "$PWD":/work -w /work -e FULL_ARM_SUITE sp16plugins-toolchain:ci sh -eu -c '
             cmake -S . -B build-unit -G Ninja \
               -DCMAKE_TOOLCHAIN_FILE=template/cmake/sp16plugins-unit.cmake
             cmake --build build-unit
-            ctest --test-dir build-unit --output-on-failure -j 3
+            if [ "$FULL_ARM_SUITE" = true ]; then
+              ctest --test-dir build-unit --output-on-failure -j 3
+            else
+              ctest --test-dir build-unit --output-on-failure --no-tests=error -j 3 \
+                -R "^(kit-unit-tests|check-(template|zip-option|elf-only|broken-(elf|div)))$"
+            fi
             mkdir -p /tmp/template-data
             printf "%s\n" "sample runtime file" > /tmp/template-data/wave.bin
             ./template/package.sh --name "Template Synth" --data /tmp/template-data \
               build-unit/template/template-plugins.clap template/release-docs /tmp/template-plugins.zip
             qemu-arm -L /opt/sp16/sysroot build-unit/conformance/sp16plugins-check --zip /tmp/template-plugins.zip
             python3 -c "from zipfile import ZipFile; z = ZipFile(\"/tmp/template-plugins.zip\"); names = z.namelist(); assert \"PluginDocs/Template Synth-docs/README.txt\" in names; assert \"Plugins/template-plugins/wave.bin\" in names"
+            cp build-unit/template/template-plugins.clap /tmp/template.CLAP.clap
+            if ./template/package.sh --name "Template Synth" --data /tmp/template-data \
+              /tmp/template.CLAP.clap template/release-docs /tmp/invalid-template.zip; then
+              echo "packager accepted a runtime data folder ending in .CLAP" >&2
+              exit 1
+            fi
+            test ! -e /tmp/invalid-template.zip
           '
