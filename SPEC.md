@@ -253,6 +253,9 @@ which hosts and released plug-ins already use (13.2).
 6. A host without the extension, or for a plug-in without it, shows its own parameter page.
 7. A host MUST NOT call `render`, touch or the selector after `on_close` until the next `on_open`, and calls
    `on_close` before it destroys an instance whose page is open.
+8. **Replacing an effect.** On the unit, a host that supports effect slots MUST provide a **Replace** button in
+   its own UI. The button opens the effect picker for the current slot and remains accessible while the plug-in's
+   custom editor is open. The host loads the chosen effect into that slot.
 
 ## 10. Threads and lifecycle
 

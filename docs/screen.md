@@ -13,6 +13,8 @@ sounding voice. The big knob steps through the waveforms.
 
 - The host keeps its own header and its encoder strip and gives you the body between them: a canvas of at most 780 x
   285 pixels on the unit, shown 1:1.
+- The host provides the **Replace** button for the current effect slot, including while a custom editor is open
+  ([SPEC 9.8](../SPEC.md#9-the-plug-ins-screen)). Your canvas holds the effect's own controls.
 - Pixels are 32-bit `0xAARRGGBB` with straight alpha; paint opaque pixels (`0xFF......`). Rows are `stride` pixels
   apart, and `stride` may be larger than the width: never write past a row's width or below the last row.
 - Every call of the extension comes on the host's main thread, except `request_redraw`, which any thread may call.
