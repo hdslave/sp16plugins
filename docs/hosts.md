@@ -5,13 +5,13 @@ request.
 
 ## DriftOS
 
-At [`b3addba5`](https://github.com/hdslave/hdslaveOS-SP16/commit/b3addba5b24279dd41cd0fbe5a354836fb9e3c4a), the
+At [`b3addba5`](https://github.com/hdslave/DriftOS/commit/b3addba5b24279dd41cd0fbe5a354836fb9e3c4a), the
 standalone host searches the stick's `Plugins/` first and keeps `PluginDocs/` outside discovery. The shared root is
 `BOOTMENU_STICK` when provided and `/root/data` otherwise. The user preset library sits in `Presets/Plugins/`.
 The stick packager accepts the current and legacy plug-in ZIP layouts and moves the pinned legacy manuals and
 licences into `PluginDocs/`. CI exercised the preset compatibility path and built the ARM stick package.
-[Source](https://github.com/hdslave/hdslaveOS-SP16/tree/b3addba5b24279dd41cd0fbe5a354836fb9e3c4a) ·
-[CI](https://github.com/hdslave/hdslaveOS-SP16/actions/runs/46331420640)
+[Source](https://github.com/hdslave/DriftOS/tree/b3addba5b24279dd41cd0fbe5a354836fb9e3c4a) ·
+[CI](https://github.com/hdslave/DriftOS/actions/runs/46331420640)
 
 ## Earlier host revisions
 

@@ -12,8 +12,8 @@ tables compact, and lay out data the hot loop reads together in contiguous array
 At 44.1 kHz, 64 frames of audio last about 1.45 ms. The host shares that time among the sequencer, sampler,
 mixer and plug-ins. Budget for one core per plug-in callback. In DriftOS, hosted plug-ins run on the audio
 thread. DriftOS does not expose the CLAP thread pool. Track scheduling and codec periods are host settings.
-[DriftOS audio defaults](https://github.com/hdslave/hdslaveOS-SP16/blob/68e99a83/README.md#sp-16-audio-optimization-defaults) ·
-[DriftOS CLAP extensions](https://github.com/hdslave/hdslaveOS-SP16/blob/68e99a83/src/plugin/clap/HostImpl.cpp#L262-L294)
+[DriftOS audio defaults](https://github.com/hdslave/DriftOS/blob/68e99a83/README.md#sp-16-audio-optimization-defaults) ·
+[DriftOS CLAP extensions](https://github.com/hdslave/DriftOS/blob/68e99a83/src/plugin/clap/HostImpl.cpp#L262-L294)
 
 ## Rules for `process`
 
@@ -100,7 +100,7 @@ enables flush-to-zero on its DSP threads. For other hosts and test harnesses, ha
 plug-in changes the thread's floating-point controls, save them on entry and restore them on every return,
 for example with a scoped guard. This matters in the gain example because with scalar flush-to-zero off,
 subnormal results may survive in the scalar remainder. [Cortex-A9 NEON manual, FPSCR](https://documentation-service.arm.com/static/5e8e176afd977155116a3c45#page=25) ·
-[DriftOS DSP thread setup](https://github.com/hdslave/hdslaveOS-SP16/blob/68e99a83/src/base/threads/Spawn.cpp#L20-L42)
+[DriftOS DSP thread setup](https://github.com/hdslave/DriftOS/blob/68e99a83/src/base/threads/Spawn.cpp#L20-L42)
 
 For filters and reverbs, test how the state decays with very quiet inputs and long tails. Run the scalar and
 NEON paths with flush-to-zero on and off, and check the tail and sleep/wake behavior. If you clear tiny state,
@@ -136,9 +136,9 @@ Measure elapsed time on the physical SP-16 for hardware headroom.
    between runs and use the same warm-up and playback duration. Repeat baseline, candidate, then baseline.
    Run that sequence with the plug-in panel closed and again with the same panel page open.
 3. **Collect the log.** For DriftOS, set `audio_diagnostics=1` in the
-   [stick configuration](https://github.com/hdslave/hdslaveOS-SP16/blob/68e99a83/README.md#L426-L447)
+   [stick configuration](https://github.com/hdslave/DriftOS/blob/68e99a83/README.md#L426-L447)
    for each run. Exit via **UTILITY › SYSTEM › EXIT TO BOOTMENU** to write the timing summary. Copy the
-   [app log](https://github.com/hdslave/hdslaveOS-SP16/blob/68e99a83/docs/core3-ab.md#run-the-comparison)
+   [app log](https://github.com/hdslave/DriftOS/blob/68e99a83/docs/core3-ab.md#run-the-comparison)
    after each run, including the startup and shutdown lines. For another host, collect its equivalent counters.
 4. **Compare timing and playback.** Record the number of measured periods, engine callback p99, p99.9 and
    maximum in microseconds, period-ready-to-write peaks, minimum MAIN queue depth, and underruns or
@@ -146,7 +146,7 @@ Measure elapsed time on the physical SP-16 for hardware headroom.
    The engine callback includes all tracks and effects. Compare period-ready time against the actual
    codec period in the log (about 1451 µs for 64 frames at 44.1 kHz), alongside queue depth and underruns.
 
-From the DriftOS checkout, run its [log summarizer](https://github.com/hdslave/hdslaveOS-SP16/blob/68e99a83/tests/bench/bench_sp16_codec.py)
+From the DriftOS checkout, run its [log summarizer](https://github.com/hdslave/DriftOS/blob/68e99a83/tests/bench/bench_sp16_codec.py)
 for period-ready times, MAIN queue depth, xruns and route counters. Read the engine callback timings in the full log.
 
 ```sh
