@@ -3,7 +3,7 @@
 Host support against [SPEC.md](../SPEC.md) version 0.2, pinned to the revisions below. Corrections are welcome by pull
 request.
 
-## hdslaveOS-SP16
+## DriftOS
 
 At [`b3addba5`](https://github.com/hdslave/hdslaveOS-SP16/commit/b3addba5b24279dd41cd0fbe5a354836fb9e3c4a), the
 standalone host searches the stick's `Plugins/` first and keeps `PluginDocs/` outside discovery. The shared root is

@@ -79,6 +79,17 @@ How the hosts that exist today measure up is in [docs/hosts.md](docs/hosts.md).
    activated, instances used only to read or write a state, instances destroyed and created again from their state
    at any time (for example when the shown scene changes), and instances of several hosts (a live engine and an
    offline renderer).
+8. **Audio buffers.**
+   - A plug-in MUST support planar 32-bit float audio (`data32`, one pointer per channel). On the unit it MUST
+     work with `data32` alone. A host MAY use `data64` on ports that advertise 64-bit support, following CLAP's
+     sample size rules.
+   - Each channel has `frames_count` contiguous samples for the call. A plug-in MUST work with the sample type's
+     natural alignment and MUST access only those samples. Channels may live in separate allocations.
+   - A host MAY pass the same channel buffers as input and output for a pair declared through
+     `clap_audio_port_info.in_place_pair`. A plug-in that declares a pair MUST handle both separate and shared
+     buffers. Treat input as read-only and write in-place results through the paired output.
+   - A set bit `c` in `constant_mask` means every frame in channel `c` has the same value. The producer MUST
+     fill all those frames. The receiver MAY use sample 0 for the channel or read the full buffer.
 
 ## 4. Notes
 
