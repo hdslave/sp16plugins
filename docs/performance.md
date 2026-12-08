@@ -1,18 +1,19 @@
 # Performance
 
-How to keep a plug-in inside the unit's audio budget, and how to find out whether it is. The thread rules are in
-SPEC 10 (Threads and lifecycle), sleep in SPEC 11 (Sleep).
+How to keep a plug-in inside the unit's audio budget and measure the result. See [the spec's audio buffer rules](../SPEC.md#3-audio),
+[thread rules](../SPEC.md#10-threads-and-lifecycle), and [sleep rules](../SPEC.md#11-sleep).
 
 ## The budget
 
-- The unit's processor is a 32-bit ARMv7-A Cortex-A9 with NEON, the target of the template's toolchain file. It is
-  far slower than the desktop you develop on, so the desktop says nothing about whether a plug-in fits.
-- Audio runs at 44.1 kHz in blocks of up to 64 frames (SPEC 3, Audio). A 64-frame block lasts 64 / 44100 s =
-  1.45 ms, and that time is shared with the whole host app: its sequencer, its sampler, every other track and every
-  other plug-in. Your plug-in gets a part of it, not all of it, and a block that finishes late is heard as a click
-  or a dropout.
-- What counts is the worst block, not the average: the block where eight voices start at once, or where every
-  filter retunes.
+The SP-16's NXP i.MX 6Quad has four 32-bit Cortex-A9 cores with ARMv7-A NEON. Each core has 32 KiB of L1 data
+cache and 32 KiB of L1 instruction cache. The cores share 1 MiB of L2 cache. Keep frequently used voice state and
+tables compact, and lay out data the hot loop reads together in contiguous arrays. [NXP data sheet](https://cache.nxp.com/docs/en/data-sheet/IMX6DQCEC.pdf#page=5)
+
+At 44.1 kHz, 64 frames of audio last about 1.45 ms. The host shares that time among the sequencer, sampler,
+mixer and plug-ins. Budget for one core per plug-in callback. In DriftOS, hosted plug-ins run on the audio
+thread. DriftOS does not expose the CLAP thread pool. Track scheduling and codec periods are host settings.
+[DriftOS audio defaults](https://github.com/hdslave/hdslaveOS-SP16/blob/68e99a83/README.md#sp-16-audio-optimization-defaults) ·
+[DriftOS CLAP extensions](https://github.com/hdslave/hdslaveOS-SP16/blob/68e99a83/src/plugin/clap/HostImpl.cpp#L262-L294)
 
 ## Rules for `process`
 
@@ -34,36 +35,129 @@ their parameters or load a state (SPEC 3.7).
 
 ## Making the work smaller
 
-- **Do expensive maths less often, but by frames.** `tan`, `pow` and `exp` are slow next to a multiply. The template
-  retunes each voice's filter and vibrato every 16 frames of that voice (`kControlFrames`) and the effect's filter
-  only while its cutoff or resonance glides. Never tie such a rate to the block: block sizes vary.
-- **Use `float`** in the inner loops: NEON works on single-precision floats only. Keep `double` for values that
-  accumulate over a long time, such as a song position.
-- **Avoid denormals.** A filter or reverb that decays towards zero passes through tiny "denormal" numbers, which many
-  processors handle far more slowly than ordinary ones. When the input is silent and the state is tiny, set it to zero,
-  as the template's effect does before it sleeps (`SvfState::quiet` and `clear`). Another way is to switch the FPU's
-  flush-to-zero mode on for your `process` and restore it after, since the thread belongs to the host.
-- **Sleep.** Return `CLAP_PROCESS_SLEEP` when you are silent with no voice and nothing gliding. The host then stops
-  calling `process` until a note, an edit, a transport start or (for an effect) input arrives. Make sure the sound is
-  the same whether you slept or not: the checker compares both.
-- **Let the compiler help.** The template builds in CMake's Release mode by default (`-O3`), and the toolchain file
-  enables NEON. GCC uses NEON for float loops only with `-ffast-math` or
-  `-funsafe-math-optimizations`, because NEON flushes denormals and is not fully IEEE 754. If you try those flags,
-  measure before and after, and run the checker again: they can change your output.
+- **Do expensive maths less often.** Cache coefficients and recalculate by sample count or when the parameter changes.
+  The template updates each voice's filter and vibrato every 16 frames of that voice (`kControlFrames`). This keeps
+  the result consistent when a host splits a block.
+- **Use `float` in hot loops.** Cortex-A9 NEON can operate on four floats in a 128-bit vector. Keep `double` where
+  the precision matters, such as an accumulated song position.
+- **Sleep when the output will stay quiet.** Once voices, tails and pending changes have settled, return
+  `CLAP_PROCESS_SLEEP`. The checker compares sleep and wake against continuous processing.
+
+## Worked NEON example
+
+Apply a constant gain to one planar channel for one span. The vector loop processes four samples at a time at
+the buffer's natural float alignment. The last loop handles up to three remaining samples and serves as the
+portable implementation on builds without NEON. Exact input/output aliasing works because each group is loaded
+before its result is written. This is suitable for a declared in-place port pair.
+
+```cpp
+#include <cstdint>
+
+#if defined(__ARM_NEON)
+#include <arm_neon.h>
+#endif
+
+void applyGain(const float* input, float* output, std::uint32_t frames, float gain)
+{
+    std::uint32_t frame = 0;
+#if defined(__ARM_NEON)
+    const float32x4_t gains = vdupq_n_f32(gain);
+    for (; frames - frame >= 4; frame += 4)
+    {
+        const float32x4_t samples = vld1q_f32(input + frame);
+        vst1q_f32(output + frame, vmulq_f32(samples, gains));
+    }
+#endif
+    for (; frame < frames; ++frame)
+        output[frame] = input[frame] * gain;
+}
+```
+
+For a 12-frame block with a gain event at frame 5, apply the old gain to frames 0–4 and the new gain to frames
+5–11. Pass each channel's pointer plus the span's starting offset. Run the same test with splits that leave
+one, two and three samples after the last vector. A stereo plug-in applies this loop to each channel. For a
+feedback filter, consecutive samples depend on one another. Vectorize across independent channels, voices or
+filter instances when their state can be packed efficiently.
+
+To inspect the example, save it as `gain.cpp` and build it with the unit toolchain. Look for `vld1.32`,
+`vmul.f32` on a vector register, and `vst1.32` in the four-sample loop.
+
+```sh
+arm-linux-gnueabi-g++ -O3 -march=armv7-a -mtune=cortex-a9 -mfpu=neon -mfloat-abi=softfp -c gain.cpp -o gain.o
+arm-linux-gnueabi-objdump -d gain.o
+```
+
+Compare against the scalar result with normal finite samples at every span length from 1 to 64 and with
+offset pointers and in-place buffers. For an ARM scalar reference, build the example with `-U__ARM_NEON`
+to select its scalar path. For a real plug-in, also compare renders with meaningful automation and with
+different block splits. Run the conformance checker on the finished binary.
+
+## Floating-point behavior
+
+ARMv7 NEON arithmetic flushes subnormals to zero, rounds to nearest and uses a default NaN. Scalar VFP honors
+the thread's floating-point control register (FPSCR), including its rounding and flush-to-zero settings. DriftOS
+enables flush-to-zero on its DSP threads. For other hosts and test harnesses, handle either setting. If the
+plug-in changes the thread's floating-point controls, save them on entry and restore them on every return,
+for example with a scoped guard. This matters in the gain example because with scalar flush-to-zero off,
+subnormal results may survive in the scalar remainder. [Cortex-A9 NEON manual, FPSCR](https://documentation-service.arm.com/static/5e8e176afd977155116a3c45#page=25) ·
+[DriftOS DSP thread setup](https://github.com/hdslave/hdslaveOS-SP16/blob/68e99a83/src/base/threads/Spawn.cpp#L20-L42)
+
+For filters and reverbs, test how the state decays with very quiet inputs and long tails. Run the scalar and
+NEON paths with flush-to-zero on and off, and check the tail and sleep/wake behavior. If you clear tiny state,
+do it after the input and tail are quiet enough for the algorithm to go idle. A scalar path can preserve the
+caller's floating-point behavior where the kernel needs gradual underflow or a different rounding mode.
+
+The unit toolchain enables NEON, and explicit intrinsics work with the template's default Release flags. GCC
+requires relaxed floating-point rules (`-funsafe-math-optimizations` or `-ffast-math`) to auto-vectorize
+ARMv7 float operations into NEON. If you experiment with those flags, start with the DSP file under test and
+compare audio, including tails and event timing, before using them more widely. [GCC ARM options](https://gcc.gnu.org/onlinedocs/gcc/ARM-Options.html)
 
 ## Measuring
 
-1. **On the desktop, first.** Write a small host loop that activates your plug-in and renders a minute of the worst
-   case you can think of (all voices, every parameter moving) in 64-frame blocks, and time it. The kit's host core in
-   `conformance/host/kit_host.h` gives you the pieces. The number is not the unit's, but it tells you whether a change
-   made your plug-in faster or slower, and by how much.
-2. **On the unit.** Play the worst case on the unit, with the other tracks you expect next to it, and listen for
-   clicks and dropouts; if your host app shows the audio load, watch it too. Leave room: a plug-in that only just
-   fits alone will not fit in a full project.
+### Isolate the plug-in
 
-Do not judge speed under `qemu-arm` on a desktop: it emulates the instructions, not the unit's timing.
+Use a small host to time `process()` with a fixed preset, event stream and block sizes. The kit's
+[host core](../conformance/host/kit_host.h) provides the CLAP setup. Exercise steady notes, simultaneous
+note starts or steals, dense parameter events, and a release into silence. Keep the input and reference
+render so the next build can repeat the comparison.
+
+A desktop run can expose regressions on that desktop. Cortex-A9 QEMU can exercise the ARM binary and count
+guest instructions, as in [Reverie's callback benchmark](https://github.com/hdslave/hdslave-Reverie-Synth/blob/003f9ee/docs/sp16-software-map.md#reproduce-the-comparison).
+Measure elapsed time on the physical SP-16 for hardware headroom.
+
+### On-unit A/B
+
+1. **Save a fixed workload.** Use a project with a passage that can repeat for at least a minute. Include a
+   busy pattern of simultaneous notes or retriggers, automation, and a quiet section long enough to hear the
+   release. For an effect, use a fixed input sample or sequence. Include the sample tracks and other effects
+   that would normally play alongside it. Use the same project, preset, and event timing for each run.
+2. **Fix the setup.** Record the host revision, the two plug-in builds (SHA-256), sample rate, negotiated
+   period size and count, output routes, and DSP scheduling settings. Change only the plug-in build. Relaunch
+   between runs and use the same warm-up and playback duration. Repeat baseline, candidate, then baseline.
+   Run that sequence with the plug-in panel closed and again with the same panel page open.
+3. **Collect the log.** For DriftOS, set `audio_diagnostics=1` in the
+   [stick configuration](https://github.com/hdslave/hdslaveOS-SP16/blob/68e99a83/README.md#L426-L447)
+   for each run. Exit via **UTILITY › SYSTEM › EXIT TO BOOTMENU** to write the timing summary. Copy the
+   [app log](https://github.com/hdslave/hdslaveOS-SP16/blob/68e99a83/docs/core3-ab.md#run-the-comparison)
+   after each run, including the startup and shutdown lines. For another host, collect its equivalent counters.
+4. **Compare timing and playback.** Record the number of measured periods, engine callback p99, p99.9 and
+   maximum in microseconds, period-ready-to-write peaks, minimum MAIN queue depth, and underruns or
+   recoveries on the routes used. Record any audible gaps and whether either baseline run showed them.
+   The engine callback includes all tracks and effects. Compare period-ready time against the actual
+   codec period in the log (about 1451 µs for 64 frames at 44.1 kHz), alongside queue depth and underruns.
+
+From the DriftOS checkout, run its [log summarizer](https://github.com/hdslave/hdslaveOS-SP16/blob/68e99a83/tests/bench/bench_sp16_codec.py)
+for period-ready times, MAIN queue depth, xruns and route counters. Read the engine callback timings in the full log.
+
+```sh
+python3 tests/bench/bench_sp16_codec.py baseline.log candidate.log baseline-repeat.log
+```
+
+Treat a result close to the variation between baseline runs as inconclusive. A faster isolated callback can
+still coincide with late audio in the full project, so keep both measurements with the build.
 
 ## Memory
 
-The unit's memory is shared with the host app and every other plug-in. Keep tables and buffers to what you need, load
-large data once per instance in `activate`, and free it in `deactivate` or `destroy`.
+The host and all plug-in instances share the unit's memory. Keep per-instance buffers to the sizes the DSP
+needs. Allocate them in `activate` and release them in `deactivate` or `destroy`. Share immutable tables where
+their lifetime can be managed safely across instances.
