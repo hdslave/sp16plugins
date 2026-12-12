@@ -49,6 +49,7 @@ set(SP16PLUGINS_BROKEN_VARIANTS
     "dirty-full|CONF_BROKEN_DIRTY_FULL|9.1||--only,screen"
     "flush-out|CONF_BROKEN_FLUSH_OUT|6.7|6.7|--only,screen"
     "id-release|CONF_BROKEN_ID_RELEASE|4.4"
+    "roll-release|CONF_BROKEN_ROLL_RELEASE|4.4||--only,notes"
     "wildcard|CONF_BROKEN_WILDCARD|4.5"
     "ignore-off|CONF_BROKEN_IGNORE_OFF|4.4,4.5|4.3|--only,notes"
     "choke|CONF_BROKEN_CHOKE|4.4,4.5"

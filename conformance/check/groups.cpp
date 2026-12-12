@@ -944,7 +944,9 @@ void groupBlocks(Session& s, const std::string& id)
         sc.events.push_back({101, Ev::NoteOn, 60, 1, 0.8});
         sc.events.push_back({1234, Ev::NoteOn, 64, -1, 0.7});
         sc.events.push_back({12000, Ev::NoteOff, 60, 1});
+        sc.events.push_back({12000, Ev::NoteOn, 60, 4, 0.5}); // same-frame retrigger, in the middle of a 64-frame block
         sc.events.push_back({15001, Ev::NoteOn, 67, 3, 0.9});
+        sc.events.push_back({18001, Ev::NoteOff, 60, 4});
         sc.events.push_back({20000, Ev::NoteOff, 64, -1});
         sc.events.push_back({30000, Ev::NoteOff, -1, -1});
     }
@@ -982,6 +984,52 @@ void groupBlocks(Session& s, const std::string& id)
 }
 
 // ---- 4: notes -----------------------------------------------------------------------------------------------------
+
+namespace
+{
+// A host-generated roll at 120 bpm. Release each strike before its same-frame replacement. One key stops early.
+void checkRoll(Session& s, const std::string& id, bool clap, double thr, double slack)
+{
+    Scenario roll;
+    roll.playing = false;
+    const auto note = [clap](int n) { return clap ? n : -1; };
+    double t = 0.05;
+    roll.on(t, 60, note(1)).on(t, 64, note(2), 0.6);
+    t += 0.125; // 1/16
+    roll.off(t, 60, note(1)).off(t, 64, note(2)).on(t, 60, note(3)).on(t, 64, note(4), 0.6);
+    t += 1.0 / 12; // 1/16 triplet
+    roll.off(t, 60, note(3)).off(t, 64, note(4)).on(t, 60, note(5));
+    t += 0.03125; // 1/64
+    roll.off(t, 60, note(5)).on(t, 60, note(6));
+    t += 0.03125;
+    roll.off(t, 60, note(6));
+    roll.length = frames(t + slack + 1.0);
+
+    Audio a;
+    if (! renderFresh(s, id, roll, {}, a, "4.4"))
+        return;
+    const uint64_t end = frames(t);
+    const std::string what = clap ? "two-key roll (CLAP)" : "two-key roll (MIDI)";
+    if (peak(a, 0, end) <= thr)
+        add(s, Status::Skip, "4.4", id, what + " was silent, so releases are not judged");
+    else if (quietBeforeEnd(a, quietFrom(a, thr, end)))
+        add(s, Status::Pass, "4.4", id, what + " ends after the individual offs");
+    else
+    {
+        // A dense roll can have a longer tail than a single note. Only blame a missed release if the same roll
+        // becomes quiet with an extra all-notes-off, and the two renders agree up to that event.
+        roll.off(t, -1, -1);
+        Audio control;
+        if (! renderFresh(s, id, roll, {}, control, "4.4"))
+            return;
+        if (compare(a, control, 0, end).maxAbs <= kSameTolerance &&
+            quietFrom(control, thr, end) + frames(0.5) <= roll.length)
+            add(s, Status::Fail, "4.4", id, what + " keeps sounding after individual offs but ends with all-notes-off");
+        else
+            add(s, Status::Skip, "4.4", id, what + " has a long tail or varies between renders, so releases are not judged");
+    }
+}
+} // namespace
 
 void groupNotes(Session& s, const std::string& id)
 {
@@ -1118,6 +1166,9 @@ void groupNotes(Session& s, const std::string& id)
                          : std::string("two notes of one key without ids (MIDI): both end after the second note-off"));
         }
     }
+
+    if (quiet)
+        checkRoll(s, id, clap, thr, slack);
 
     // 4.5: all-notes-off and the wildcard choke.
     s.out.stage("4.5");

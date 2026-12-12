@@ -73,6 +73,7 @@
 #define CONF_BROKEN_HOST_NULL 28     // a preset load uses the host's clap.preset-load without checking the pointer
 #define CONF_BROKEN_FLUSH_OUT 29     // its own edits name a parameter it does not have, and end a gesture never begun
 #define CONF_BROKEN_ELF 30           // exports nothing and needs a symbol no library has (the unit's build; see CMake)
+#define CONF_BROKEN_ROLL_RELEASE 31  // retriggering a key cancels the previous voice's release
 
 #ifndef CONF_BROKEN
 #define CONF_BROKEN CONF_BROKEN_NONE
@@ -687,6 +688,10 @@ void clearHeld(Inst& in)
 
 void voiceOn(Inst& in, int key, int32_t id, int16_t channel, double velocity)
 {
+    if (kBroken == CONF_BROKEN_ROLL_RELEASE)
+        for (auto& v : in.voices)
+            if (v.active && v.key == key && v.stage == 3)
+                v.stage = 2;
     Voice* slot = nullptr;
     for (auto& v : in.voices)
         if (! v.active)

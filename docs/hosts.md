@@ -13,6 +13,14 @@ licences into `PluginDocs/`. CI exercised the preset compatibility path and buil
 [Source](https://github.com/hdslave/DriftOS/tree/b3addba5b24279dd41cd0fbe5a354836fb9e3c4a) ·
 [CI](https://github.com/hdslave/DriftOS/actions/runs/46331420640)
 
+**Touchstrip REPEAT.** At [`baa564c0`](https://github.com/hdslave/DriftOS/blob/baa564c06139b8902172d889ca2927c479408c66/src/engine/mod/Ribbon.cpp#L77-L115),
+each held SCALE pad on a plug-in track repeats its own note on a shared grid. The player can change the rate
+or lift one pad while the others keep rolling. DriftOS handles the
+[rate zones, targets and HOLD](https://github.com/hdslave/DriftOS/blob/baa564c06139b8902172d889ca2927c479408c66/README.md#L299-L305).
+The instrument receives [ordinary timed notes](notes.md#host-generated-rolls) on its existing note port (SPEC 4).
+[Earlier builds such as `3a924977`](https://github.com/hdslave/DriftOS/blob/3a9249779202623f08bc9be28e88779800b6ebfc/src/engine/mod/Ribbon.cpp#L483-L518)
+remembered one repeat pitch per track.
+
 ## Earlier host revisions
 
 The comparison below records source observations from November 28, 2026.

@@ -64,6 +64,31 @@ When all voices are busy, the template steals the oldest released voice, else th
 stolen voice's end to the host (below). The stolen voice fades out over 64 frames, like a choke, so that stealing
 does not click.
 
+## Host-generated rolls
+
+When a host turns a touchstrip gesture into a roll, the instrument receives ordinary notes (SPEC 4.7). The host
+chooses the targets, grid, rate and HOLD behaviour. Handle each strike on the note port even when the editor is
+closed. The screen's touch callbacks cover the plug-in canvas.
+
+In this example two pads play keys 37 and 39 on the same port and channel. At 120 bpm and 44,100 Hz the roll
+speeds up from 1/16 to 1/32. Frames count from the start of the example. Read each row from left to right.
+The numbers in parentheses are CLAP note ids.
+
+| Frame | Events in order |
+|---|---|
+| 0 | On 37 (10), On 39 (11) |
+| 5512 | Off 37 (10), Off 39 (11), On 37 (12), On 39 (13) |
+| 8268 | Off 37 (12), Off 39 (13), On 39 (14) |
+| 11025 | Off 39 (14) |
+
+Use each event's offset within its block. At frame 8268 the first pad stops and the second strikes again.
+Release only the matching voices. An off for a drum that has already decayed can be harmlessly ignored.
+With CLAP id -1, apply the wildcard rules below. With MIDI 1.0 the host sends one note-off per note-on.
+The instrument can still apply its own flam or repeat settings to each strike.
+
+Run `sp16plugins-check --only blocks,notes your-plugin.clap` to exercise timing and releases. For a host's
+controller support, see [the host notes](hosts.md#driftos).
+
 ## Note off and choke: matching voices
 
 A note-off or choke names a port, channel, key and note id. Any of them may be -1, which matches every voice (CLAP's

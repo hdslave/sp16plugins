@@ -2,6 +2,8 @@
 
 ## 0.2 (unreleased)
 
+- Clarified how host-generated rolls use ordinary notes (SPEC 4.7). The host owns touchstrip mapping.
+  The checker now exercises same-frame retriggers and the release of a two-key roll. The plug-in API is unchanged.
 - Shared `PluginDocs/` keeps manuals and licences outside plug-in discovery. The template uses it for new packages.
   The ZIP checker accepts it alongside existing `Plugins/`-only layouts.
 - The template and ZIP checker validate path components throughout the archive. The checker accepts bare `.clap`

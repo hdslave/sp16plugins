@@ -106,8 +106,8 @@ the plug-in's own threads.
 |---|---|---|
 | (library) | 1.1, 1.5 | `clap_entry` and every descriptor built for CLAP 1.2, a factory with plug-ins, unique reverse-domain ids |
 | `basics` | 3.2 to 3.7, 4.1, 6.1, 6.2, 11.3, 14.2, 14.3 | `clap.audio-ports` (3.3, a MUST; a legacy stereo fallback is used without it), the main ports (IS_MAIN, else port 0) with 1 or 2 channels (3.4, 3.5); the note port the notes go to (4.1: the first with the CLAP dialect, else the first with MIDI, else CLAP on port 0 without `clap.note-ports`); every parameter's info and value; the remote-controls pages name existing parameters (or the 6.2 fallback pager over the automatable, visible, writable parameters); `activate(44100, 1, 64)`, the latency (3.6) and the tail (11.3); six instances at once (3.7: one playing, one state-only, one destroyed without ever being activated, one made again from state), and two processed block by block in turn on the audio thread, each sounding as one does alone; with a host that offers only `clap.log` and `clap.params` (14.2) the same output (or, when the plug-in then offers other ports or another note dialect, only that it renders), and its screen, a state round trip and a preset load working as with a full host; the same output with other host name, vendor, url and version strings (14.3) |
-| `blocks` | 3.2 | The same notes, input and a host edit inside a block, with 1-frame, 37-frame, random 1..64-frame and 1, 2, ... 64-frame blocks against 64-frame blocks. A difference above 1e-2 fails, a smaller one is a warning; an error or a crash with small blocks fails |
-| `notes` | 4.3, 4.4, 4.5 | With the transport stopped (so a plug-in's own sequencer stays silent): a note's off ends it; an off with -1 releases by key in about the time an off with the note's id takes; two notes of one key, released by id (the other keeps sounding) and without ids (in CLAP the first -1 off releases both; in MIDI both end after the second note-off, SPEC 4.4); all-notes-off (`NOTE_OFF` all -1, or CC 123) ends every note like an off for each; the wildcard choke (`NOTE_CHOKE` all -1, or CC 120) and a choke by id stop the voices at once (below); keys 0 and 127 at full velocity (a warning when they make no sound where key 60 does), and in CLAP a note of velocity 0 |
+| `blocks` | 3.2 | The same notes (including an off and retrigger at the same frame), input and a host edit inside a block, with 1-frame, 37-frame, random 1..64-frame and 1, 2, ... 64-frame blocks against 64-frame blocks. A difference above 1e-2 fails, a smaller one is a warning; an error or a crash with small blocks fails |
+| `notes` | 4.3, 4.4, 4.5 | With the transport stopped (so a plug-in's own sequencer stays silent): a note's off ends it; an off with -1 releases by key in about the time an off with the note's id takes; two notes of one key, released by id (the other keeps sounding) and without ids (in CLAP the first -1 off releases both; in MIDI both end after the second note-off, SPEC 4.4); a two-key roll with rate changes and staggered releases (below); all-notes-off (`NOTE_OFF` all -1, or CC 123) ends every note like an off for each; the wildcard choke (`NOTE_CHOKE` all -1, or CC 120) and a choke by id stop the voices at once (below); keys 0 and 127 at full velocity (a warning when they make no sound where key 60 does), and in CLAP a note of velocity 0 |
 | `transport` | 5 | The output does not change when the seconds timeline and the loop fields hold values while their flags are clear; and whether the output follows the tempo with default parameters (or, if not, with a bundled preset) (a note) |
 | `state` | 6.1, 6.6, 7.1, 7.2 | Every writable parameter edited by `params.flush` before activation; a parameter whose value springs back to its default is a 6.6 warning (a momentary trigger), one that otherwise does not show the edit a 6.1 warning; then `state.save`, `state.load` into a fresh instance and the same output (also when the stream reads 3 bytes at a time and writes 5); without `clap.state`, the `params-v1:` text written with 17 significant digits, read back and applied to a fresh instance, the same output, and the same text again after the round trip. When the edits do not change the output at all, a round trip is not judged (SKIP) |
 | `presets` | 7.1, 8.1 | The preset-discovery factory's providers, their PLUGIN locations (with a null location string), the presets that name the plug-in (and in a file with a single plug-in those that name none), each loaded through `clap.preset-load` (a load that reports an error through `clap_host_preset_load.on_error` fails, even when it returns true); the state of a loaded preset round-trips |
@@ -131,6 +131,14 @@ sum takes longer to fall below the threshold and an internal reverb rings with i
 one-shot) skips the checks that need a sustained note. A note that is not quiet within 10 s of its off fails when its
 level 0.5 to 1 s after the off is not below its level before it; with a long tail only the all-notes-off and choke
 checks run.
+
+The [roll](../docs/notes.md#host-generated-rolls) uses the instrument's note dialect. At 120 bpm it moves from
+sixteenths to sixteenth-note triplets to sixty-fourths. Offs precede new ons at the same frame. One key stops
+while the other continues. The checker looks for sound during the roll and silence after the individual offs.
+If sound persists, it repeats the render with an extra all-notes-off at the end of the roll. It fails 4.4 only
+when both renders agree up to that event and the extra off leaves at least 0.5 s of silence. Silent rolls and
+inconclusive tails are skipped. This checks for stuck voices. It cannot verify individual drum sounds, the number
+of voices or a host's physical touchstrip mapping.
 
 A choke (4.4, 4.5) must stop the voices at once, but an effect stage inside the plug-in, such as its reverb, may ring
 on (4.5). So the check does not wait for silence: it passes when the output is quiet within 20 ms, or when, from 4
@@ -219,6 +227,16 @@ The report function is for tests only: SPEC 1.2's one exported symbol is the rul
 Built for the unit (`__arm__`), the plug-in also holds the host to the unit's fixed values: 44100 Hz (SPEC 3.1) and a
 4/4 time signature (SPEC 5).
 
+### Testing a host that generates rolls
+
+Drive the host's repeat controls with the editor closed. Change rate during a held note and release the pad.
+If the host supports several pads on one track, add a second pad and lift the first while the second rolls.
+Check the intended keys, frame positions and release order in the host's event trace. After the last release,
+check that `report(SP16PLUGINS_CONFORMANCE_READ)->held_notes` is zero before a stop or reset can clear it.
+Run each instrument in isolation because the report counts notes across instances. Try both the CLAP instrument
+and the MIDI-only instrument. The report checks the events it receives. Only the host's test knows which
+strikes the gesture should have produced.
+
 ## The self-tests
 
 `ctest` runs:
@@ -233,9 +251,10 @@ Built for the unit (`__arm__`), the plug-in also holds the host to the unit's fi
   sections it breaks, some with only the group concerned (`--only`): block size (3.2), state (7.1), state of a plug-in
   that is random per instance (7.1), edits by flush ignored (no round trip judged), a dirty rectangle that misses
   painted rows, one past the canvas and a full render's rectangle short of it (9.1), edits from the plug-in with an
-  unknown id and an unpaired gesture (6.7), release by id (4.4), all-notes-off (4.5), offs ignored (4.4, 4.5; keys 0 and
-  127 silent: a 4.3 warning), choke ignored and choke handled like a release (4.4, 4.5), transport flags (5), sleep with
-  a note still sounding and a tremolo that a sleep shifts (11.6), remote controls (6.2), `get_value` against
+  unknown id and an unpaired gesture (6.7), release by id and a retrigger that cancels the previous voice's release
+  (4.4), all-notes-off (4.5), offs ignored (4.4, 4.5, with a 4.3 warning for silent keys 0 and 127), choke ignored
+  and choke handled like a release (4.4, 4.5), transport flags (5), sleep with a note still sounding and a tremolo
+  that a sleep shifts (11.6), remote controls (6.2), `get_value` against
   `params-v1:` (7.2), presets that fail or report an error (8.1), the `knobs()` bank (6.3), version 1 painting (9.2),
   two instances sharing a filter (3.7), a host extension used without a null check (14.2), a plug-in that exits, aborts
   in `deinit` and hangs (8.1, 9.1, 10.1); and, for the unit only, one exported symbol too many (1.2), code built for

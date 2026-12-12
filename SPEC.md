@@ -119,8 +119,12 @@ How the hosts that exist today measure up is in [docs/hosts.md](docs/hosts.md).
 6. A host MUST NOT leave a note held in a plug-in it stops using: when it bypasses an instrument, takes it out of the
    engine or detaches it, the last block it processes chokes what the plug-in holds, or it calls `reset`, which ends
    every voice (CLAP).
-7. **Releases.** A host sends the off when a pad is lifted, also for pads set to play a sample to its end. A
-   sequencer step sends its off at the end of its length.
+7. **Releases and repeats.** For a direct pad hit the host sends the off when the pad is lifted, even for a pad
+   set to play a sample to its end. A sequencer step sends its off at the end of its length. A host that generates
+   a roll sends each strike as an ordinary note with its own timing and release (4.1–4.6). Several strikes can
+   start and end during one pad press. For an off and a new on at the same frame, preserve their order (4.2).
+   The host chooses whether and how to map a touchstrip to repeats. This standard defines no strip position or
+   repeat-rate event. See [Host-generated rolls](docs/notes.md#host-generated-rolls) for an example.
 8. **Expression.** A host MAY send pitch bend and pressure as `CLAP_EVENT_NOTE_EXPRESSION` (`TUNING` in semitones,
    `PRESSURE` 0..1) with key -1 for the whole channel, or in the MIDI dialect as pitch bend (±2 semitones) and channel
    pressure, and MAY send MIDI CCs to a port in the MIDI dialect. A plug-in MUST NOT require any of them.
