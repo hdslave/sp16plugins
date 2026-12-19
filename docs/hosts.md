@@ -43,10 +43,26 @@ or lift one pad while the others keep rolling. DriftOS handles the
 [rate zones, targets and HOLD](https://github.com/hdslave/DriftOS/blob/b7a419b8b5700136f8aabdd84d8534d232e061ae/README.md#L449-L457).
 The instrument receives [ordinary timed notes](notes.md#host-generated-rolls) on its existing note port (SPEC 4).
 
+## EMBER16
+
+At EMBER16 `07522a1` (branch `plugin-multitrack`, checked against SPEC.md at `76ab178`; the source of each release
+is published in [spember16/ember16](https://github.com/spember16/ember16), this revision with the next one), the host
+checks a file's ELF header before loading it and tries every new file in a child process first. It searches
+`<shared>/Plugins/` first (`BOOTMENU_STICK` when provided, `/root/data` otherwise), then its older stick folders and
+its app folder, each up to four levels deep and in byte order. The first file that offers an id wins, and the id is
+the fallback when the stored path is gone. It calls `activate(44100, 1, 64)` and splits longer engine pieces into
+calls of at most 64 frames. The first STOP sends a wildcard release and a STOP while stopped a wildcard choke; when
+the host lets go of a plug-in it calls `stop_processing` and `reset`. It honours `request_restart` and reads the
+latency after each activation, but does not compensate it (by design, for live playing). A plug-in without
+`clap.state` is saved as `params-v1:`, and a saved state is restored before activation. A version 2 screen gets its
+preferred canvas, centred 1:1 on the plug-in page; a version 1 `knobs()` bank drives the encoders. BYPASS chokes an
+instrument and sends it no notes, and crossfades an effect to its input over one block. Presets, parameter gestures
+and sleep are not implemented yet. The host's Mac tests drive the conformance plug-in through its real plug-in rack,
+engine and screen code and read back zero violations. Its Linux 6.12 hard-float build refuses softfp plug-ins and
+says why.
+
 ## Other hosts awaiting a conformance review
 
-- **EMBER16** has a CLAP host with screen versions 1 and 2 and remote controls in the pinned source.
-  [EMBER16 `efce729`](https://github.com/spember16/ember16/blob/efce729ab3488308ddd0e9a2957e758a3898fb2a/juce/app/plugin/ClapHost.h)
 - **LiveSP16 / SP16:LIVE** has CLAP screen adapters for versions 1 and 2 on both checked branches.
   [`main` at `506e3fca`](https://github.com/labestiaroot/livesp16/blob/506e3fcab274fd28136abea13f8e9ef5a6ad1f51/src/plugin/clap/ScreenExt.cpp) ·
   [`two-layer` at `a5f0ad9`](https://github.com/labestiaroot/livesp16/blob/a5f0ad9d25b2b7e195886c3949370d9dffe8d22c/src/plugin/clap/ScreenExt.cpp)
