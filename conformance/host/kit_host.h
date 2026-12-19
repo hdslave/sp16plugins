@@ -130,7 +130,7 @@ class EventList
     void note(uint16_t type, uint32_t time, int16_t key, int32_t id, double velocity, int16_t channel = 0,
               int16_t port = 0);
     void midi(uint32_t time, uint8_t status, uint8_t data1, uint8_t data2, uint16_t port = 0);
-    void param(uint32_t time, clap_id id, double value);
+    void param(uint32_t time, clap_id id, double value, void* cookie = nullptr);
     void gesture(uint16_t type, uint32_t time, clap_id id);
     void transport(const clap_event_transport_t& t);
     void push(const clap_event_header_t& e); // any core event of at most the size of the largest kind above

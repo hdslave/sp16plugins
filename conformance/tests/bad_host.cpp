@@ -152,6 +152,21 @@ const void* screen2(Rig::Plugin& pl)
     return pl.p->get_extension(pl.p, SIXTEEN_EXT_SCREEN);
 }
 
+void* cookieOf(Rig::Plugin& pl, clap_id id)
+{
+    const auto* params = static_cast<const clap_plugin_params_t*>(pl.p->get_extension(pl.p, CLAP_EXT_PARAMS));
+    if (! params || ! params->count || ! params->get_info)
+        return nullptr;
+    const uint32_t n = params->count(pl.p);
+    for (uint32_t i = 0; i < n; ++i)
+    {
+        clap_param_info_t info{};
+        if (params->get_info(pl.p, i, &info) && info.id == id)
+            return info.cookie;
+    }
+    return nullptr;
+}
+
 struct Mode
 {
     const char* name;
@@ -171,11 +186,12 @@ void cleanSession(Rig& r)
     EventList on;
     on.note(CLAP_EVENT_NOTE_ON, 3, 60, 1, 0.8);
     on.note(CLAP_EVENT_NOTE_ON, 10, 60, 2, 0.5);
-    on.param(17, 1, 0.4); // SPEC 6.1: at any frame
+    on.param(17, 1, 0.4, cookieOf(inst, 1)); // SPEC 6.1: at any frame, with cookie
     {
         clap_event_param_mod_t mod{};
         mod.header = {sizeof mod, 20, CLAP_CORE_EVENT_SPACE_ID, CLAP_EVENT_PARAM_MOD, 0};
         mod.param_id = 4; // Tone is CLAP_PARAM_IS_MODULATABLE
+        mod.cookie = cookieOf(inst, 4);
         mod.note_id = -1;
         mod.port_index = mod.channel = mod.key = -1;
         mod.amount = 0.2;
@@ -200,7 +216,7 @@ void cleanSession(Rig& r)
         auto& fx = r.create(id);
         activate(fx);
         EventList longer;
-        longer.param(0, 3, 1); // the mono effect's Delay: asks for a restart
+        longer.param(0, 3, 1, cookieOf(fx, 3)); // the mono effect's Delay: asks for a restart
         r.play(fx, {longer, EventList{}});
         if (r.host->restartRequests.exchange(0) > 0) // honour it: deactivate, re-read, activate (SPEC 3.6)
         {
@@ -232,7 +248,7 @@ void cleanSession(Rig& r)
     st->load(inst.p, in.clap());
     const auto* params = static_cast<const clap_plugin_params_t*>(inst.p->get_extension(inst.p, CLAP_EXT_PARAMS));
     EventList edit;
-    edit.param(0, 4, 0.75);
+    edit.param(0, 4, 0.75, cookieOf(inst, 4));
     params->flush(inst.p, edit.clap(), r.out.clap());
 }
 
@@ -372,7 +388,7 @@ std::vector<Mode> modes()
                      auto& pl = r.create(kMonoFx);
                      activate(pl);
                      EventList longer;
-                     longer.param(0, 3, 1);
+                     longer.param(0, 3, 1, cookieOf(pl, 3));
                      std::vector<EventList> blocks(2100);
                      blocks[0] = longer;
                      r.play(pl, blocks);
@@ -397,6 +413,15 @@ std::vector<Mode> modes()
                          r.processHere(pl, EventList{}, 64, &t);
                          pl.p->stop_processing(pl.p);
                      });
+                     pl.p->deactivate(pl.p);
+                 }});
+    m.push_back({"param-cookie-missing", "6.1", "param-cookie", "sends PARAM_VALUE without clap_param_info.cookie",
+                 [](Rig& r) {
+                     auto& pl = r.create(kStereoFx);
+                     pl.p->activate(pl.p, 44100, 1, 64);
+                     EventList e;
+                     e.param(0, 1, 0.5, nullptr);
+                     r.play(pl, {e});
                      pl.p->deactivate(pl.p);
                  }});
     m.push_back({"param-mod-unmodulatable", "6.1", "param-mod", "a PARAM_MOD to a parameter that is not modulatable",
@@ -438,7 +463,7 @@ std::vector<Mode> modes()
                      pl.p->activate(pl.p, 44100, 1, 64);
                      const auto* params = static_cast<const clap_plugin_params_t*>(pl.p->get_extension(pl.p, CLAP_EXT_PARAMS));
                      EventList e;
-                     e.param(0, 1, 0.5);
+                     e.param(0, 1, 0.5, cookieOf(pl, 1));
                      params->flush(pl.p, e.clap(), r.out.clap());
                      pl.p->deactivate(pl.p);
                  }});

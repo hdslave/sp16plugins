@@ -449,12 +449,12 @@ void EventList::midi(uint32_t time, uint8_t status, uint8_t data1, uint8_t data2
     items_.push_back(s);
 }
 
-void EventList::param(uint32_t time, clap_id id, double value)
+void EventList::param(uint32_t time, clap_id id, double value, void* cookie)
 {
     Storage s{};
     s.param.header = {sizeof(clap_event_param_value_t), time, CLAP_CORE_EVENT_SPACE_ID, CLAP_EVENT_PARAM_VALUE, 0};
     s.param.param_id = id;
-    s.param.cookie = nullptr;
+    s.param.cookie = cookie;
     s.param.note_id = -1;
     s.param.port_index = -1;
     s.param.channel = -1;

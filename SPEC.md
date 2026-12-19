@@ -70,11 +70,13 @@ How the hosts that exist today measure up is in [docs/hosts.md](docs/hosts.md).
 4. **Instruments.** One main output of 1 or 2 channels; a host copies a mono output to both sides. A host feeds
    silence to any audio input an instrument declares, with every channel's bit of the port's `constant_mask` set.
 5. **Effects.** One main input and one main output, each of 1 or 2 channels. A mono input gets (L + R) / 2.
-6. **Latency.** A host honours `clap_host.request_restart`. Within about a second of the request, it chokes what the
-   plug-in holds (4.6), stops processing, deactivates, reads the audio ports, note ports and parameters again, and
-   activates again. It reads `clap.latency` after each successful `activate`, before the first `process`, and
-   compensates the latency an effect reports up to at least 8192 frames. A plug-in may change its latency during
-   `activate`. An already active plug-in asks for a restart before changing it (CLAP).
+6. **Latency and restart.** A host honours `clap_host.request_restart`. Within about a second of the request, it chokes
+   what the plug-in holds (4.6), stops processing, deactivates, reads the audio ports, note ports and parameters again,
+   re-queries optional plug-in extensions that may change (such as `clap.remote-controls` and `org.sixteen.screen`),
+   and activates again. (A plug-in SHOULD still keep extension pointers stable across restarts.) It reads
+   `clap.latency` after each successful `activate`, before the first `process`, and compensates the latency an effect
+   reports up to at least 8192 frames. A plug-in may change its latency during `activate`. An already active plug-in
+   asks for a restart before changing it (CLAP).
 7. **Instances.** A plug-in MUST allow any number of instances at once, in one process: instances that are never
    activated, instances used only to read or write a state, instances destroyed and created again from their state
    at any time (for example when the shown scene changes), and instances of several hosts (a live engine and an
@@ -151,7 +153,9 @@ block or -1.
 
 1. Parameters are `clap.params`. A host delivers its edits as `CLAP_EVENT_PARAM_VALUE` in the next `process`, or by
    `params.flush` when the plug-in is not processing (10.3). A host MAY send `PARAM_VALUE` at any frame (automation,
-   step locks) and `CLAP_EVENT_PARAM_MOD` to parameters flagged `CLAP_PARAM_IS_MODULATABLE`.
+   step locks) and `CLAP_EVENT_PARAM_MOD` to parameters flagged `CLAP_PARAM_IS_MODULATABLE`. When sending
+   `CLAP_EVENT_PARAM_VALUE` or `CLAP_EVENT_PARAM_MOD`, a host MUST pass the `cookie` from the parameter's current
+   `clap_param_info`, refreshing it after `params.rescan` or `request_restart`.
 2. **The six encoders.** A host maps the six encoders to the plug-in's `clap.remote-controls` pages: slots 1 to 6 on
    encoders 1 to 6. A host MAY offer slots 7 and 8 with SHIFT. A plug-in SHOULD provide remote-controls pages; a
    plug-in designed for the unit SHOULD place its controls in slots 1 to 6 and leave slots 7 and 8 as
@@ -162,7 +166,8 @@ block or -1.
    six per page, in the plug-in's order (a host MAY start a new page where the module path changes).
 3. **Version 1 knob banks.** When a host shows a plug-in through `org.sixteen.screen/1` (9.3), and the plug-in's
    `knobs()` returns true, its six ids are what the encoders control and its tab name names the page.
-4. A host SHOULD wrap encoder turns in parameter gestures (`CLAP_EVENT_PARAM_GESTURE_BEGIN` / `END`).
+4. A host SHOULD wrap encoder turns in parameter gestures (`CLAP_EVENT_PARAM_GESTURE_BEGIN` / `END`). Whenever a host
+   emits `PARAM_GESTURE_BEGIN`, it MUST keep `BEGIN` and `END` paired even under event-queue pressure (mirroring 6.7).
 5. Step sizes, acceleration and fine adjustment are the host's.
 6. **Momentary parameters.** CLAP has no momentary parameter: a host saves a parameter's current value with the
    project, in `params-v1:` and in presets. A plug-in SHOULD NOT use a parameter as a momentary trigger (a value that
@@ -182,6 +187,8 @@ block or -1.
      `CLAP_EVENT_DONT_RECORD`. Use it when a plug-in maps MIDI CC to a parameter so the host can record the CC
      without also recording its effect on the parameter. A host that records automation MUST exclude flagged
      events from that recording. The flag still allows the host to display the value and save plug-in state.
+   - A plug-in MUST NOT emit non-finite (`NaN`, `±Inf`) `CLAP_EVENT_PARAM_VALUE` output events, and a host MUST ignore
+     any non-finite value it receives.
 
 ## 7. State
 
@@ -290,12 +297,15 @@ A host follows the thread and state rules of the CLAP 1.2 headers. In particular
 1. A host calls `clap_entry.init` once for a library it loads, then pairs each successful call with `deinit` once
    its last user is done. It shares that initialization across its instances and scans. As CLAP 1.2 requires, a
    plug-in must tolerate matched pairs from independent hosts or wrappers in the same process.
-2. **Main thread.** Each instance has one main thread for its whole life; two instances MAY have different main
-   threads and MAY be called at the same time. `activate`, `deactivate`, state, preset, parameter-info calls and the
-   screen run on the instance's main thread; `start_processing`, `process`, `stop_processing` and `reset` on the
-   audio thread. `start_processing` comes before the first `process` after `activate`; `stop_processing` comes before
-   the host stops calling `process` for any reason: sleep (CLAP: "call stop processing before sending the plugin to
-   sleep"), BYPASS, taking it out of the engine, deactivation.
+2. **Main and audio threads.** Each instance has one main thread for its whole life; two instances MAY have different
+   main threads and MAY be called at the same time. `activate`, `deactivate`, state, preset, parameter-info calls and
+   the screen run on the instance's main thread; `start_processing`, `process`, `stop_processing` and `reset` on an
+   audio thread. Different instances MAY run `process` concurrently on different real-time audio threads (for example
+   a primary audio thread on core 1 and a DSP helper on core 3). A single instance's audio-thread calls are serialized
+   with each other, but MAY run on different OS threads from block to block; a plug-in MUST NOT cache an audio thread
+   id or rely on thread-local DSP state across blocks. `start_processing` comes before the first `process` after
+   `activate`; `stop_processing` comes before the host stops calling `process` for any reason: sleep (CLAP: "call stop
+   processing before sending the plugin to sleep"), BYPASS, taking it out of the engine, deactivation.
 3. `params.flush`: on the audio thread while the plug-in is active, on the main thread only while it is not.
 4. A plug-in whose `start_processing` fails gets no `process` call until it is activated again. A host still delivers
    its parameter edits by `flush`, logs once that it could not start, and SHOULD show that to the user.
@@ -346,7 +356,8 @@ of the block is at most 1e-6 in magnitude.
 1. A host MUST offer `clap.log` and `clap.params` (with `rescan` and `clear` doing what CLAP says). It SHOULD offer
    `clap.thread-check`, `clap.state` (`mark_dirty`), `clap.latency`, `clap.tail`, `clap.audio-ports`,
    `clap.note-ports`, `clap.timer-support`, `clap.preset-load`, `clap.remote-controls` and
-   `org.sixteen.screen-host/2`.
+   `org.sixteen.screen-host/2`. When a host offers `clap.thread-check`, `is_audio_thread()` MUST return `true` on
+   every real-time audio and DSP worker thread that may invoke the instance's audio-thread callbacks (10.2).
 2. A plug-in MUST NOT require any host extension other than `clap.log` and `clap.params`; it checks each pointer
    `get_extension` returns.
 3. A plug-in MUST NOT depend on `clap_host` `name`, `vendor`, `url` or `version`.

@@ -175,7 +175,7 @@ endif()
 set(SP16PLUGINS_BAD_HOST_MODES good init-twice deinit-live no-deinit process-main activate-audio no-start
     deactivate-processing held-note reset-after-stop activate-args big-block unsorted midi-to-clap clap-to-midi
     no-transport transport-event-only transport-no-header transport-flags steady-time-backwards wildcard-partial
-    off-key-wildcard latency-not-read restart-ignored param-mod-unmodulatable gesture flush-main-active
+    off-key-wildcard latency-not-read restart-ignored param-cookie-missing param-mod-unmodulatable gesture flush-main-active
     render-after-close render-unrequested canvas-not-preferred canvas-size v1-with-v2 input-after-close destroy-open
     unnamed-preset touch-outside foreign-preset input-not-silent velocity note-id-reused off-unknown-id
     no-host-extensions)

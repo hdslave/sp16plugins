@@ -616,6 +616,10 @@ bool applyParam(Inst& in, bool audio, const clap_event_param_value_t& e)
                 static_cast<unsigned>(def.id), def.name);
         return false;
     }
+    if (e.cookie != &def)
+        violate(&in, ! audio, "6.1", "param-cookie",
+                "PARAM_VALUE for parameter %u (%s) did not pass clap_param_info.cookie",
+                static_cast<unsigned>(def.id), def.name);
     double v = e.value;
     if (! std::isfinite(v) || v < def.min || v > def.max)
     {
@@ -1199,6 +1203,10 @@ void applyEvent(Inst& in, const clap_event_header_t* h)
         if (i < 0 || ! (in.desc->params[i].flags & CLAP_PARAM_IS_MODULATABLE))
             AUDIO_V(in, "6.1", "param-mod", "PARAM_MOD for parameter %u, which is not CLAP_PARAM_IS_MODULATABLE",
                     static_cast<unsigned>(m.param_id));
+        else if (m.cookie != &in.desc->params[i])
+            AUDIO_V(in, "6.1", "param-cookie",
+                    "PARAM_MOD for parameter %u (%s) did not pass clap_param_info.cookie",
+                    static_cast<unsigned>(m.param_id), in.desc->params[i].name);
         else if (! std::isfinite(m.amount))
             AUDIO_V(in, "6.1", "param-mod-amount", "PARAM_MOD with amount %g", m.amount);
         else
@@ -1715,6 +1723,7 @@ bool paramsInfo(const clap_plugin_t* p, uint32_t index, clap_param_info_t* info)
     info->min_value = d.min;
     info->max_value = d.max;
     info->default_value = d.def;
+    info->cookie = const_cast<ParamDef*>(&d);
     return true;
 }
 

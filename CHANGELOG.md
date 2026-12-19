@@ -2,6 +2,12 @@
 
 ## 0.2 (unreleased)
 
+- Clarified multi-core audio thread scheduling (SPEC 10.2, 14.1), parameter `cookie` delivery and restart extension
+  re-querying (SPEC 3.6, 6.1), host-side gesture pairing under queue pressure (SPEC 6.4), and non-finite output
+  parameter values (SPEC 6.7).
+- Updated `conformance/` so the checker and bad-host rig pass `clap_param_info.cookie`, and the conformance plug-in
+  checks `cookie` on `CLAP_EVENT_PARAM_VALUE` and `CLAP_EVENT_PARAM_MOD` events.
+
 - Defined valid tempo values in block transport and transport events, and clarified optional offline rendering.
 - Clarified how plug-ins retry refused parameter reports, preserve gesture pairing, and suppress values
   superseded by a host edit or load. Documented `CLAP_EVENT_DONT_RECORD` for automation recording.

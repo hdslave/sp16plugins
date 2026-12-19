@@ -11,6 +11,7 @@
 #include <cstdio>
 #include <cstring>
 #include <set>
+#include <unordered_map>
 #include <unistd.h>
 
 namespace sp16plugins::check
@@ -461,8 +462,18 @@ bool Instance::flushParams(const std::vector<std::pair<clap_id, double>>& values
     if (! ext || ! ext->flush)
         return false;
     kit::EventList events;
+    const auto cached = params();
     for (const auto& [id, v] : values)
-        events.param(0, id, v);
+    {
+        void* cookie = nullptr;
+        for (const auto& p : cached)
+            if (p.info.id == id)
+            {
+                cookie = p.info.cookie;
+                break;
+            }
+        events.param(0, id, v, cookie);
+    }
     if (active_) // SPEC 10.3: on the audio thread while active
         s_.audio.run([&] { ext->flush(p_, events.clap(), flushOut_.clap()); });
     else
@@ -650,6 +661,9 @@ class Renderer
         buffers_.setup(in_.ports, kMaxBlock);
         notes_ = in_.role == Role::Instrument && in_.dialect != 0;
         midi_ = in_.dialect == CLAP_NOTE_DIALECT_MIDI;
+        cookies_.clear();
+        for (const auto& p : in_.params())
+            cookies_[p.info.id] = p.info.cookie;
     }
     // A note event in the instance's dialect (SPEC 4.1); key and id -1 with a NOTE_OFF or choke: a wildcard (4.5).
     void note(Ev type, uint32_t t, int key, int32_t id, double velocity)
@@ -688,6 +702,7 @@ class Renderer
     kit::EventList list_;
     kit::OutEvents out_;
     std::vector<Held> held_;
+    std::unordered_map<clap_id, void*> cookies_;
     bool notes_ = false, midi_ = false, playing_ = true, asleep_ = false;
     uint64_t played_ = 0, quietFrames_ = 0, sleepStart_ = 0, pos_ = 0;
     clap_process_status sleepWhy_ = CLAP_PROCESS_SLEEP;
@@ -725,9 +740,12 @@ void Renderer::block(uint64_t until)
             playing_ = e.type == Ev::Play;
             break;
         case Ev::Param:
-            list_.param(t, e.param, e.value);
+        {
+            const auto it = cookies_.find(e.param);
+            list_.param(t, e.param, e.value, it != cookies_.end() ? it->second : nullptr);
             wake = true;
             break;
+        }
         case Ev::GestureBegin:
         case Ev::GestureEnd:
             list_.gesture(e.type == Ev::GestureBegin ? CLAP_EVENT_PARAM_GESTURE_BEGIN : CLAP_EVENT_PARAM_GESTURE_END, t,
