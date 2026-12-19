@@ -160,10 +160,13 @@ void Synth::clearVoices()
 clap_process_status Synth::onProcess(const clap_process_t* p)
 {
     // SPEC 5, Transport: the transport for frame 0 is in p->transport. Read only the fields whose flag is set.
-    if (p->transport && (p->transport->flags & CLAP_TRANSPORT_HAS_TEMPO))
+    if (p->transport && (p->transport->flags & CLAP_TRANSPORT_HAS_TEMPO) &&
+        std::isfinite(p->transport->tempo) && p->transport->tempo > 0.0)
         tempo_ = p->transport->tempo;
 
-    if (p->audio_outputs_count < 1 || p->audio_outputs[0].channel_count < 1 || ! p->audio_outputs[0].data32)
+    if (p->audio_outputs_count < 1 || ! p->audio_outputs || p->audio_outputs[0].channel_count < 1 ||
+        ! p->audio_outputs[0].data32 || ! p->audio_outputs[0].data32[0] ||
+        (p->audio_outputs[0].channel_count > 1 && ! p->audio_outputs[0].data32[1]))
         return CLAP_PROCESS_ERROR;
     float* left = p->audio_outputs[0].data32[0];
     float* right = p->audio_outputs[0].channel_count > 1 ? p->audio_outputs[0].data32[1] : left;
@@ -208,7 +211,7 @@ void Synth::handle(const clap_event_header_t* e, const clap_output_events_t* out
     case CLAP_EVENT_TRANSPORT: // a change of tempo inside the block
     {
         const auto* t = reinterpret_cast<const clap_event_transport_t*>(e);
-        if (t->flags & CLAP_TRANSPORT_HAS_TEMPO)
+        if ((t->flags & CLAP_TRANSPORT_HAS_TEMPO) && std::isfinite(t->tempo) && t->tempo > 0.0)
             tempo_ = t->tempo;
         break;
     }

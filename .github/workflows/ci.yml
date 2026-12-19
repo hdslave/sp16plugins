@@ -62,7 +62,7 @@ jobs:
               ctest --test-dir build-unit --output-on-failure -j 3
             else
               ctest --test-dir build-unit --output-on-failure --no-tests=error -j 3 \
-                -R "^(kit-unit-tests|check-(template|zip-option|elf-only|broken-(elf|div)))$"
+                -R "^(kit-unit-tests|template-reports-tests|check-(template|zip-option|elf-only|broken-(elf|div)))$"
             fi
             mkdir -p /tmp/template-data
             printf "%s\n" "sample runtime file" > /tmp/template-data/wave.bin

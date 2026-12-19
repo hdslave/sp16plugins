@@ -110,14 +110,15 @@ class Filter final : public PluginBase
 
     clap_process_status onProcess(const clap_process_t* p) override
     {
-        if (p->audio_inputs_count < 1 || p->audio_outputs_count < 1 || ! p->audio_inputs[0].data32 ||
-            ! p->audio_outputs[0].data32 || p->audio_inputs[0].channel_count < 1 ||
-            p->audio_outputs[0].channel_count < 1)
+        if (p->audio_inputs_count < 1 || p->audio_outputs_count < 1 || ! p->audio_inputs || ! p->audio_outputs)
             return CLAP_PROCESS_ERROR;
-        // The ports are stereo, but a host may give one channel on either side (SPEC 3.5): a mono input feeds both
-        // channels, and a mono output gets their mean.
         const auto& in = p->audio_inputs[0];
         const auto& out = p->audio_outputs[0];
+        if (in.channel_count < 1 || out.channel_count < 1 || ! in.data32 || ! out.data32 ||
+            ! in.data32[0] || ! out.data32[0] ||
+            (in.channel_count > 1 && ! in.data32[1]) || (out.channel_count > 1 && ! out.data32[1]))
+            return CLAP_PROCESS_ERROR;
+        // A mono input feeds both channels, and a mono output gets their mean (SPEC 3.5).
         const float* inL = in.data32[0];
         const float* inR = in.channel_count > 1 ? in.data32[1] : inL;
         float* outL = out.data32[0];

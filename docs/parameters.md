@@ -84,7 +84,7 @@ const RemotePage kSynthPages[] = {
 
 ## Gestures
 
-A host wraps an encoder turn in `CLAP_EVENT_PARAM_GESTURE_BEGIN` and `END`, so it can record one movement as one
+A host can wrap an encoder turn in `CLAP_EVENT_PARAM_GESTURE_BEGIN` and `END`, so it can record one movement as one
 automation pass. You do not need to act on them.
 
 When your own page changes a parameter, tell the host the same way: the template's touch pad begins a gesture on
@@ -108,9 +108,15 @@ if (active_ && host_->request_process)
     host_->request_process(host_); // any thread (CLAP)
 ```
 
-The queue is emptied on the audio thread at the start of `process` or in `flush`, where the plug-in may write output
-events: a `GESTURE_BEGIN`, the `PARAM_VALUE`, a `GESTURE_END`. The queue is a fixed ring with one writer and one
-reader, so neither side ever waits for the other.
+The queue drains in `process` or `flush`. Its fixed size lets the screen decline edits when it fills, and it
+reserves room to finish every admitted drag. If `try_push` returns false, the plug-in resumes at that event
+on a later call. After a refusal in `flush`, the template asks for a main-thread callback to request another
+flush. In `process`, it stays awake while reports are pending.
+
+State and preset loads supersede queued values. The template also skips queued values when host edits target
+the same parameter. It still finishes gestures whose `BEGIN` reached the host. For reported values from
+internal MIDI mapping, use `CLAP_EVENT_DONT_RECORD` to avoid recording the same movement as both MIDI and
+parameter automation ([SPEC 6.7](../SPEC.md#6-parameters-and-the-encoders)).
 
 ## What not to do
 

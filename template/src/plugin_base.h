@@ -87,12 +87,13 @@ class PluginBase
     // An edit made on the plug-in's own screen [main]. Wrap a drag in begin ... end so the host records one gesture.
     enum class Gesture
     {
-        None,
+        None,   // update an open drag
         Begin,
         End,
         Single // begin, value and end at once: a button press or a turn of the selector
     };
     void editFromScreen(uint32_t index, double value, Gesture gesture);
+    void endScreenGesture(uint32_t index); // close without changing the value, e.g. when the screen closes
 
     // Ask the host to call the screen's render soon (any thread). Coalesced: one request until the next render.
     void screenChanged();
@@ -129,22 +130,31 @@ class PluginBase
 
   private:
     void syncParams();                                    // [audio] picks up values the main thread set
-    void sendScreenEdits(const clap_output_events_t* out); // [audio] reports the screen's edits to the host
+    bool sendScreenEdits(const clap_input_events_t* in, const clap_output_events_t* out);
+    void requestScreenFlush(); // [main]
     void setFromHost(uint32_t index, double value);
     double clamp(uint32_t index, double value) const;
     bool saveState(const clap_ostream_t* stream) const;
     bool loadState(const clap_istream_t* stream);
 
-    // The screen's edits on their way to the host: a single-producer (main), single-consumer (audio) ring.
+    // The screen's edits on their way to the host: a single-producer (main), single-consumer (audio) ring, one slot
+    // per output event, so a drain that stops part-way resumes exactly where the host stopped accepting events.
     struct ScreenEdit
     {
-        clap_id id;
         double value;
-        Gesture gesture;
+        uint32_t index;
+        uint16_t type;
+        uint32_t loadGeneration;
+        uint32_t hostRevision;
     };
-    static constexpr uint32_t kQueueSize = 256;
+    static constexpr uint32_t kQueueSize = 512;
     ScreenEdit queue_[kQueueSize];
     std::atomic<uint32_t> queueWrite_{0}, queueRead_{0};
+    std::atomic<uint32_t> loadGeneration_{0};
+    std::atomic<uint32_t> hostRevision_[kMaxParams]{};
+    bool screenGestureOpen_[kMaxParams]{}; // [main] each open drag reserves two slots for its final value and END
+    uint32_t reservedSlots_ = 0;         // [main]
+    bool sentBegin_[kMaxParams]{};        // [consumer] gestures for which the host accepted BEGIN
 
     const PluginDef& def_;
     std::atomic<double> values_[kMaxParams];

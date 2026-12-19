@@ -13,7 +13,7 @@ sounding voice. The big knob steps through the waveforms.
 
 - The host keeps its own header and its encoder strip and gives you the body between them: a canvas of at most 780 x
   285 pixels on the unit, shown 1:1.
-- The host provides the **Replace** button for the current effect slot, including while a custom editor is open
+- The host provides a way to replace the effect in the current slot, including while a custom editor is open
   ([SPEC 9.8](../SPEC.md#9-the-plug-ins-screen)). Your canvas holds the effect's own controls.
 - Pixels are 32-bit `0xAARRGGBB` with straight alpha; paint opaque pixels (`0xFF......`). Rows are `stride` pixels
   apart, and `stride` may be larger than the width: never write past a row's width or below the last row.
@@ -97,6 +97,8 @@ never lock a mutex the audio thread also takes.
   host then renders on its next frame. Return false for touches you ignore.
 - `selector_turn(delta)` is the big knob, positive clockwise; `selector_push` its push. Same return rule.
 - A drag that starts on a control should keep that control until the finger lifts, even if it leaves the control.
+- For a tap on a stepped control, capture the target at `DOWN` and allow a small amount of movement before
+  canceling the tap. A continuous control can start tracking movement sooner. Tune the tolerances on the SP-16.
 - When a touch changes a parameter, send it to the host in a gesture ([parameters.md](parameters.md#gestures)). If
   the page closes or the canvas changes during a drag, end the gesture then: no `UP` arrives after `on_close`
   (SPEC 9.7).

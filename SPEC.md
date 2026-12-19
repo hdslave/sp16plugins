@@ -141,9 +141,11 @@ How the hosts that exist today measure up is in [docs/hosts.md](docs/hosts.md).
 - `CLAP_TRANSPORT_HAS_TIME_SIGNATURE` (`tsig_num` / `tsig_denom`, 4/4 on the unit),
 - `CLAP_TRANSPORT_IS_PLAYING` while the sequencer plays.
 
-A plug-in MUST read only the fields whose flags are set. A host MAY add `CLAP_EVENT_TRANSPORT` events for changes
-inside a block, the seconds timeline and the loop fields. `clap_process.steady_time` is either a sample count that
-grows by the frames of each block or -1.
+A plug-in MUST read only the fields whose flags are set. When a host sets `CLAP_TRANSPORT_HAS_TEMPO`, it MUST
+provide a finite, positive `tempo` in beats per minute. This applies to both the block's transport and any
+`CLAP_EVENT_TRANSPORT` events the host sends for changes inside a block. A host MAY provide the seconds
+timeline and loop fields. `clap_process.steady_time` is either a sample count that grows by the frames of each
+block or -1.
 
 ## 6. Parameters and the encoders
 
@@ -171,6 +173,15 @@ grows by the frames of each block or -1.
    plug-in's state unsaved, and treats it like its own edit (undo and
    motion recording are the host's choice). When the plug-in calls `request_flush`, the host calls `flush` (10.3)
    or `process` soon after, so it can send them.
+   - If `try_push` returns false, the plug-in MUST retry the undelivered reports in order on a later `process`
+     or `flush`, using offsets valid for that call. Send each accepted event only once. A gesture `BEGIN` the
+     host accepted still needs an `END` if any values inside it were refused or superseded.
+   - A queued value MUST NOT overwrite a newer host value for the same parameter or a value restored by a
+     state or preset load. Discard superseded reports, including any that the host previously refused.
+   - An internally generated parameter change that should not become recorded automation SHOULD carry
+     `CLAP_EVENT_DONT_RECORD`. Use it when a plug-in maps MIDI CC to a parameter so the host can record the CC
+     without also recording its effect on the parameter. A host that records automation MUST exclude flagged
+     events from that recording. The flag still allows the host to display the value and save plug-in state.
 
 ## 7. State
 
@@ -340,4 +351,7 @@ of the block is at most 1e-6 in magnitude.
    `get_extension` returns.
 3. A plug-in MUST NOT depend on `clap_host` `name`, `vendor`, `url` or `version`.
 4. A plug-in MUST NOT require `clap.voice-info`, `clap.track-info`, `clap.state-context`, `clap.audio-ports-config`
-   or `clap.render`: no SP-16 host uses them today.
+   or `clap.render`. For an offline render such as freeze or export, a host MAY use the plug-in's optional
+   `clap.render` extension to request `CLAP_RENDER_OFFLINE`. If the plug-in accepts that mode, it can process
+   without real-time deadlines. A plug-in with a hard real-time requirement can report it through
+   `has_hard_realtime_requirement`.

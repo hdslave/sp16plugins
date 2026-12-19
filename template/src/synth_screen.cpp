@@ -58,7 +58,7 @@ void SynthScreen::endDrag()
         return;
     dragging_ = false;
     for (SynthParam id : {kCutoff, kResonance})
-        synth_.editFromScreen(synthIndex(id), synth_.value(synthIndex(id)), PluginBase::Gesture::End);
+        synth_.endScreenGesture(synthIndex(id));
 }
 
 bool SynthScreen::differs(Panel panel, const View& a, const View& b) const
@@ -297,6 +297,8 @@ void close2(const void* p)
 uint32_t render2(const void* p, const sixteen_screen_surface_t* s, bool full, sixteen_screen_rect_t* dirty,
                  uint32_t max)
 {
+    if (! p || ! s || ! s->pixels || (max != 0 && ! dirty))
+        return 0;
     Canvas c(s->pixels, s->width, s->height, s->stride);
     return screenOf(p).paint(c, full, dirty, max);
 }
@@ -317,6 +319,8 @@ void open1(const void* p)
 }
 bool render1(const void* p, const sixteen_screen_surface_v1_t* s, bool full)
 {
+    if (! p || ! s || ! s->pixels)
+        return false;
     Canvas c(s->pixels, s->width, s->height, s->stride);
     sixteen_screen_rect_t dirty[SIXTEEN_SCREEN_MAX_DIRTY];
     return screenOf(p).paint(c, full, dirty, SIXTEEN_SCREEN_MAX_DIRTY) > 0;

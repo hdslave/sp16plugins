@@ -2,6 +2,14 @@
 
 ## 0.2 (unreleased)
 
+- Defined valid tempo values in block transport and transport events, and clarified optional offline rendering.
+- Clarified how plug-ins retry refused parameter reports, preserve gesture pairing, and suppress values
+  superseded by a host edit or load. Documented `CLAP_EVENT_DONT_RECORD` for automation recording.
+- Updated the template's parameter queue and added regression tests for retries, newer values and queue
+  saturation. The template also guards buffer pointers and ignores invalid tempo updates.
+- Updated the DriftOS host notes and performance links. Added source references for CLAP support in EMBER16
+  and LiveSP16 and touch guidance for stepped controls.
+
 - Clarified how host-generated rolls use ordinary notes (SPEC 4.7). The host owns touchstrip mapping.
   The checker now exercises same-frame retriggers and the release of a two-key roll. The plug-in API is unchanged.
 - Shared `PluginDocs/` keeps manuals and licences outside plug-in discovery. The template uses it for new packages.

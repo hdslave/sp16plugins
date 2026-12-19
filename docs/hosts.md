@@ -5,21 +5,51 @@ request.
 
 ## DriftOS
 
-At [`b3addba5`](https://github.com/hdslave/DriftOS/commit/b3addba5b24279dd41cd0fbe5a354836fb9e3c4a), the
+At [`b7a419b8`](https://github.com/hdslave/DriftOS/commit/b7a419b8b5700136f8aabdd84d8534d232e061ae), the
 standalone host searches the stick's `Plugins/` first and keeps `PluginDocs/` outside discovery. The shared root is
 `BOOTMENU_STICK` when provided and `/root/data` otherwise. The user preset library sits in `Presets/Plugins/`.
-The stick packager accepts the current and legacy plug-in ZIP layouts and moves the pinned legacy manuals and
-licences into `PluginDocs/`. CI exercised the preset compatibility path and built the ARM stick package.
-[Source](https://github.com/hdslave/DriftOS/tree/b3addba5b24279dd41cd0fbe5a354836fb9e3c4a) ·
-[CI](https://github.com/hdslave/DriftOS/actions/runs/46331420640)
+The stick packager accepts current and legacy plug-in ZIP layouts. Project saves collect the plug-in states
+referenced by that project from a content-addressed session store. The host can reuse state already captured
+for an unchanged plug-in.
+[Bundle manifest](https://github.com/hdslave/DriftOS/blob/b7a419b8b5700136f8aabdd84d8534d232e061ae/tools/bundled-plugins.tsv) ·
+[State store](https://github.com/hdslave/DriftOS/blob/b7a419b8b5700136f8aabdd84d8534d232e061ae/src/app/PluginHost.h)
 
-**Touchstrip REPEAT.** At [`baa564c0`](https://github.com/hdslave/DriftOS/blob/baa564c06139b8902172d889ca2927c479408c66/src/engine/mod/Ribbon.cpp#L77-L115),
+The Device Rack in **TRACK MENU** lets the user place and replace effects. The effect picker stays reachable
+from a custom editor through the **FX** header key or the **SHIFT + push** editor menu. Moving through presets
+with the selector auditions each preset before confirmation. A new `suggest_page` request can select a page
+again after the user has switched pages manually. The pickers also list LV2 effects and instruments.
+[Remote-controls implementation](https://github.com/hdslave/DriftOS/blob/b7a419b8b5700136f8aabdd84d8534d232e061ae/src/plugin/clap/RemoteControls.cpp#L147-L188) ·
+[Effects commands](https://github.com/hdslave/DriftOS/blob/b7a419b8b5700136f8aabdd84d8534d232e061ae/src/gui/screens/effects/Commands.md) ·
+[Preset browser](https://github.com/hdslave/DriftOS/blob/b7a419b8b5700136f8aabdd84d8534d232e061ae/src/gui/widgets/PresetBrowser.cpp)
+
+With adaptive DSP enabled, track instances that share a plug-in binary are scheduled together. A send or master
+insert that uses the same binary runs after the tracks have joined. The helper takes a group only when the
+scheduler estimates a block time saving greater than 0.1 ms.
+[Adaptive DSP scheduler](https://github.com/hdslave/DriftOS/blob/b7a419b8b5700136f8aabdd84d8534d232e061ae/src/engine/mix/TrackSlot.h)
+
+DriftOS requests offline mode via the plug-in's optional `clap.render` extension before activating instances
+for an offline render. On the active processing path, it updates displayed values from plug-in reports, and
+uses `CLAP_EVENT_DONT_RECORD` to distinguish derived changes from edits when checking whether a freeze is current.
+[Offline mode setup](https://github.com/hdslave/DriftOS/blob/b7a419b8b5700136f8aabdd84d8534d232e061ae/src/plugin/host/OfflinePlugins.cpp#L89-L95) ·
+[Parameter reports](https://github.com/hdslave/DriftOS/blob/b7a419b8b5700136f8aabdd84d8534d232e061ae/src/plugin/clap/Instance.cpp#L545-L559)
+
+The transport adapter substitutes 120 BPM when the input fails its positive comparison. Positive infinity
+passes that comparison, so this boundary alone does not enforce the finite BPM rule in SPEC 5.
+[Transport adapter](https://github.com/hdslave/DriftOS/blob/b7a419b8b5700136f8aabdd84d8534d232e061ae/src/plugin/clap/InstanceProcess.cpp#L21-L37)
+
+**Touchstrip REPEAT.** At [`baa564c0`](https://github.com/hdslave/DriftOS/blob/baa564c06139b8902172d889ca2927c479408c66/src/engine/mod/Ribbon.cpp#L77-L120),
 each held SCALE pad on a plug-in track repeats its own note on a shared grid. The player can change the rate
 or lift one pad while the others keep rolling. DriftOS handles the
-[rate zones, targets and HOLD](https://github.com/hdslave/DriftOS/blob/baa564c06139b8902172d889ca2927c479408c66/README.md#L299-L305).
+[rate zones, targets and HOLD](https://github.com/hdslave/DriftOS/blob/b7a419b8b5700136f8aabdd84d8534d232e061ae/README.md#L449-L457).
 The instrument receives [ordinary timed notes](notes.md#host-generated-rolls) on its existing note port (SPEC 4).
-[Earlier builds such as `3a924977`](https://github.com/hdslave/DriftOS/blob/3a9249779202623f08bc9be28e88779800b6ebfc/src/engine/mod/Ribbon.cpp#L483-L518)
-remembered one repeat pitch per track.
+
+## Other hosts awaiting a conformance review
+
+- **EMBER16** has a CLAP host with screen versions 1 and 2 and remote controls in the pinned source.
+  [EMBER16 `efce729`](https://github.com/spember16/ember16/blob/efce729ab3488308ddd0e9a2957e758a3898fb2a/juce/app/plugin/ClapHost.h)
+- **LiveSP16 / SP16:LIVE** has CLAP screen adapters for versions 1 and 2 on both checked branches.
+  [`main` at `506e3fca`](https://github.com/labestiaroot/livesp16/blob/506e3fcab274fd28136abea13f8e9ef5a6ad1f51/src/plugin/clap/ScreenExt.cpp) ·
+  [`two-layer` at `a5f0ad9`](https://github.com/labestiaroot/livesp16/blob/a5f0ad9d25b2b7e195886c3949370d9dffe8d22c/src/plugin/clap/ScreenExt.cpp)
 
 ## Earlier host revisions
 
