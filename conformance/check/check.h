@@ -139,11 +139,13 @@ class Instance
     int restartsHonoured = 0;
     bool processing = false;    // between start_processing and stop_processing (set by the renderer)
     Role role = Role::Other;
+    bool liveInput = false; // SPEC 3.9, only the main input alongside instrument notes
     std::string id;
 
   private:
     explicit Instance(Session& s) : s_(s) {}
     void readInfos();
+    void configureInput();
     Session& s_;
     std::unique_ptr<kit::Host> host_;
     const clap_plugin_t* p_ = nullptr;
@@ -190,7 +192,7 @@ struct Scenario
     double tempo = 120;
     bool playing = true;          // the transport at frame 0
     bool garbageOptional = false; // fill the fields of clear flags (seconds timeline, loop) with nonsense (SPEC 5)
-    std::vector<std::pair<uint64_t, uint64_t>> input; // effect input sounds in these spans
+    std::vector<std::pair<uint64_t, uint64_t>> input; // main input sounds in these spans
 
     Scenario& on(double t, int key, int32_t id, double velocity = 0.8);
     Scenario& off(double t, int key, int32_t id);

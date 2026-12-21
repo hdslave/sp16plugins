@@ -25,6 +25,7 @@
 #include <sp16plugins/conformance.h>
 #include <sixteen/screen-v1.h>
 #include <sixteen/screen.h>
+#include <sixteen/audio-input.h>
 
 #include <algorithm>
 #include <array>
@@ -74,6 +75,9 @@
 #define CONF_BROKEN_FLUSH_OUT 29     // its own edits name a parameter it does not have, and end a gesture never begun
 #define CONF_BROKEN_ELF 30           // exports nothing and needs a symbol no library has (the unit's build; see CMake)
 #define CONF_BROKEN_ROLL_RELEASE 31  // retriggering a key cancels the previous voice's release
+
+#define CONF_GOOD_AUDIO_INPUT 32   // gated stereo input alongside note events
+#define CONF_BROKEN_AUDIO_INPUT 33 // undersized extension
 
 #ifndef CONF_BROKEN
 #define CONF_BROKEN CONF_BROKEN_NONE
@@ -437,6 +441,7 @@ struct Inst
     std::atomic<bool> initialized{false};
     std::atomic<std::thread::id> mainThread{};
     std::atomic<int> audioDepth{0};
+    bool externalInput = false;
     bool midiOnly = false; // CONF_GOOD_ALLOWED with a host without clap.note-ports
 
     bool active = false;
@@ -970,9 +975,8 @@ bool checkBuffers(Inst& in, const clap_process_t* pr)
             AUDIO_V(in, "3.3", "output-channels", "output channel %u has no buffer", c);
             return false;
         }
-    // An instrument does not use its input, so a wrong input only breaks the rule; an effect cannot run without it.
-    const bool needsInput = kind == Kind::StereoFx || kind == Kind::MonoFx;
-    const char* inSection = needsInput ? "3.5" : "3.4";
+    const bool needsInput = kind == Kind::StereoFx || kind == Kind::MonoFx || in.externalInput;
+    const char* inSection = in.externalInput ? "3.9" : needsInput ? "3.5" : "3.4";
     if (pr->audio_inputs_count != inPorts || (inPorts && ! pr->audio_inputs))
     {
         AUDIO_V(in, inSection, "input-ports", "process with %u input buffers for the plug-in's %u input port(s)",
@@ -991,7 +995,7 @@ bool checkBuffers(Inst& in, const clap_process_t* pr)
                 inb.channel_count, inChannels);
         return ! needsInput;
     }
-    if (kind == Kind::Instrument)
+    if (kind == Kind::Instrument && ! in.externalInput)
     {
         const uint64_t all = (1u << inChannels) - 1u;
         if ((inb.constant_mask & all) != all)
@@ -1352,6 +1356,11 @@ clap_process_status process(const clap_plugin_t* p, const clap_process_t* pr)
         {
             float l, r;
             stereoSample(in, in.rate, t, t.beats + beatStep * i, l, r);
+            if (kBroken == CONF_GOOD_AUDIO_INPUT)
+            {
+                l *= in.externalInput ? pr->audio_inputs[0].data32[0][i] : 0;
+                r *= in.externalInput ? pr->audio_inputs[0].data32[1][i] : 0;
+            }
             out.data32[0][i] = l;
             out.data32[1][i] = r;
             peak = std::max(peak, static_cast<double>(std::max(std::fabs(l), std::fabs(r))));
@@ -2024,9 +2033,9 @@ bool audioPortsGet(const clap_plugin_t* p, uint32_t index, bool input, clap_audi
     info->channel_count = mono ? 1 : 2;
     info->port_type = mono ? CLAP_PORT_MONO : CLAP_PORT_STEREO;
     info->in_place_pair = CLAP_INVALID_ID;
-    // The instrument's input is a side input the host must feed with silence (SPEC 3.4); it is not a main port.
-    info->flags = input && kind == Kind::Instrument ? 0u : static_cast<uint32_t>(CLAP_AUDIO_PORT_IS_MAIN);
-    copyText(info->name, sizeof info->name, input ? (kind == Kind::Instrument ? "Side in" : "In") : "Out");
+    const bool side = input && kind == Kind::Instrument && kBroken != CONF_GOOD_AUDIO_INPUT;
+    info->flags = side ? 0u : static_cast<uint32_t>(CLAP_AUDIO_PORT_IS_MAIN);
+    copyText(info->name, sizeof info->name, input ? (side ? "Side in" : "In") : "Out");
     return true;
 }
 
@@ -2606,6 +2615,21 @@ const void* pluginExtension(const clap_plugin_t* p, const char* id)
         return &paramsExt;
     if (! std::strcmp(id, CLAP_EXT_AUDIO_PORTS))
         return &audioPortsExt;
+    if (kind == Kind::Instrument && ! std::strcmp(id, SIXTEEN_EXT_AUDIO_INPUT) &&
+        (kBroken == CONF_GOOD_AUDIO_INPUT || kBroken == CONF_BROKEN_AUDIO_INPUT))
+    {
+        static const sixteen_plugin_audio_input_t route = {
+            kBroken == CONF_BROKEN_AUDIO_INPUT ? 0u : uint32_t(sizeof(sixteen_plugin_audio_input_t)),
+            SIXTEEN_AUDIO_INPUT_VERSION,
+            [](const clap_plugin_t* plugin, uint32_t source) {
+                auto& instance = inst(plugin);
+                mainCall(instance, "audio-input.set_source", "3.9");
+                if (instance.active || (source != SIXTEEN_INPUT_NONE && source != SIXTEEN_INPUT_EXTERNAL))
+                    rec.add(true, instance.desc->clap.id, "3.9", "bad-input-route", "invalid route or active instance");
+                instance.externalInput = source == SIXTEEN_INPUT_EXTERNAL;
+            }};
+        return &route;
+    }
     if (! std::strcmp(id, CLAP_EXT_STATE))
         return kind == Kind::ParamsOnly ? nullptr : &stateExt;
     if (! std::strcmp(id, CLAP_EXT_NOTE_PORTS))

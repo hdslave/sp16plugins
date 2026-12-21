@@ -68,6 +68,8 @@ set(SP16PLUGINS_BROKEN_VARIANTS
     "host-null|CONF_BROKEN_HOST_NULL|14.2||--only,basics"
     "exit|CONF_BROKEN_EXIT|8.1,10.1||--only,presets"
     "allowed|CONF_GOOD_ALLOWED||9.4"
+    "audio-input|CONF_GOOD_AUDIO_INPUT|"
+    "audio-input-size|CONF_BROKEN_AUDIO_INPUT|3.9||--only,basics"
     "host-paths|CONF_GOOD_HOST_PATHS|")
 foreach(variant IN LISTS SP16PLUGINS_BROKEN_VARIANTS)
   string(REPLACE "|" ";" fields "${variant}")

@@ -2,6 +2,9 @@
 
 ## 0.2 (unreleased)
 
+- Added optional `org.sixteen.audio-input/1` (SPEC 3.9) for live audio and notes on the same instrument.
+  Existing instruments retain silent inputs. The checker exercises live audio with note events and split blocks.
+
 - Clarified multi-core audio thread scheduling (SPEC 10.2, 14.1), parameter `cookie` delivery and restart extension
   re-querying (SPEC 3.6, 6.1), host-side gesture pairing under queue pressure (SPEC 6.4), and non-finite output
   parameter values (SPEC 6.7).

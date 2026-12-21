@@ -681,6 +681,8 @@ void groupBasics(Session& s, const std::string& id)
         if (ports.in.size() > 1)
             add(s, Status::Info, "3.3", id, fmt("%zu other input(s), fed silence", ports.in.size() - 1));
     }
+    else if (in->liveInput)
+        add(s, Status::Pass, "3.9", id, "main input with instrument notes, silent auxiliary inputs");
     else if (! ports.in.empty())
         add(s, Status::Info, "3.4", id, fmt("an instrument with %zu audio input(s): fed silence with constant_mask set", ports.in.size()));
 
@@ -1902,7 +1904,7 @@ void groupSleep(Session& s, const std::string& id)
     sc.length = frames(7.5);
     if (probe->role == Role::Instrument)
         sc.on(0.1, 60, 1).off(0.4, 60, 1).on(0.15, 64, 2, 0.6).off(0.5, 64, 2).on(6.5, 67, 3, 0.9).off(6.8, 67, 3);
-    else
+    if (probe->role == Role::Effect || probe->liveInput)
     {
         sc.signal(0.1, 0.6).signal(6.5, 6.9);
         sc.input.emplace_back(frames(5.0) + 5, frames(5.0) + 25); // a burst shorter than a block

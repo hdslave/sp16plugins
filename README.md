@@ -38,6 +38,8 @@ draws one.
 - [SPEC.md](SPEC.md): the standard (a draft): the binary, the shared folders, audio, notes, transport, parameters
   and the encoders, state, presets (the user-preset file format), the plug-in's screen, threads, sleep, BYPASS,
   versions of the standard, and the host extensions a plug-in may rely on.
+- [include/sixteen/audio-input.h](include/sixteen/audio-input.h) lets an instrument receive a live main
+  input and CLAP or MIDI notes together. See [the routing example](docs/notes.md#live-audio-and-notes).
 - [include/sixteen/screen.h](include/sixteen/screen.h): `org.sixteen.screen/2`, the plug-in's own picture on the
   page body. Copied unchanged from freesp16's plug-in SDK (`sdk/sp16-clap`), MIT, its copyright notice in
   [licenses/MIT-freesp16-sdk.txt](licenses/MIT-freesp16-sdk.txt). The "v2 plan (§10.2)" its comment names is

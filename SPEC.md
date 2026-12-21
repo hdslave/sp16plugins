@@ -68,7 +68,8 @@ How the hosts that exist today measure up is in [docs/hosts.md](docs/hosts.md).
    each direction is the one flagged `CLAP_AUDIO_PORT_IS_MAIN`, else port 0. Other ports get silence (inputs) or are
    not heard (outputs).
 4. **Instruments.** One main output of 1 or 2 channels; a host copies a mono output to both sides. A host feeds
-   silence to any audio input an instrument declares, with every channel's bit of the port's `constant_mask` set.
+   silence to every declared input with every channel's bit of `constant_mask` set, except for a main input
+   explicitly connected under 3.9.
 5. **Effects.** One main input and one main output, each of 1 or 2 channels. A mono input gets (L + R) / 2.
 6. **Latency and restart.** A host honours `clap_host.request_restart`. Within about a second of the request, it chokes
    what the plug-in holds (4.6), stops processing, deactivates, reads the audio ports, note ports and parameters again,
@@ -92,6 +93,27 @@ How the hosts that exist today measure up is in [docs/hosts.md](docs/hosts.md).
      buffers. Treat input as read-only and write in-place results through the paired output.
    - A set bit `c` in `constant_mask` means every frame in channel `c` has the same value. The producer MUST
      fill all those frames. The receiver MAY use sample 0 for the channel or read the full buffer.
+
+9. **Optional instrument audio input.** An instrument that needs live audio alongside notes MAY offer
+   [`org.sixteen.audio-input/1`](include/sixteen/audio-input.h) through `clap_plugin.get_extension`.
+   It declares a mono or stereo main input and an explicit note input with a supported CLAP or MIDI dialect (4.1).
+   An audio port by itself never opts in.
+   - A supporting host checks the extension's size, version and callback. It calls `set_source` on the main thread
+     after init and before activation, including on restart. The route belongs to this instance and MUST NOT be
+     saved as part of its patch. Calls may repeat. They do not change the plug-in's port layout.
+   - `SIXTEEN_INPUT_EXTERNAL` connects the host's live input pair (by default LINE IN L/R) to the instrument's
+     main input. The host supplies that block and the usual note events together in `clap_process_t`, even when
+     stopped. A mono port gets (L + R) / 2. Split calls get the corresponding slice of the same input block.
+     Missing channels are zero. With no live capture, including an offline render without recorded input, supply
+     silence. The host MUST NOT substitute a mix or another track for missing capture.
+   - `SIXTEEN_INPUT_TRACK` selects the ordinary effect role (3.5) of a plug-in that also offers an effect.
+     Its main input carries the chain's audio. No pad or MIDI events are required in this role.
+   - `SIXTEEN_INPUT_NONE` leaves an instrument disconnected. A host without this extension follows 3.4 and
+     never calls the callback. A plug-in MUST still accept the ordinary buffers and events without a call.
+     Unsupported layouts, invalid extensions and all auxiliary inputs retain the silence rule of 3.3–3.4.
+   - The host SHOULD identify a live route to the player. A plug-in MAY select a channel, gate the sound with
+     notes or listen continuously. Live input participates in sleep and wake (11). A host stops supplying new
+     capture to a bypassed or retired instance, including one rendering a release tail.
 
 ## 4. Notes
 
@@ -323,7 +345,7 @@ A host stops calling `process` (after `stop_processing`, 10.2) only as follows. 
 of the block is at most 1e-6 in magnitude.
 
 1. `CLAP_PROCESS_SLEEP`: until the next wake.
-2. `CLAP_PROCESS_CONTINUE_IF_NOT_QUIET`: after a quiet block with no note held and, for an effect, silent input.
+2. `CLAP_PROCESS_CONTINUE_IF_NOT_QUIET`: after a quiet block with no note held and silent input.
 3. `CLAP_PROCESS_TAIL`: once the output has been quiet, with no note held and silent input, for the number of frames
    `clap.tail` `get()` returns (0 without `clap.tail`; never when it returns `INT32_MAX` or more). A host calls `get()`
    again after `clap_host_tail.changed`.
@@ -331,7 +353,7 @@ of the block is at most 1e-6 in magnitude.
    from costing CPU on the unit: a host MAY stop after 3450 quiet blocks of 64 frames (about 5 s) with no note held
    and silent input. A plug-in that must keep running without notes or input calls `request_process`.
 5. A host wakes a sleeping plug-in for a note, a parameter edit, a state or preset load, `request_process`, the
-   transport starting, or (an effect) input that is not silent. It calls `start_processing` and then `process`. A
+   transport starting, or non-silent input (3.5, 3.9). It calls `start_processing` and then `process`. A
    queued note or parameter event that woke the plug-in is included in that block.
 6. Sleeping MUST NOT change what is heard: a plug-in returns a sleeping status only when its output would stay quiet
    until the next wake. The phase of a free-running modulation (an LFO that runs without notes) MAY differ after a

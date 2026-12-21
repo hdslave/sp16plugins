@@ -25,6 +25,37 @@ bool notePort(const clap_plugin_t*, uint32_t index, bool input, clap_note_port_i
 List `CLAP_PLUGIN_FEATURE_INSTRUMENT` in the descriptor's features as well: the checker tells instruments from
 effects by it, and a host's plug-in list may too.
 
+## Live audio and notes
+
+A harmonizer can play notes from the pads while shifting a microphone on LINE IN. Declare the ordinary
+instrument feature, a note input and a mono or stereo main audio input and output. Return the following
+extension from the plug-in's `get_extension` for `SIXTEEN_EXT_AUDIO_INPUT` (SPEC 3.9).
+
+```cpp
+#include <sixteen/audio-input.h>
+
+// Each instance owns its route. Initialize it to SIXTEEN_INPUT_NONE.
+static void CLAP_ABI setSource(const clap_plugin_t* p, uint32_t source)
+{
+    static_cast<MyPlugin*>(p->plugin_data)->source = source;
+}
+
+static const sixteen_plugin_audio_input_t audioInput = {
+    sizeof(sixteen_plugin_audio_input_t), SIXTEEN_AUDIO_INPUT_VERSION, setSource
+};
+```
+
+A supporting host calls this on the main thread while the instance is inactive. With
+`SIXTEEN_INPUT_EXTERNAL`, read the main input in `process` and apply notes at their frame offsets.
+If audio stops, keep held keys until their matching release or reset. If the player is silent between
+words, the next audible input wakes the plug-in. A host without the extension may supply only silence.
+
+To offer the same plug-in as an insert, also advertise `CLAP_PLUGIN_FEATURE_AUDIO_EFFECT`.
+With `SIXTEEN_INPUT_TRACK`, use the track audio and make the effect usable without notes, for example
+at a stored target pitch. Keep the routing decision out of saved state so two instances can share a
+preset while listening to different sources. Keep ordinary CLAP operation available to hosts that never
+call `set_source`.
+
 ## Every event at its own frame
 
 Each event has a `time`: the frame of the block it falls on. A block has 1 to 64 frames, and the host may split the

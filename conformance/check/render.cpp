@@ -2,6 +2,7 @@
 //
 // The checker's host: sessions, instances and the block loop that renders a scenario.
 #include "check.h"
+#include <sixteen/audio-input.h>
 
 #include <algorithm>
 #include <chrono>
@@ -225,7 +226,29 @@ std::unique_ptr<Instance> Instance::create(Session& s, const std::string& id, ki
         in->role = Role::Instrument;
     else if (in->mainIn >= 0)
         in->role = Role::Effect;
+    in->configureInput();
     return in;
+}
+
+void Instance::configureInput()
+{
+    liveInput = false;
+    const auto* extIn = ext<sixteen_plugin_audio_input_t>(SIXTEEN_EXT_AUDIO_INPUT);
+    if (!extIn)
+        return;
+    if (extIn->struct_size < sizeof(*extIn) || extIn->version != SIXTEEN_AUDIO_INPUT_VERSION || !extIn->set_source)
+    {
+        s_.out.result(Status::Fail, "3.9", id, "invalid audio-input extension size, version or callback");
+        return;
+    }
+    const auto channels = mainIn < 0 ? 0u : ports.in[static_cast<std::size_t>(mainIn)].channels;
+    const bool canConnect = hasPorts && (channels == 1 || channels == 2);
+    liveInput = role == Role::Instrument && canConnect && dialect && ! legacyNotes;
+    if (role == Role::Instrument && ! liveInput)
+        s_.out.result(Status::Fail, "3.9", id, "live input needs a main mono/stereo input and an explicit note port");
+    const auto route = liveInput ? SIXTEEN_INPUT_EXTERNAL
+                               : role == Role::Effect && canConnect ? SIXTEEN_INPUT_TRACK : SIXTEEN_INPUT_NONE;
+    extIn->set_source(p_, route);
 }
 
 // SPEC 4.1: the first input note port with the CLAP dialect gets CLAP events, whatever it prefers; else the first port
@@ -327,6 +350,7 @@ void Instance::pump()
             deactivate();
         readPorts();
         readNotePorts();
+        configureInput();
         readInfos();
         if (was)
             activate();
@@ -774,7 +798,7 @@ void Renderer::block(uint64_t until)
     bool inputSounds = false;
     for (std::size_t p = 0; p < in_.ports.in.size(); ++p)
     {
-        const bool signal = in_.role == Role::Effect && static_cast<int>(p) == in_.mainIn;
+        const bool signal = (in_.role == Role::Effect || in_.liveInput) && static_cast<int>(p) == in_.mainIn;
         const uint32_t channels = in_.ports.in[p].channels;
         uint64_t mask = 0;
         for (uint32_t c = 0; c < channels; ++c)
@@ -785,7 +809,7 @@ void Renderer::block(uint64_t until)
             {
                 float v = 0;
                 const uint64_t f = pos_ + i;
-                if (signal && inSpan(sc_.input, f))
+                if (signal && ((in_.liveInput && sc_.input.empty()) || inSpan(sc_.input, f)))
                     v = channels == 1 ? 0.5f * (testSignal(f, 0) + testSignal(f, 1)) // SPEC 3.5
                                       : testSignal(f, c);
                 d[i] = v;
@@ -798,7 +822,7 @@ void Renderer::block(uint64_t until)
         buffers_.inputs()[p].constant_mask = mask; // SPEC 3.4: silence with constant_mask set
     }
     if (inputSounds)
-        wake = true; // SPEC 11.5: an effect's input that is not silent
+        wake = true; // SPEC 11.5: non-silent effect or instrument input
 
     // The transport for frame 0 of the block (SPEC 5).
     clap_event_transport_t tr{};
@@ -904,7 +928,7 @@ void Renderer::block(uint64_t until)
     if (host.tailChanges.exchange(0) > 0) // SPEC 11.3: re-read the tail after clap_host_tail.changed
         if (const auto* te = in_.ext<clap_plugin_tail_t>(CLAP_EXT_TAIL))
             in_.tail = te->get ? te->get(plugin) : 0;
-    // Quiet: output peak at most 1e-6, no note held and (an effect) silent input.
+    // Quiet: output peak at most 1e-6, no note held and silent input.
     const bool quiet = blockPeak <= kSilence && held_.empty() && ! inputSounds;
     quietFrames_ = quiet ? quietFrames_ + n : 0;
     if (! opt_.sleep)
