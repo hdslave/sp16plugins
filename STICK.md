@@ -1,9 +1,10 @@
 # The SP-16 stick layout, version 0.1 (draft)
 
 Where programs, projects, samples, plug-ins, presets, settings and boot files go on a USB stick for the Pioneer DJ
-TORAIZ SP-16, so that several programs can share one stick with the unit's own software. It has three aims:
+TORAIZ SP-16, so that several programs can share one stick with the unit's own software. It has four aims:
 
 - every kind of file has one place;
+- the top of the stick stays short enough to read at a glance;
 - a program finds what it can use there, whichever program or computer put it there;
 - **copying a release onto a stick never removes a file the player made**, even on a Mac, where Finder's **Replace**
   deletes the old folder with everything in it before it copies the new one.
@@ -46,12 +47,26 @@ PIONEER DJ SAMPLER/       the unit's own software: its Projects, Samples, Scenes
 A program MAY create an empty shared folder that is missing. It MUST NOT delete, rename or move a file it did not make
 unless the player asks for exactly that.
 
+**Keep it short.** The player sees the top of the stick each time they plug it into a computer.
+
+1. A program adds at most four names of its own there: `<id>`, `<id>-system/`, `<id>-data/` and `<id>.conf`. Manuals,
+   licences, plug-in documents, tables and tools go in `<id>-system/docs/`, or elsewhere in `<id>-system/`.
+2. A program leaves no loose files there. Logs, caches, crash reports and recovery copies go in `<id>-data/`, exports in
+   the shared folder for their kind.
+3. A program creates a folder when it has something to put in it. Only the shared folders that the player fills from a
+   computer may be created empty.
+4. A program does not create a second copy of a shared folder in its `<id>-data/`, even an empty one: the player cannot
+   tell which of two `Projects/` is the right one. Where an older version used one, it keeps being read (8.1).
+5. When a short list and the safety of the player's files disagree, safety wins. That is why `<id>-data/` is not a part
+   of `<id>-system/`: Replace would delete the settings with it.
+
 ## 2. Release ZIPs
 
 1. A program's stick ZIP holds, at its top level, only `autoexec.bin`, `<id>` and `<id>-system/`. The player copies all
    of them to the root of the stick, and answers **Replace** or **Merge** as they like: nothing of theirs is inside.
 2. `<id>-system/` holds the bundled plug-ins (`<id>-system/Plugins/`), factory presets and samples, manuals, licences
-   and anything else that ships. It SHOULD hold a file whose name says not to keep files there, such as
+   and anything else that ships. A bundled plug-in's documents go in `<id>-system/docs/plug-ins/<plug-in>/`, without its
+   steps for installing by hand. `<id>-system/` SHOULD hold a file whose name says not to keep files there, such as
    `DO-NOT-PUT-YOUR-FILES-HERE.txt`. A program that lets the player edit a shipped file saves the edited copy elsewhere.
 3. A program that lives in `apps/<id>/` ships a ZIP whose top level is the one folder `<id>/`, for the player to drag
    **into** `apps/`. A ZIP with `apps/` at its top level is not safe: Replace would delete every other program in there.
@@ -101,14 +116,15 @@ unless the player asks for exactly that.
 |---|---|---|---|
 | `<name>.sixteen/` (a folder) | DriftOS | `Projects/` | DriftOS |
 | `<name>.sixteen/` with other field meanings | freesp16, LiveSP16 | their own data folders, and freesp16's `freesp16-projects/` | the program that saved it. DriftOS imports it from there. Copied by hand into `Projects/` it would be read as DriftOS's, with some settings wrong |
-| `.prj`, `.tpkg` | the unit's own software and EMBER16; DriftOS can export `.tpkg` | `PIONEER DJ SAMPLER/Projects/` | the unit's own software and EMBER16; DriftOS imports them |
+| `.prj`, `.tpkg` | the unit's own software and EMBER16; DriftOS exports `.tpkg` there | `PIONEER DJ SAMPLER/Projects/` | the unit's own software and EMBER16; DriftOS imports them |
 | `.scn` | the unit's own software | `PIONEER DJ SAMPLER/Scenes/` | the unit's own software |
 
 An import keeps what both programs have. It does not promise that the project sounds the same.
 
 ## 6. Samples
 
-1. `Samples/` holds the player's audio files, in any subfolders. Recordings and resampled audio go in a subfolder of it.
+1. `Samples/` holds the player's audio files, in any subfolders. Recordings, renders and resampled audio go in
+   subfolders of it, such as `Recordings/` and `RenderedAudio/`.
 2. The unit's own software only browses `PIONEER DJ SAMPLER/Samples/`. A sample that it has to load goes there.
 3. A program SHOULD let the player browse both folders, so that nobody needs two copies.
 
@@ -125,6 +141,8 @@ An import keeps what both programs have. It does not promise that the project so
    move or delete them on its own.
 2. Files that an older release left in a shared folder stay there. When it can tell that such a file is an unchanged
    copy of one it shipped, a program MAY ignore it in favour of the current one.
+3. Install instructions MAY list what an older release left behind that the player can delete by hand. They name each file
+   or folder and say what to keep.
 
 ## 9. Desktop builds
 
@@ -150,8 +168,12 @@ keeps `Projects/`, `Samples/`, `Scenes/` and `RenderedAudio/` in it. BROWSE read
 Earlier firmware named the folder `TORAIZ/`. Inferred, and not stated there: it leaves the other folders at the root
 alone. Nothing in this layout asks it to behave differently.
 
+**The boot menu.** The [community boot menu](https://github.com/freesp16/bootmenu) writes `bootmenu.log` at the root, one
+file more than this layout asks for. It is what a player attaches to a bug report.
+
 **DriftOS.** The release after 0.0.7 follows this layout, except that it does not yet say when its `driftos-system/` is
-incomplete (2.4). BROWSE shows both sample folders, and OPEN lists projects in `PIONEER DJ SAMPLER/` to import. Up to
+incomplete (2.4). At the root it adds `driftos`, `driftos-system/` and `driftos-data/`, and `driftos.conf` if the player
+makes one. BROWSE shows both sample folders, and OPEN lists projects in `PIONEER DJ SAMPLER/` to import. Up to
 0.0.7 its ZIP held `Plugins/`, `PluginDocs/` and `driftos-data/`, so those ZIPs MUST NOT be copied with Finder's
 Replace.
 
@@ -161,6 +183,7 @@ uses the root folders. It differs from this layout as follows:
 
 | Section | EMBER16 1.1.3 | To follow it |
 |---|---|---|
+| 1 | the ZIP puts `README-STICK.txt` at the root | put it in the program's own folder |
 | 2.1, 2.3 | the ZIP has `apps/` at its top level | ship `sp16app/` alone to drag into `apps/`, or `sp16app` and `sp16app-system/` for the root |
 | 3.1 | its boot menu lists folders in `apps/`, but no program at the root | list executables at the root as well |
 | 3.2 | the ZIP ships `bootmenu.conf`, which makes EMBER16 the default | leave it out |
