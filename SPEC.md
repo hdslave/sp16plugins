@@ -41,8 +41,10 @@ How the hosts that exist today measure up is in [docs/hosts.md](docs/hosts.md).
    by this: a bundled plug-in on its way to `Plugins/` (STICK.md 7.2), and the copy that 2.9 asks for. A desktop build
    chooses its own `<shared>`.
 2. **Plug-ins.** `<shared>/Plugins/`. A host MUST scan it recursively, at least four folder levels deep, and SHOULD
-   NOT go inside a `.clap` bundle except to find a macOS bundle's binary. A host MAY also scan its platform's CLAP
-   folders and `CLAP_PATH` after it. (CLAP asks hosts to read `CLAP_PATH`; on the unit a host MAY ignore it.)
+   NOT go inside a `.clap` bundle except to find a macOS bundle's binary. It MUST ignore files and folders whose name
+   starts with a full stop: macOS writes a `._<File>.clap` beside each file it copies to the stick. A host MAY also scan
+   its platform's CLAP folders and `CLAP_PATH` after it. (CLAP asks hosts to read `CLAP_PATH`; on the unit a host MAY
+   ignore it.)
 3. **Search order and duplicates.** A host searches `<shared>/Plugins/` first, then any other folders in a fixed
    order; within a folder, paths in byte order. When two files offer the same plug-in id, the first one in that order
    is used, and the host SHOULD say which it ignored. A host MAY rank a file name it knows a later release has replaced
