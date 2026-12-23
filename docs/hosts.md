@@ -11,20 +11,25 @@ SPEC 0.2 has gained rules about notes, pitch, parameters and files since most ho
 |---|---|
 | 2.3, 2.4 | finds a renamed plug-in file again by its id, and may rank a file it knows was replaced after the others |
 | 2.8, 2.9 | keeps `Samples/` for the player's files; its installer removes a replaced plug-in file only when it knows the exact file, and keeps a copy |
+| 4.3 | replays a recorded step at the pitch that was heard: a host that leaves the track transpose out of live keys takes it off the key it stores, because playback adds it again |
 | 4.5, 4.7 | ends every note it started, also when the step, its length or its track's settings change while the note sounds; places an off no later than the next note's on where the two meet |
-| 4.10 | may support `org.sixteen.transpose/1`: leaves its track transpose out of the keys for plug-ins that offer it and passes the value with `set_transpose`, on the audio thread while the plug-in is active. Without support nothing changes: the transpose stays part of the key |
+| 4.10 | may support `org.sixteen.transpose/1`. For a plug-in that offers it, the host leaves its track transpose out of every key, live keys included, and stores a recorded key as it sent it. It passes the value with `set_transpose`, on the audio thread while the plug-in is active, and splits its block where the transpose changes. Without support nothing changes: the transpose stays part of the key of its steps |
 | 4.11 | reads `clap.note-name` and puts the first sixteen names on its pads, instead of knowing drum plug-ins by their ids |
-| 6.2 | follows `suggest_page` each time, also when the plug-in names the page it already suggested |
-| 6.7 | records the values a plug-in reports, except `CLAP_EVENT_DONT_RECORD`, if it records motion; keeps its automation, locks and modulation off a parameter between the plug-in's `BEGIN` and `END`, and ends such a gesture itself when it closes the plug-in's screen |
+| 6.2 | puts the page of `suggest_page` on its encoders each time, also when the plug-in names the page it suggested last |
+| 6.7 | records the values a plug-in reports, except `CLAP_EVENT_DONT_RECORD`, if it records motion; takes a value inside a gesture, a tap's included, as the player's edit, and may ignore one outside a gesture for a parameter it is automating; keeps its automation, locks and modulation off a parameter between the plug-in's `BEGIN` and `END`, and ends such a gesture itself when it closes the plug-in's screen |
 | 6.8 | sends the parameter's own value when automation or a lock ends, and saves that value and not the automated one |
 | 7.5 | saves and restores a state whose files are missing like any other |
 | 11.5 | wakes a sleeping plug-in for a value sent by automation or a step lock, as for an edit |
-| 12.3 to 12.5 | mutes a track at its output, before the sends, keeps the plug-in running, and tells it nothing |
+| 12.3 to 12.5 | mutes a track at its output, before the sends, keeps the plug-in running, and tells it nothing. A mute of the steps alone may show the instrument a stopped transport, without a wildcard release: held notes go on |
 
-The conformance plug-in reports a host that breaks the note, thread and event rules among these. Two short sessions
-look for stuck notes: [rolls](../conformance/README.md#testing-a-host-that-generates-rolls) and
-[a step that is switched off while it plays](../conformance/README.md#testing-that-a-hosts-steps-end). What a host
-records, saves or puts on its pads, and what a mute silences, only the host's own tests can show.
+Of these rules, the conformance plug-in reports events out of time order, wrong ids and wildcards, notes still held when
+the host stops using an instance, and calls on the wrong thread, and in its `transpose` variant a wrong or missing
+`set_transpose`. Two short sessions look for stuck notes:
+[rolls](../conformance/README.md#testing-a-host-that-generates-rolls) and
+[a step that is switched off while it plays](../conformance/README.md#testing-that-a-hosts-steps-end). Only the host's
+own tests can show the rest: where the off of one note meets the next note, automation during a plug-in's gesture, the
+parameter's own value after automation, what the host records, saves, puts on its pads or on its encoders, and what a
+mute silences.
 
 ## DriftOS
 
@@ -70,8 +75,10 @@ The instrument receives [ordinary timed notes](notes.md#host-generated-rolls) on
 (December 22, 2026), the revision this paragraph describes:
 
 - The track's TRANSPOSE is added to the key of sequencer steps and retriggers. Keys from pads and MIDI arrive without
-  it. The host does not look for `org.sixteen.transpose/1`.
-  [Note router](https://github.com/hdslave/DriftOS/blob/0afac6818aab5be2aeeb3b83c8e6f2d3c6a2d07f/src/engine/notes/NoteRouter.cpp#L719-L724)
+  it, and a recorded one is stored less the TRANSPOSE, so that its step replays the pitch that was heard (SPEC 4.3).
+  The host does not look for `org.sixteen.transpose/1`.
+  [Note router](https://github.com/hdslave/DriftOS/blob/0afac6818aab5be2aeeb3b83c8e6f2d3c6a2d07f/src/engine/notes/NoteRouter.cpp#L719-L724) ·
+  [Recorded key](https://github.com/hdslave/DriftOS/blob/0afac6818aab5be2aeeb3b83c8e6f2d3c6a2d07f/src/domain/Recorder.cpp#L221-L225)
 - It does not read `clap.note-name`. It sets a drum map from key 36 for one drum plug-in that it knows by its id, when
   the player chooses it on a track without a plug-in and with an untouched scale.
   [Drum map](https://github.com/hdslave/DriftOS/blob/0afac6818aab5be2aeeb3b83c8e6f2d3c6a2d07f/src/domain/PluginState.cpp#L175-L189)

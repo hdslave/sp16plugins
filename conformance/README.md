@@ -179,18 +179,23 @@ echo, longer when louder (it passes), and one that handles a choke like a releas
 Not checked: SPEC 2 other than the release ZIP (folders, scanning, duplicates) and 8.3 (user preset files) are host
 matters outside a single `.clap`; 7.3 and 7.4 are about when a host saves; 10.6 (blocking or allocating in `process`)
 cannot be seen from outside; 12 (BYPASS) and the latency compensation itself are host behaviour; 9.5 (where the canvas
-appears) is the host's page; 4.8 (expression events and MIDI CCs, which a plug-in must not require) and 14.4 cannot
-be tested from outside beyond 14.2. Nor are these: two instances with two main threads called at the same time
-(10.2), the calls of 10.7 arriving while the plug-in processes, the optional events of 4.8, `PARAM_MOD` and
-transport changes inside a block, and a state's bytes (7.1: only its sound). The conformance plug-in does not check
-a host's own stop decisions of 11.2 to 11.4, its release when the sequencer stops (4.5), that it reads the audio
-ports, note ports and parameters again after a restart (3.6: only the latency read is checked), or that it keeps the
-surface's pixels between renders (9.1). For the newest rules: the pitch a transposed note has (only that it changed),
-and the plug-in's own sequence under a transpose, since `notes` runs with the transport stopped (4.10); note names
-(4.11); the order of a page's slots and when `suggest_page` is called (6.2); clicks from a jumping value (6.9); a
-state that names a missing file (7.5); the tolerance of a tap (9.9); and cost (10.8). For a host, the conformance
-plug-in cannot see whether a value of 0 semitones hides a transpose left in the keys, what the host records (6.7) or
-saves (6.8), or what a mute silences (12.3).
+appears) is the host's page; 4.8 (expression events and MIDI CCs, which a plug-in must not require) and 14.4 cannot be
+tested from outside beyond 14.2. Nor are these: two instances with two main threads called at the same time (10.2),
+the calls of 10.7 arriving while the plug-in processes, the optional events of 4.8, `PARAM_MOD` and transport changes
+inside a block, and a state's bytes (7.1: only its sound). The conformance plug-in does not check a host's own stop
+decisions of 11.2 to 11.4, its release when the sequencer stops (4.5), that it reads the audio ports, note ports and
+parameters again after a restart (3.6: only the latency read is checked), or that it keeps the surface's pixels
+between renders (9.1). For the newest rules: what keys do in a plug-in's own sequencer (4.3); the pitch a transposed
+note has (only that it changed), and the plug-in's own sequence under a transpose, since `notes` runs with the
+transport stopped (4.10); whether the note names and their keys are the right ones (4.11: `notes` only plays them
+where key 60 is silent); the order of a page's slots and when `suggest_page` is called (6.2); whether a tap or a step
+of the selector is reported in a gesture (6.7); clicks from a jumping value (6.9); a state that names a missing file
+(7.5); the tolerance of a tap (9.9); and cost (10.8). For a host, the conformance plug-in cannot see whether a
+transpose is left in the keys, live ones included, or missing from a recorded step (4.3, 4.10); whether the block was
+split where the transpose changed (4.10); an off that comes later than the on of the note it meets (4.7); whether the
+encoders follow `suggest_page` (6.2); automation that goes on during a plug-in's gesture, or what the host records
+(6.7); whether the parameter's own value comes back after automation, or what is saved (6.8); or what a mute silences
+(12.3).
 
 The checker's unit build under qemu, as a plug-in's CI runs it, is in
 [testing-and-release.md](../docs/testing-and-release.md#the-unit-build-under-qemu).

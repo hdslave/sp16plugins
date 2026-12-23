@@ -106,9 +106,9 @@ never lock a mutex the audio thread also takes.
   25 pixels as a tap.
 - Draw a control that has no effect in the current mode dimmed, but let the player set it: its value counts again when
   the mode changes, and a control that ignores the finger looks broken.
-- When a touch changes a parameter, send it to the host in a gesture ([parameters.md](parameters.md#gestures)). If
-  the page closes or the canvas changes during a drag, end the gesture then: no `UP` arrives after `on_close`
-  (SPEC 9.7).
+- When a touch or the selector changes a parameter, send it to the host in a gesture, a tap or a step as `BEGIN`,
+  value and `END` at once ([parameters.md](parameters.md#gestures)). If the page closes or the canvas changes during a
+  drag, end the gesture then: no `UP` arrives after `on_close` (SPEC 9.7).
 
 ```cpp
 bool SynthScreen::touch(int32_t phase, int32_t x, int32_t y)

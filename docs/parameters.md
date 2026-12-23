@@ -87,10 +87,12 @@ const RemotePage kSynthPages[] = {
 
 - Put the six most useful controls of a page in slots 1 to 6, in the order they sit on the hardware. Leave slots 7
   and 8 at `CLAP_INVALID_ID`, since a host need not offer them.
-- When your own screen draws the controls, order the slots as the player reads that section: left to right, then down
-  (SPEC 6.2). Encoder 1 is then its first control and the last encoder in use its last, and a glance at the screen
-  tells which encoder to turn.
-- Put controls that several pages share, such as attack and decay, on the same encoders of each.
+- When your own screen draws the controls, order the slots as the player reads that section (SPEC 6.2). Encoder 1 is
+  then its first control and the last encoder in use its last, and a glance at the screen tells which encoder to turn.
+  Read left to right, then down. Controls stacked in a column or group of their own are read top to bottom before the
+  group to their right; an even grid is one group, read row by row.
+- Put controls that several pages share, such as attack and decay, on the same encoders of each. Where that conflicts
+  with the reading order, the shared encoders win.
 - Name pages with short words; the host shows the name.
 - When your screen has tabs or sections, call `suggest_page` with the matching page every time the screen opens and
   every time a tab is tapped ([below](#keep-the-encoders-on-the-page-you-show)).
@@ -137,6 +139,11 @@ The pad moves two parameters, so each axis has a gesture of its own: a `BEGIN` f
 before the first value, and an `END` for both when it lifts, even if the finger moved along one axis only (SPEC 6.7).
 A host treats a parameter between its `BEGIN` and `END` as held by the player. An axis without a gesture is pulled
 back by its automation while the finger is on it, and one without an `END` may stay held.
+
+Every edit the player makes on your screen needs a gesture, not only a drag. For a tap on a button or a step of the
+selector, send `BEGIN`, the value and `END` at once; the template's selector does it with `Gesture::Single`. A host takes
+a value without a gesture as a change the player did not make, and may ignore it while it automates that parameter (SPEC
+6.7).
 
 `editFromScreen` runs on the main thread. It stores the value (heard from the next block), queues a notice for the
 host, and asks the host to flush. While the plug-in is active it also asks to process: `flush` sends the notice but

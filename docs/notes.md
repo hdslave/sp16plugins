@@ -58,13 +58,14 @@ call `set_source`.
 
 ## Track transpose
 
-A host's track transpose is part of the key it sends: with the track at +2, a step at pitch 0 arrives as key 62. An
-instrument that plays every key at its own pitch needs nothing more. When keys pick something else, the added
-semitones pick the wrong thing: another chord, another step, another drum. An instrument whose own sequencer runs
-without notes does not hear the transpose at all.
+A host's track transpose is part of the key of its steps: with the track at +2, a step at pitch 0 arrives as key 62.
+Live keys may arrive with or without it (SPEC 4.3). An instrument that plays every key at its own pitch needs nothing
+more. When keys pick something else, the added semitones pick the wrong thing: another chord, another step, another
+drum. An instrument whose own sequencer runs without notes does not hear the transpose at all.
 
 If a transposition makes sense for such an instrument, offer `org.sixteen.transpose/1` (SPEC 4.10). The host then
-leaves its transpose out of the keys and passes the number of semitones here. Return the extension from the plug-in's
+leaves its transpose out of every key it sends you, live keys included, and passes the number of semitones here. It
+records a key as it sent it, so the step it makes sounds as the live key did. Return the extension from the plug-in's
 `get_extension` for `SIXTEEN_EXT_TRANSPOSE`:
 
 ```cpp
@@ -99,12 +100,15 @@ void MyPlugin::startStep(const Step& step) // a step of the plug-in's own sequen
 
 - The host calls it on the audio thread while the plug-in is active and on the main thread while it is not, never
   during `process`. A plain member is enough; do not allocate or wait in it.
+- The value counts from frame 0 of the next `process`. A host should split its block where the transpose changes, so
+  one value holds for the whole block.
 - A change is heard from the next note. Voices already sounding keep their pitch, and an off still names the key its
   note-on had, so match voices by key and note id as below and leave the value out of it.
 - A transposed pitch can leave your range. Moving it by octaves keeps a chord recognizable; limiting every pitch to
   the highest one does not.
 - Do not save the value, show it as a parameter or call `clap_host_state.mark_dirty` for it: it belongs to the track.
-- In a host without the extension, `setTranspose` is never called and the keys arrive transposed. Nothing else changes.
+- In a host without the extension, `setTranspose` is never called and the keys of steps arrive transposed. Nothing else
+  changes.
 
 Leave the extension out when a transposition means nothing to your plug-in. A drum plug-in can use it to tune the whole
 kit.
@@ -152,18 +156,20 @@ does not click.
 
 ### Keys that select steps
 
-An instrument with a sequencer of its own can let keys pick its steps, chords or pads instead of a pitch (SPEC 4.3).
+An instrument with a sequencer of its own can let keys pick its steps or chords instead of a pitch (SPEC 4.3).
 Three things then keep the player from getting lost:
 
 - **Offer pitched keys too.** Keep a stored setting in which every key plays its own pitch, show on your screen which
   of the two is on, and print the key map in your manual. Pads, recorded steps, arpeggios and MIDI keyboards all send
-  keys, and a player who expects a melody hears a jumble of steps.
-- **Put the first step, chord or pad at key 60**, so that an untransposed track plays it. Drum pads use keys 36 to 51.
+  keys, and a player who expects a melody hears a jumble of steps. A plug-in with a different sound on each key, such as
+  a drum machine, needs no such setting: name its pads instead ([below](#drum-pads)).
+- **Put the first step or chord at key 60**, so that an untransposed track plays it. Drum pads use keys 36 to 51.
   Choose the map before your first release: moving it later makes saved projects play other steps.
 - **Let the change end with the note.** When a key moves a pattern to another root, go back when that note is released
   or choked. A shift that stays behind after the last note is a fault the player cannot see or undo. A latch the player
   switched on may hold it until a choke, a `reset` or the player ends it; anything longer must be shown on your screen
-  and saved in your state.
+  and saved in your state. A glide from the last note, the next sample of a round robin and an LFO that runs freely are
+  not meant.
 
 If velocity switches something, such as an accent above 100, say so in the manual and give the player a setting for
 it. Hosts often send full or 100/127 velocity for steps that have none of their own.
@@ -330,6 +336,7 @@ check](../conformance/README.md#sp16plugins-check-for-plug-in-authors)):
 sp16plugins-check --only notes,transport my-synth/build/template-plugins.clap
 ```
 
-With `org.sixteen.transpose/1`, the `notes` group also checks that a value of 0 changes nothing, that +12 changes the
-next note, that a sounding note goes on and still ends at its off, and that the saved state stays the same. It warns
-when a second note-on for a held key changes nothing.
+With `org.sixteen.transpose/1`, the `notes` group also checks that a value of 0 changes nothing, that +7 or -5 changes
+the next note (a warning only for a sound without a pitch), that a sounding note goes on and still ends at its off, and
+that the saved state stays the same. It warns when a second note-on for a held key changes nothing. When key 60 makes no
+sound, it plays the first of your named pads that does, or key 36.
