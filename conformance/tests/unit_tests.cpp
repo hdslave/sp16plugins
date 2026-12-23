@@ -189,6 +189,7 @@ int main(int, char** argv)
         const char* what;
         std::vector<Member> members;
         bool ok;
+        const char* says = ""; // what a finding must contain
     };
     const ZipCase zips[] = {
         {"a .clap and its documentation folder",
@@ -223,7 +224,10 @@ int main(int, char** argv)
         {"a .clap two folders deep", {{"Plugins/a/b/Synth.clap"}}, false},
         {"a file at the root", {{"Plugins/Synth.clap"}, {"README.txt"}}, false},
         {"another root folder", {{"Plugins/Synth.clap"}, {"__MACOSX/Plugins/._Synth.clap"}}, false},
-        {"a preset in Presets/", {{"Plugins/Synth.clap"}, {"Presets/Plugins/x/p-a.preset"}}, false},
+        {"a preset in Presets/", {{"Plugins/Synth.clap"}, {"Presets/Plugins/x/p-a.preset"}}, false, "the user's presets"},
+        {"a sample in Samples/", {{"Plugins/Synth.clap"}, {"Samples/Synth/kick.wav"}}, false, "the user's audio files"},
+        {"the Samples/ folder on its own, in another case", {{"Plugins/Synth.clap"}, {"SAMPLES/", 040755}}, false,
+         "the user's audio files"},
         {"a file directly in Plugins/", {{"Plugins/Synth.clap"}, {"Plugins/.DS_Store"}}, false},
         {"other files in two folders", {{"Plugins/Synth.clap"}, {"Plugins/A/x"}, {"Plugins/B/y"}}, false},
         {"..", {{"Plugins/Synth.clap"}, {"Plugins/Synth-docs/../../x"}}, false},
@@ -248,11 +252,14 @@ int main(int, char** argv)
     {
         std::ofstream(zipPath, std::ios::binary) << zipOf(c.members);
         const auto findings = check::checkReleaseZip(zipPath);
-        bool failed = false;
+        bool failed = false, said = false;
         for (const auto& f : findings)
+        {
             failed = failed || f.status == "FAIL";
-        expect(failed != c.ok && ! findings.empty(), std::string("release ZIP, ") + c.what + ": " +
-                                                         (findings.empty() ? "" : findings[0].message));
+            said = said || f.message.find(c.says) != std::string::npos;
+        }
+        expect(failed != c.ok && said, std::string("release ZIP, ") + c.what + ": " +
+                                           (findings.empty() ? "" : findings[0].message));
     }
     auto undersized = zipOf({{"Plugins/Synth.clap"}, {"PluginDocs/Synth-docs/README.txt"}});
     undersized.replace(undersized.size() - 10, 4, std::string(4, '\0')); // central directory size in the end record

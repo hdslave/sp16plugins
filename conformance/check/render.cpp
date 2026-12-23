@@ -227,6 +227,7 @@ std::unique_ptr<Instance> Instance::create(Session& s, const std::string& id, ki
     else if (in->mainIn >= 0)
         in->role = Role::Effect;
     in->configureInput();
+    in->configureTranspose();
     return in;
 }
 
@@ -249,6 +250,18 @@ void Instance::configureInput()
     const auto route = liveInput ? SIXTEEN_INPUT_EXTERNAL
                                : role == Role::Effect && canConnect ? SIXTEEN_INPUT_TRACK : SIXTEEN_INPUT_NONE;
     extIn->set_source(p_, route);
+}
+
+void Instance::configureTranspose()
+{
+    transpose = nullptr;
+    const auto* t = ext<sixteen_plugin_transpose_t>(SIXTEEN_EXT_TRANSPOSE);
+    if (! t)
+        return;
+    if (t->struct_size < sizeof(*t) || t->version != SIXTEEN_TRANSPOSE_VERSION || ! t->set_transpose)
+        s_.out.result(Status::Fail, "4.10", id, "invalid transpose extension size, version or callback");
+    else if (role == Role::Instrument)
+        transpose = t;
 }
 
 // SPEC 4.1: the first input note port with the CLAP dialect gets CLAP events, whatever it prefers; else the first port
@@ -351,6 +364,7 @@ void Instance::pump()
         readPorts();
         readNotePorts();
         configureInput();
+        configureTranspose();
         readInfos();
         if (was)
             activate();
@@ -533,6 +547,11 @@ Scenario& Scenario::play(double t, bool p)
     events.push_back({frames(t), p ? Ev::Play : Ev::Stop});
     return *this;
 }
+Scenario& Scenario::transpose(double t, int semitones)
+{
+    events.push_back({frames(t), Ev::Transpose, -1, -1, static_cast<double>(semitones)});
+    return *this;
+}
 Scenario& Scenario::signal(double from, double to)
 {
     input.emplace_back(frames(from), frames(to));
@@ -639,8 +658,9 @@ class Renderer
         if (notes_ && sc.length > 0) // a wildcard choke in the last block, as a host does when it stops (SPEC 4.6)
             events_.push_back({sc.length - 1, Ev::Choke, -1, -1});
         std::stable_sort(events_.begin(), events_.end(), [](const Event& x, const Event& y) { return x.frame < y.frame; });
-        for (const auto& e : events_) // the transport changes at a block start (SPEC 5: it describes frame 0)
-            if (e.type == Ev::Play || e.type == Ev::Stop)
+        // The transport changes at a block start (SPEC 5: it describes frame 0), and so does the track transpose (4.10).
+        for (const auto& e : events_)
+            if (e.type == Ev::Play || e.type == Ev::Stop || e.type == Ev::Transpose)
                 boundaries_.insert(e.frame);
         playing_ = sc.playing;
     }
@@ -660,6 +680,7 @@ class Renderer
         if (in_.restartsHonoured != before) // the ports and the note dialect may have changed
         {
             setup();
+            transposeDue_ = true; // SPEC 4.10: after each activation
             if (asleep_)
                 a.asleep.push_back({sleepStart_, pos_, sleepWhy_});
             asleep_ = false;
@@ -727,7 +748,8 @@ class Renderer
     kit::OutEvents out_;
     std::vector<Held> held_;
     std::unordered_map<clap_id, void*> cookies_;
-    bool notes_ = false, midi_ = false, playing_ = true, asleep_ = false;
+    bool notes_ = false, midi_ = false, playing_ = true, asleep_ = false, transposeDue_ = true;
+    int32_t transpose_ = 0;
     uint64_t played_ = 0, quietFrames_ = 0, sleepStart_ = 0, pos_ = 0;
     clap_process_status sleepWhy_ = CLAP_PROCESS_SLEEP;
     std::size_t next_ = 0;
@@ -770,6 +792,10 @@ void Renderer::block(uint64_t until)
             wake = true;
             break;
         }
+        case Ev::Transpose:
+            transpose_ = static_cast<int32_t>(e.value);
+            transposeDue_ = true;
+            break;
         case Ev::GestureBegin:
         case Ev::GestureEnd:
             list_.gesture(e.type == Ev::GestureBegin ? CLAP_EVENT_PARAM_GESTURE_BEGIN : CLAP_EVENT_PARAM_GESTURE_END, t,
@@ -870,6 +896,9 @@ void Renderer::block(uint64_t until)
         }
         in_.processing = true;
     }
+    if (transposeDue_ && opt_.transpose && in_.transpose) // SPEC 4.10: before the first process it applies to
+        in_.transpose->set_transpose(plugin, transpose_);
+    transposeDue_ = false;
 
     for (std::size_t p = 0; p < in_.ports.out.size(); ++p)
         for (uint32_t c = 0; c < in_.ports.out[p].channels; ++c)

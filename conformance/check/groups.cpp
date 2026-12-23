@@ -700,6 +700,8 @@ void groupBasics(Session& s, const std::string& id)
                                                           : "note port %d supports MIDI but not CLAP: notes as MIDI 1.0, channel 0",
                     in->notePort));
     }
+    if (in->transpose)
+        add(s, Status::Pass, "4.10", id, "org.sixteen.transpose/1 with a valid size, version and callback");
 
     // 6.1 parameters
     const auto* pext = in->ext<clap_plugin_params_t>(CLAP_EXT_PARAMS);
@@ -1031,6 +1033,171 @@ void checkRoll(Session& s, const std::string& id, bool clap, double thr, double 
             add(s, Status::Skip, "4.4", id, what + " has a long tail or varies between renders, so releases are not judged");
     }
 }
+
+// How far a render of `sc` has to differ from `a` to differ audibly: more than two fresh instances do given the same
+// input. Negative when those already differ (randomness per instance), so that "no difference" proves nothing.
+double differs(Session& s, const std::string& id, const Scenario& sc, const Audio& a, const char* section)
+{
+    Audio again;
+    if (! renderFresh(s, id, sc, {}, again, section))
+        return -kSameTolerance;
+    const double noise = compare(a, again).maxAbs;
+    return noise > kSameTolerance ? -4 * noise : kSameTolerance;
+}
+
+// SPEC 4.4: a second note-on for a held key is a new note, which a monophonic plug-in strikes again. A polyphonic one
+// adds a voice, so its output always changes. Where nothing changes, the missing strike is a warning, but only for a
+// sound that decays while held: a strike of a steady sound with no attack to speak of cannot be told from none.
+void checkRetrigger(Session& s, const std::string& id, bool clap, double thr)
+{
+    const auto note = [clap](int n) { return clap ? n : -1; };
+    Scenario once;
+    once.playing = false;
+    once.length = frames(1.1);
+    once.on(0.05, 60, note(1)).off(1.0, 60, note(1));
+    Scenario twice = once;
+    twice.on(0.55, 60, note(2)).off(1.0, 60, note(2));
+    Audio a, b;
+    if (! renderFresh(s, id, once, {}, a, "4.4") || ! renderFresh(s, id, twice, {}, b, "4.4"))
+        return;
+    const std::string what = std::string("a second note-on for a held key") + (clap ? "" : " (MIDI)");
+    const double before = peak(a, frames(0.45), frames(0.55));
+    if (before <= thr)
+    {
+        add(s, Status::Skip, "4.4", id, what + ": the first note has died away by then, so the strike is not judged");
+        return;
+    }
+    const double least = differs(s, id, once, a, "4.4");
+    const double d = compare(a, b, frames(0.55), frames(1.0)).maxAbs;
+    if (d > std::fabs(least))
+        add(s, Status::Pass, "4.4", id, what + " strikes again");
+    else if (least < 0)
+        add(s, Status::Skip, "4.4", id, what + ": two fresh instances differ as much, so the strike is not judged");
+    else if (peak(a, frames(0.05), frames(0.15)) < 1.5 * before)
+        add(s, Status::Skip, "4.4", id, what + " changes nothing, but the sound is steady, so the strike is not judged");
+    else
+        add(s, Status::Warn, "4.4", id,
+            what + " changes nothing (SPEC 4.4: it is a new note, which SHOULD strike again even in a monophonic plug-in)");
+}
+
+// SPEC 4.10, for an instrument that takes the host's track transpose itself. The transport is stopped, so what the
+// value does to the plug-in's own sequence is not checked.
+void checkTranspose(Session& s, const std::string& id, bool clap, double thr, bool quiet, double slack)
+{
+    s.out.stage("4.10");
+    const auto note = [clap](int n) { return clap ? n : -1; };
+    Scenario one;
+    one.playing = false;
+    one.length = frames(1.5);
+    one.on(0.05, 60, note(1)).off(1.05, 60, note(1));
+    const uint64_t off = frames(1.05);
+
+    // The value 0, also set on the main thread while inactive (10.3), against a host that never calls.
+    RenderOptions without;
+    without.transpose = false;
+    const auto never = [&](Audio& o) { return renderFresh(s, id, one, without, o, "4.10"); };
+    const auto early = [](Instance& in) {
+        if (in.transpose)
+            in.transpose->set_transpose(in.plugin(), 0);
+        return true;
+    };
+    Audio none, zero;
+    if (! never(none) || ! renderFresh(s, id, one, {}, zero, "4.10", early))
+        return;
+    const std::string zeroText = "set_transpose(0) changes nothing";
+    if (compare(none, zero).identical)
+        add(s, Status::Pass, "4.10", id, zeroText + ": bit-identical");
+    else if (Audio none2; never(none2) && ! compare(none, none2).identical)
+        judgeSame(s, "4.10", id, zeroText, none, zero, never);
+    else
+        add(s, Status::Fail, "4.10", id,
+            "set_transpose(0) changes the sound: " + diffText(compare(none, zero)) + " (it must match bit for bit)");
+
+    if (peak(zero, 0, off) <= thr)
+    {
+        add(s, Status::Skip, "4.10", id, "a single note is silent, so what a transpose does to it is not judged");
+        return;
+    }
+    const double least = differs(s, id, one, zero, "4.10");
+
+    // An octave up before the note.
+    Scenario up = one;
+    up.transpose(0.02, 12);
+    Audio shifted;
+    if (renderFresh(s, id, up, {}, shifted, "4.10"))
+    {
+        const Diff d = compare(zero, shifted);
+        if (d.maxAbs > std::fabs(least))
+            add(s, Status::Pass, "4.10", id, "set_transpose(12) changes the next note: " + diffText(d));
+        else if (least < 0)
+            add(s, Status::Skip, "4.10", id, "two fresh instances differ as much as with set_transpose(12): not judged");
+        else
+            add(s, Status::Fail, "4.10", id,
+                "set_transpose(12) does not change the next note: " + diffText(d) + " (the value adds to its pitch)");
+    }
+
+    // An octave up while the note sounds: it goes on at its own pitch, and its off, which names the key of its note-on,
+    // still ends it. In CLAP by its id, and in both dialects by its key.
+    for (const int32_t n : {note(1), int32_t{-1}})
+    {
+        Scenario held;
+        held.playing = false;
+        held.length = frames(1.05 + slack + 1.0);
+        held.on(0.05, 60, n).off(1.05, 60, n);
+        Scenario moved = held;
+        moved.transpose(0.5, 12);
+        Audio h, m;
+        if (! renderFresh(s, id, held, {}, h, "4.10") || ! renderFresh(s, id, moved, {}, m, "4.10"))
+            return;
+        const std::string what = std::string("set_transpose(12) while a note sounds") +
+                                 (clap ? n >= 0 ? " (released by id)" : " (released by key)" : " (MIDI)");
+        bool ok = true;
+        if (peak(h, frames(0.95), off) > thr && peak(m, frames(0.95), off) <= thr)
+        {
+            add(s, Status::Fail, "4.10", id, what + " silences it (notes already sounding go on)");
+            ok = false;
+        }
+        else if (least > 0 && compare(h, m, 0, off).maxAbs > least)
+            add(s, Status::Warn, "4.10", id,
+                what + " changes it: " + diffText(compare(h, m, 0, off)) +
+                    " (notes already sounding keep their pitch; a held arpeggio or sequence may have started new ones)");
+        if (quiet && quietBeforeEnd(h, quietFrom(h, thr, off)) && quietFrom(m, thr, off) > off + frames(slack))
+        {
+            add(s, Status::Fail, "4.10", id, what + ": its off no longer ends it (an off names the key of its note-on)");
+            ok = false;
+        }
+        if (ok)
+            add(s, Status::Pass, "4.10", id,
+                what + (quiet ? ": it goes on and its off ends it" : ": it goes on (the release is not judged)"));
+        if (! clap)
+            break;
+    }
+
+    // The value is not saved: the bytes of clap.state, or without it the parameter values a host saves (7.2).
+    const auto saved = [&](const Scenario& sc, std::vector<uint8_t>& bytes) {
+        auto in = make(s, id);
+        if (! in || render(*in, sc).error)
+            return false;
+        if (in->ext<clap_plugin_state_t>(CLAP_EXT_STATE))
+            return saveState(*in, bytes);
+        for (const auto& p : in->params())
+            if (! (p.info.flags & CLAP_PARAM_IS_READONLY))
+            {
+                const auto* v = reinterpret_cast<const uint8_t*>(&p.value);
+                bytes.insert(bytes.end(), v, v + sizeof p.value);
+            }
+        return true;
+    };
+    std::vector<uint8_t> plain, again, after;
+    if (! saved(one, plain) || ! saved(one, again) || ! saved(up, after))
+        add(s, Status::Fail, "4.10", id, "the state could not be saved after a render with set_transpose");
+    else if (plain != again)
+        add(s, Status::Skip, "4.10", id, "two saves after the same render differ, so whether the value is saved is not judged");
+    else
+        add(s, plain == after ? Status::Pass : Status::Fail, "4.10", id,
+            plain == after ? "the state after set_transpose(12) is the same bytes: the value is not saved"
+                           : "set_transpose(12) changes the saved state (the value is the host's, never saved)");
+}
 } // namespace
 
 void groupNotes(Session& s, const std::string& id)
@@ -1045,6 +1212,7 @@ void groupNotes(Session& s, const std::string& id)
         return;
     }
     const bool clap = probe->dialect == CLAP_NOTE_DIALECT_CLAP;
+    const bool transposes = probe->transpose != nullptr;
     probe.reset();
     const char* dialect = clap ? "" : " (MIDI)";
 
@@ -1171,6 +1339,9 @@ void groupNotes(Session& s, const std::string& id)
 
     if (quiet)
         checkRoll(s, id, clap, thr, slack);
+    checkRetrigger(s, id, clap, thr);
+    if (transposes)
+        checkTranspose(s, id, clap, thr, quiet, slack);
 
     // 4.5: all-notes-off and the wildcard choke.
     s.out.stage("4.5");

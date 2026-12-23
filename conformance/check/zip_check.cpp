@@ -215,6 +215,8 @@ std::vector<Finding> checkReleaseZip(const std::string& path)
                 fail("\"" + name + "\" is at the stick's root");
             else if (lower(parts.front()) == "presets")
                 fail("\"" + name + "\" is in Presets/, the user's presets");
+            else if (lower(parts.front()) == "samples")
+                fail("\"" + name + "\" is in Samples/, the user's audio files");
             else
                 fail("\"" + parts.front() + "/\" is a root folder other than Plugins/ or PluginDocs/");
             continue;

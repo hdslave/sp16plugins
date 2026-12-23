@@ -70,6 +70,15 @@ set(SP16PLUGINS_BROKEN_VARIANTS
     "allowed|CONF_GOOD_ALLOWED||9.4"
     "audio-input|CONF_GOOD_AUDIO_INPUT|"
     "audio-input-size|CONF_BROKEN_AUDIO_INPUT|3.9||--only,basics"
+    "transpose|CONF_GOOD_TRANSPOSE|"
+    "transpose-size|CONF_BROKEN_TRANSPOSE|4.10||--only,basics"
+    "transpose-ignored|CONF_BROKEN_TRANSPOSE_IGNORED|4.10||--only,notes"
+    "transpose-zero|CONF_BROKEN_TRANSPOSE_ZERO|4.10||--only,notes"
+    "transpose-held|CONF_BROKEN_TRANSPOSE_HELD||4.10|--only,notes"
+    "transpose-off|CONF_BROKEN_TRANSPOSE_OFF|4.10||--only,notes"
+    "transpose-cut|CONF_BROKEN_TRANSPOSE_CUT|4.10||--only,notes"
+    "transpose-state|CONF_BROKEN_TRANSPOSE_STATE|4.10|4.10|--only,notes"
+    "retrigger|CONF_BROKEN_RETRIGGER||4.4|--only,notes"
     "host-paths|CONF_GOOD_HOST_PATHS|")
 foreach(variant IN LISTS SP16PLUGINS_BROKEN_VARIANTS)
   string(REPLACE "|" ";" fields "${variant}")
@@ -183,4 +192,8 @@ set(SP16PLUGINS_BAD_HOST_MODES good init-twice deinit-live no-deinit process-mai
     no-host-extensions)
 foreach(mode IN LISTS SP16PLUGINS_BAD_HOST_MODES)
   add_test(NAME bad-host-${mode} COMMAND sp16plugins-bad-host $<TARGET_FILE:sp16plugins_conformance> ${mode})
+endforeach()
+# org.sixteen.transpose/1 (SPEC 4.10) is optional: only its variant offers it.
+foreach(mode transpose-good transpose-main-active transpose-not-sent)
+  add_test(NAME bad-host-${mode} COMMAND sp16plugins-bad-host $<TARGET_FILE:sp16plugins_conformance_broken_transpose> ${mode})
 endforeach()

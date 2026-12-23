@@ -26,6 +26,7 @@
 #include <sixteen/screen-v1.h>
 #include <sixteen/screen.h>
 #include <sixteen/audio-input.h>
+#include <sixteen/transpose.h>
 
 #include <algorithm>
 #include <array>
@@ -79,6 +80,18 @@
 #define CONF_GOOD_AUDIO_INPUT 32   // gated stereo input alongside note events
 #define CONF_BROKEN_AUDIO_INPUT 33 // undersized extension
 
+// The instruments offer org.sixteen.transpose/1 (4.10): correctly, then with one fault each.
+#define CONF_GOOD_TRANSPOSE 34
+#define CONF_BROKEN_TRANSPOSE 35         // undersized extension
+#define CONF_BROKEN_TRANSPOSE_IGNORED 36 // the value changes nothing
+#define CONF_BROKEN_TRANSPOSE_ZERO 37    // the value 0 detunes
+#define CONF_BROKEN_TRANSPOSE_HELD 38    // a change also bends the notes that sound
+#define CONF_BROKEN_TRANSPOSE_OFF 39     // a note-off is matched on the transposed key, so a change leaves notes stuck
+#define CONF_BROKEN_TRANSPOSE_CUT 40     // a change silences the notes that sound
+#define CONF_BROKEN_TRANSPOSE_STATE 41   // the value lands in the instrument's Transpose parameter and params-only's Pitch
+
+#define CONF_BROKEN_RETRIGGER 42 // a second note-on for a held key takes over its voice without striking it (4.4)
+
 #ifndef CONF_BROKEN
 #define CONF_BROKEN CONF_BROKEN_NONE
 #endif
@@ -95,6 +108,7 @@ constexpr bool kAllowed = kBroken == CONF_GOOD_ALLOWED;
 // 3000-frame echo after a Gain edit while active and says so with clap_host_tail.changed (11.3), and the instrument,
 // once it first returns SLEEP, asks for a callback and from it for request_process, and then clicks (11.5).
 constexpr bool kHostPaths = kBroken == CONF_GOOD_HOST_PATHS;
+constexpr bool kTransposes = kBroken >= CONF_GOOD_TRANSPOSE && kBroken <= CONF_BROKEN_TRANSPOSE_STATE;
 
 #if defined(__arm__)
 constexpr bool kUnitBuild = true; // a build for the unit: SPEC 3.1 and 5 name its fixed values
@@ -412,6 +426,7 @@ struct Voice
     int16_t channel = 0;
     int stage = 0; // 1 attack, 2 sustain, 3 release
     double velocity = 0, phase = 0, env = 0;
+    double shift = 0; // the track transpose when the note began (SPEC 4.10)
     uint64_t age = 0;
 };
 
@@ -463,6 +478,9 @@ struct Inst
     int seenNext = 0;
     std::array<bool, kMaxParams> gestureOpen{};
     std::array<double, kMaxParams> mods{}; // PARAM_MOD amounts (audio thread)
+    // SPEC 4.10: the track transpose, set on the audio thread while active, else on the main thread.
+    int32_t transpose = 0;
+    bool transposeUsed = false, transposeFresh = false; // the host calls set_transpose; it did since activate or reset
     int64_t lastSteady = -2;              // -2: no block since activate or reset
     uint32_t lastFrames = 0;
     std::array<float, kMonoLatencyLong> delay{}; // mono fx: `latency` of them used
@@ -701,6 +719,13 @@ void voiceOn(Inst& in, int key, int32_t id, int16_t channel, double velocity)
         for (auto& v : in.voices)
             if (v.active && v.key == key && v.stage == 3)
                 v.stage = 2;
+    if (kBroken == CONF_BROKEN_RETRIGGER)
+        for (auto& v : in.voices)
+            if (v.active && v.key == key && v.stage != 3)
+            {
+                v.id = id;
+                return;
+            }
     Voice* slot = nullptr;
     for (auto& v : in.voices)
         if (! v.active)
@@ -721,6 +746,9 @@ void voiceOn(Inst& in, int key, int32_t id, int16_t channel, double velocity)
     slot->id = id;
     slot->channel = channel;
     slot->velocity = velocity;
+    slot->shift = kBroken == CONF_BROKEN_TRANSPOSE_IGNORED || kBroken == CONF_BROKEN_TRANSPOSE_STATE ? 0 : in.transpose;
+    if (kBroken == CONF_BROKEN_TRANSPOSE_ZERO && in.transposeUsed)
+        slot->shift += 0.01;
     slot->stage = 1;
     slot->env = in.desc->kind == Kind::ParamsOnly ? 1.0 : 0.0;
     if (kAllowed && id >= 0) // the note id may matter for more than its release (SPEC 4.4)
@@ -746,6 +774,8 @@ void voicesRelease(Inst& in, int key, int32_t id, int16_t channel, bool choke)
             match = v.id == id;
         else
             match = key < 0 || (v.key == key && (channel < 0 || v.channel == channel));
+        if (kBroken == CONF_BROKEN_TRANSPOSE_OFF && key >= 0)
+            match = match && v.key + v.shift == key + in.transpose;
         if (! match)
             continue;
         if (choke && kBroken != CONF_BROKEN_CHOKE_RELEASE)
@@ -1079,7 +1109,7 @@ float monoSample(Inst& in, double rate)
     {
         if (! v.active)
             continue;
-        const double f = 440.0 * std::pow(2.0, (v.key + pitch - 69) / 12.0);
+        const double f = 440.0 * std::pow(2.0, (v.key + v.shift + pitch - 69) / 12.0);
         sum += (std::sin(v.phase) + shape * std::sin(3 * v.phase) / 3) * v.env * v.velocity;
         v.phase += kTwoPi * f / rate;
         if (v.phase >= kTwoPi)
@@ -1105,7 +1135,7 @@ void stereoSample(Inst& in, double rate, const TransportRead& t, double beat, fl
     {
         if (! v.active)
             continue;
-        const double f = 440.0 * std::pow(2.0, (v.key + transpose - 69) / 12.0);
+        const double f = 440.0 * std::pow(2.0, (v.key + v.shift + transpose - 69) / 12.0);
         double s = std::sin(v.phase);
         s = (1 - tone) * s + tone * std::tanh(3 * s) + 0.1 * mode * std::sin(2 * v.phase);
         if (kBroken == CONF_BROKEN_RANDOM_STATE) // noise of its own: two instances never sound the same
@@ -1124,6 +1154,8 @@ void stereoSample(Inst& in, double rate, const TransportRead& t, double beat, fl
         }
         else if (v.stage == 3 && (v.env -= releaseStep) <= 0)
             v = {};
+        else if (kBroken == CONF_BROKEN_RETRIGGER && v.stage == 2) // a sound that decays while held shows the strike
+            v.env *= std::exp(-1.0 / (0.3 * rate));
     }
     double trem = 1;
     if (value(in, 6) >= 0.5 && t.playing && t.hasTempo && t.hasBeats)
@@ -1298,6 +1330,12 @@ clap_process_status process(const clap_plugin_t* p, const clap_process_t* pr)
         in.framesSinceRestart - pr->frames_count < kRestartPatience)
         AUDIO_V(in, "3.6", "restart-ignored",
                 "still processing 2 s after request_restart (SPEC 3.6: within about a second)");
+    if (in.transposeUsed && ! in.transposeFresh)
+    {
+        AUDIO_V(in, "4.10", "transpose-not-sent",
+                "process after activate or reset without set_transpose, which this host calls (SPEC 4.10: after each)");
+        in.transposeFresh = true;
+    }
     bool transportEvent = false;
     checkEvents(in, pr, transportEvent);
 
@@ -1595,6 +1633,7 @@ bool pluginActivate(const clap_plugin_t* p, double rate, uint32_t minFrames, uin
     in.restartPending.store(false);
     in.expectLatencyRead = in.desc->kind == Kind::MonoFx;
     in.gestureOpen = {};
+    in.transposeFresh = false;
     in.lastStatus = CLAP_PROCESS_CONTINUE;
     in.activating = false;
     in.active = true;
@@ -1692,6 +1731,7 @@ void pluginReset(const clap_plugin_t* p)
     in.lastSteady = -2;
     in.voices = {};
     in.delay = {};
+    in.transposeFresh = false;
     clearHeld(in);
     in.stoppedHolding = false;
 }
@@ -2599,6 +2639,41 @@ bool v1Knobs(const void* p, uint32_t ids[SIXTEEN_SCREEN_V1_KNOB_COUNT], char tab
 
 const sixteen_plugin_screen_v1_t screenV1 = {v1Open, v1Close, v1Render, v1Touch, v1Turn, v1Push, v1Knobs};
 
+// ---- org.sixteen.transpose/1 (SPEC 4.10) -----------------------------------------------------------------------
+
+void setTranspose(const clap_plugin_t* p, int32_t semitones)
+{
+    auto& in = inst(p);
+    checkLibrary(in, "set_transpose");
+    const bool audio = in.active;
+    if (audio && onMain(in))
+        AUDIO_V(in, "4.10", "transpose-main-active",
+                "set_transpose on the main thread while active (SPEC 4.10, 10.3: audio thread)");
+    if (audio && in.audioDepth.fetch_add(1) != 0)
+        AUDIO_V(in, "4.10", "transpose-concurrent", "set_transpose while process or another audio-thread call ran");
+    if (! audio && ! onMain(in))
+        MAIN_V(in, "4.10", "transpose-off-main-inactive",
+               "set_transpose off the main thread while not active (SPEC 4.10, 10.3: main thread)");
+    in.transpose = semitones;
+    in.transposeUsed = in.transposeFresh = true;
+    if (kBroken == CONF_BROKEN_TRANSPOSE_HELD || kBroken == CONF_BROKEN_TRANSPOSE_CUT)
+        for (auto& v : in.voices)
+        {
+            if (kBroken == CONF_BROKEN_TRANSPOSE_HELD)
+                v.shift = semitones;
+            else if (v.active && v.shift != semitones)
+                v = {};
+        }
+    if (kBroken == CONF_BROKEN_TRANSPOSE_STATE) // Transpose of the instrument, Pitch of params-only
+        in.values[in.desc->kind == Kind::Instrument ? 4 : 1].store(semitones);
+    if (audio)
+        in.audioDepth.fetch_sub(1);
+}
+
+const sixteen_plugin_transpose_t transposeExt = {
+    kBroken == CONF_BROKEN_TRANSPOSE ? 0u : static_cast<uint32_t>(sizeof(sixteen_plugin_transpose_t)),
+    SIXTEEN_TRANSPOSE_VERSION, setTranspose};
+
 // ---- get_extension ---------------------------------------------------------------------------------------------
 
 const void* pluginExtension(const clap_plugin_t* p, const char* id)
@@ -2630,6 +2705,8 @@ const void* pluginExtension(const clap_plugin_t* p, const char* id)
             }};
         return &route;
     }
+    if (kTransposes && instrument && ! std::strcmp(id, SIXTEEN_EXT_TRANSPOSE))
+        return &transposeExt;
     if (! std::strcmp(id, CLAP_EXT_STATE))
         return kind == Kind::ParamsOnly ? nullptr : &stateExt;
     if (! std::strcmp(id, CLAP_EXT_NOTE_PORTS))

@@ -6,6 +6,8 @@
 
 #include "../host/kit_host.h"
 
+#include <sixteen/transpose.h>
+
 #include <cstdint>
 #include <map>
 #include <memory>
@@ -140,12 +142,14 @@ class Instance
     bool processing = false;    // between start_processing and stop_processing (set by the renderer)
     Role role = Role::Other;
     bool liveInput = false; // SPEC 3.9, only the main input alongside instrument notes
+    const sixteen_plugin_transpose_t* transpose = nullptr; // SPEC 4.10, only an instrument's, when it is valid
     std::string id;
 
   private:
     explicit Instance(Session& s) : s_(s) {}
     void readInfos();
     void configureInput();
+    void configureTranspose();
     Session& s_;
     std::unique_ptr<kit::Host> host_;
     const clap_plugin_t* p_ = nullptr;
@@ -168,7 +172,8 @@ enum class Ev
     GestureBegin,
     GestureEnd,
     Play,
-    Stop
+    Stop,
+    Transpose
 };
 
 struct Event
@@ -199,6 +204,8 @@ struct Scenario
     Scenario& choke(double t, int key, int32_t id);
     Scenario& param(double t, clap_id id, double value);
     Scenario& play(double t, bool playing);
+    // The track transpose from t on, for a plug-in that takes it (SPEC 4.10); others hear nothing of it.
+    Scenario& transpose(double t, int semitones);
     Scenario& signal(double from, double to);
 };
 
@@ -240,6 +247,7 @@ struct RenderOptions
     Blocks blocks;
     bool sleep = false;      // stop processing the way SPEC 11 allows
     bool keepActive = false; // leave the instance active afterwards
+    bool transpose = true;   // false: as a host without org.sixteen.transpose/1, which never calls it (SPEC 4.10)
 };
 
 // Activates (if needed), renders the scenario on the audio thread, stops processing, deactivates. The main thread

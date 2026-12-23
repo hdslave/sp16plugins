@@ -8,6 +8,8 @@
 // Mode "good" breaks nothing and expects an empty report: it shows the rest of this host is clean.
 #include "kit_host.h"
 
+#include <sixteen/transpose.h>
+
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -165,6 +167,14 @@ void* cookieOf(Rig::Plugin& pl, clap_id id)
             return info.cookie;
     }
     return nullptr;
+}
+
+// SPEC 4.10: only the conformance plug-in's transpose variant offers it.
+void setTranspose(Rig::Plugin& pl, int32_t semitones)
+{
+    const auto* t = static_cast<const sixteen_plugin_transpose_t*>(pl.p->get_extension(pl.p, SIXTEEN_EXT_TRANSPOSE));
+    if (t)
+        t->set_transpose(pl.p, semitones);
 }
 
 struct Mode
@@ -465,6 +475,36 @@ std::vector<Mode> modes()
                      EventList e;
                      e.param(0, 1, 0.5, cookieOf(pl, 1));
                      params->flush(pl.p, e.clap(), r.out.clap());
+                     pl.p->deactivate(pl.p);
+                 }});
+    m.push_back({"transpose-good", nullptr, nullptr, "set_transpose as SPEC 4.10 asks (the transpose variant)",
+                 [](Rig& r) {
+                     auto& pl = r.create(kInstrument);
+                     setTranspose(pl, 2);
+                     for (int i = 0; i < 2; ++i)
+                     {
+                         pl.p->activate(pl.p, 44100, 1, 64);
+                         r.audio.run([&] { setTranspose(pl, 2); });
+                         r.play(pl, {EventList{}});
+                         pl.p->deactivate(pl.p);
+                     }
+                 }});
+    m.push_back({"transpose-main-active", "4.10", "transpose-main-active",
+                 "set_transpose on the main thread while active (the transpose variant)", [](Rig& r) {
+                     auto& pl = r.create(kInstrument);
+                     pl.p->activate(pl.p, 44100, 1, 64);
+                     setTranspose(pl, 2);
+                     pl.p->deactivate(pl.p);
+                 }});
+    m.push_back({"transpose-not-sent", "4.10", "transpose-not-sent",
+                 "no set_transpose after a second activation (the transpose variant)", [](Rig& r) {
+                     auto& pl = r.create(kInstrument);
+                     pl.p->activate(pl.p, 44100, 1, 64);
+                     r.audio.run([&] { setTranspose(pl, 2); });
+                     r.play(pl, {EventList{}});
+                     pl.p->deactivate(pl.p);
+                     pl.p->activate(pl.p, 44100, 1, 64);
+                     r.play(pl, {EventList{}});
                      pl.p->deactivate(pl.p);
                  }});
     m.push_back({"render-after-close", "9.7", "render-closed", "render after on_close", [](Rig& r) {
