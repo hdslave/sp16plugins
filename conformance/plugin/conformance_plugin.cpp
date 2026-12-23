@@ -456,6 +456,9 @@ struct Inst
     std::atomic<bool> initialized{false};
     std::atomic<std::thread::id> mainThread{};
     std::atomic<int> audioDepth{0};
+    // Where this host makes the instance's audio-thread calls, and a set_transpose on the main thread while active that
+    // only its next audio-thread call can judge (SPEC 4.10, for a host without clap.thread-check).
+    std::atomic<bool> audioOnMain{false}, audioOffMain{false}, transposeOnMain{false};
     bool externalInput = false;
     bool midiOnly = false; // CONF_GOOD_ALLOWED with a host without clap.note-ports
 
@@ -576,6 +579,17 @@ void mainCall(Inst& in, const char* what, const char* section = "10.2")
                what);
 }
 
+void transposeMainActive(Inst& in)
+{
+    AUDIO_V(in, "4.10", "transpose-main-active",
+            "set_transpose on the main thread while active (SPEC 4.10, 10.3: audio thread)");
+}
+
+void audioCallOnMain(Inst& in, const char* what, const char* section = "10.2")
+{
+    AUDIO_W(in, section, "audio-call-on-main", "%s called on the instance's main thread (allowed by CLAP)", what);
+}
+
 // A call CLAP and SPEC 10.2 put on the audio thread. Guards against two audio-thread calls at once.
 class AudioCall
 {
@@ -587,8 +601,12 @@ class AudioCall
         if (! in.initialized.load())
             AUDIO_V(in, "10", "call-before-init", "%s called before plugin->init", what);
         // CLAP lets a host make the main thread the audio thread, so this is a warning, not a violation.
-        if (onMain(in))
-            AUDIO_W(in, section, "audio-call-on-main", "%s called on the instance's main thread (allowed by CLAP)", what);
+        const bool main = onMain(in);
+        (main ? in.audioOnMain : in.audioOffMain).store(true);
+        if (main)
+            audioCallOnMain(in, what, section);
+        if (in.transposeOnMain.exchange(false) && ! main)
+            transposeMainActive(in);
         if (in.threadCheck && ! in.threadCheck->is_audio_thread(in.host))
             AUDIO_V(in, "10", "thread-check-audio",
                     "%s ran where the host's clap.thread-check says it is not an audio thread", what);
@@ -2646,9 +2664,18 @@ void setTranspose(const clap_plugin_t* p, int32_t semitones)
     auto& in = inst(p);
     checkLibrary(in, "set_transpose");
     const bool audio = in.active;
+    // CLAP lets a host make its main thread the audio thread. This host does when its clap.thread-check says so or,
+    // without that, when it makes the instance's audio-thread calls there too; before the first of them, the next one
+    // tells.
     if (audio && onMain(in))
-        AUDIO_V(in, "4.10", "transpose-main-active",
-                "set_transpose on the main thread while active (SPEC 4.10, 10.3: audio thread)");
+    {
+        if (in.threadCheck ? in.threadCheck->is_audio_thread(in.host) : in.audioOnMain.load())
+            audioCallOnMain(in, "set_transpose");
+        else if (in.threadCheck || in.audioOffMain.load())
+            transposeMainActive(in);
+        else
+            in.transposeOnMain.store(true);
+    }
     if (audio && in.audioDepth.fetch_add(1) != 0)
         AUDIO_V(in, "4.10", "transpose-concurrent", "set_transpose while process or another audio-thread call ran");
     if (! audio && ! onMain(in))

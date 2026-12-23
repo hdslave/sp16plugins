@@ -43,7 +43,8 @@ clap_event_transport_t transport(uint32_t flags = CLAP_TRANSPORT_HAS_TEMPO | CLA
 class Rig
 {
   public:
-    explicit Rig(const std::string& path, Host::Offer offer = Host::Offer::All)
+    // oneThread: the host's clap.thread-check calls the main thread its audio thread.
+    explicit Rig(const std::string& path, Host::Offer offer = Host::Offer::All, bool oneThread = false)
     {
         std::string error;
         if (! lib.open(path, error))
@@ -57,7 +58,7 @@ class Rig
             std::exit(2);
         }
         lib.init();
-        host = std::make_unique<Host>(offer, main, audio.id());
+        host = std::make_unique<Host>(offer, main, oneThread ? main : audio.id());
     }
 
     struct Plugin
@@ -186,7 +187,27 @@ struct Mode
     std::function<void(Rig&)> run;
     bool warning = false;             // the report shows it as a warning, not a violation
     Host::Offer offer = Host::Offer::All;
+    bool oneThread = false; // clap.thread-check calls the main thread the audio thread
 };
+
+// SPEC 4.10 on a host that makes every call on one thread, as an offline renderer may.
+void oneThreadTranspose(Rig& r)
+{
+    auto& pl = r.create(kInstrument);
+    setTranspose(pl, 2);
+    const auto t = transport();
+    for (int i = 0; i < 2; ++i)
+    {
+        pl.p->activate(pl.p, 44100, 1, 64);
+        setTranspose(pl, 2);
+        pl.p->start_processing(pl.p);
+        r.processHere(pl, EventList{}, 64, &t);
+        setTranspose(pl, 3);
+        r.processHere(pl, chokeAll(), 64, &t);
+        pl.p->stop_processing(pl.p);
+        pl.p->deactivate(pl.p);
+    }
+}
 
 // A clean session with every plug-in, used by "good" and as the frame around the other modes.
 void cleanSession(Rig& r)
@@ -496,6 +517,33 @@ std::vector<Mode> modes()
                      setTranspose(pl, 2);
                      pl.p->deactivate(pl.p);
                  }});
+    m.push_back({"transpose-one-thread", nullptr, nullptr,
+                 "set_transpose and process on the main thread, which clap.thread-check calls the audio thread",
+                 oneThreadTranspose, false, Host::Offer::All, true});
+    m.push_back({"transpose-one-thread-no-check", nullptr, nullptr,
+                 "the same without clap.thread-check: process on the main thread tells", oneThreadTranspose, false,
+                 Host::Offer::LogAndParams, true});
+    m.push_back({"transpose-main-no-check", "4.10", "transpose-main-active",
+                 "set_transpose on the main thread before process on the audio thread, without clap.thread-check",
+                 [](Rig& r) {
+                     auto& pl = r.create(kInstrument);
+                     pl.p->activate(pl.p, 44100, 1, 64);
+                     setTranspose(pl, 2);
+                     r.play(pl, {EventList{}});
+                     pl.p->deactivate(pl.p);
+                 },
+                 false, Host::Offer::LogAndParams});
+    m.push_back({"transpose-main-later", "4.10", "transpose-main-active",
+                 "set_transpose on the main thread after process on the audio thread, without clap.thread-check",
+                 [](Rig& r) {
+                     auto& pl = r.create(kInstrument);
+                     pl.p->activate(pl.p, 44100, 1, 64);
+                     r.audio.run([&] { setTranspose(pl, 2); });
+                     r.play(pl, {EventList{}});
+                     setTranspose(pl, 3);
+                     pl.p->deactivate(pl.p);
+                 },
+                 false, Host::Offer::LogAndParams});
     m.push_back({"transpose-not-sent", "4.10", "transpose-not-sent",
                  "no set_transpose after a second activation (the transpose variant)", [](Rig& r) {
                      auto& pl = r.create(kInstrument);
@@ -670,7 +718,7 @@ int main(int argc, char** argv)
     if (std::strcmp(argv[2], "--list") == 0)
     {
         for (const auto& m : all)
-            std::printf("%-22s %-5s %s\n", m.name, m.section ? m.section : "-", m.what);
+            std::printf("%-30s %-5s %s\n", m.name, m.section ? m.section : "-", m.what);
         return 0;
     }
     const Mode* mode = nullptr;
@@ -691,7 +739,7 @@ int main(int argc, char** argv)
         return 2;
     }
     {
-        Rig r(argv[1], mode->offer);
+        Rig r(argv[1], mode->offer, mode->oneThread);
         mode->run(r);
         r.destroyAll();
         if (std::strcmp(mode->name, "no-deinit") == 0)

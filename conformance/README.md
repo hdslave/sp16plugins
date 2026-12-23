@@ -282,9 +282,16 @@ the second, and before it when both fall on one frame.
 
 The conformance instrument itself does not offer `org.sixteen.transpose/1`, so a host sends it transposed keys. The
 build also makes `sp16plugins-conformance-broken-transpose.clap`, a variant that offers it and breaks no rule. In it
-the report has a 4.10 violation when the host calls `set_transpose` on the wrong thread or together with `process`,
-or when, having called it once, it processes after an activation or `reset` without a new call. Set the track's
-transpose, play a step, and check in the host's event trace that the key did not move.
+the report has a 4.10 violation when the host calls `set_transpose` on the wrong thread or together with `process`, or
+when, having called it once, it processes after an activation or `reset` without a new call. A host whose main thread
+is its audio thread gets a 10.2 warning for the call instead, as for its other audio-thread calls. The plug-in knows
+such a host by `clap.thread-check` or, without that, by its `process` calls on the main thread.
+
+Set the track's transpose and play a step, then play the same pad live: check in the host's event trace that neither key
+moved. Record the pad and play the pattern back: the step's key is the key of the live note. Then do the same with the
+conformance instrument, which does not offer the extension. The step's key now carries the transpose, and the recorded
+step must play the key that was heard live (SPEC 4.3). Last, change the transpose while a pattern plays, and check that
+each `set_transpose` comes before the first note of the new pitch and after the last of the old one.
 
 ## The self-tests
 
@@ -322,9 +329,10 @@ transpose, play a step, and check in the host's event trace that the key did not
 - `check-plugin-option`, `check-zip-option`, `check-elf-only`: the options of the same names;
 - `bad-host-*`: `sp16plugins-bad-host` breaks one rule per mode, and the plug-in's report must show it (`good`,
   `reset-after-stop` and `off-key-wildcard` break none and must show none; `process-main` and `transport-no-header`
-  must show a warning). `transpose-good`, `transpose-main-active` and `transpose-not-sent` do the same with the
-  `transpose` variant and SPEC 4.10. The good session also sends an edit inside a block and a `PARAM_MOD` to the
-  modulatable parameter, which 6.1 allows. `sp16plugins-bad-host <clap> --list` lists the modes.
+  must show a warning). The `transpose-*` modes do the same with the `transpose` variant and SPEC 4.10;
+  `transpose-good` and the two `transpose-one-thread` modes break nothing. The good session also sends an edit inside
+  a block and a `PARAM_MOD` to the modulatable parameter, which 6.1 allows. `sp16plugins-bad-host <clap> --list` lists
+  the modes.
 
 ## Licence
 

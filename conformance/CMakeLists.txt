@@ -194,6 +194,7 @@ foreach(mode IN LISTS SP16PLUGINS_BAD_HOST_MODES)
   add_test(NAME bad-host-${mode} COMMAND sp16plugins-bad-host $<TARGET_FILE:sp16plugins_conformance> ${mode})
 endforeach()
 # org.sixteen.transpose/1 (SPEC 4.10) is optional: only its variant offers it.
-foreach(mode transpose-good transpose-main-active transpose-not-sent)
+foreach(mode transpose-good transpose-main-active transpose-not-sent transpose-one-thread transpose-one-thread-no-check
+        transpose-main-no-check transpose-main-later)
   add_test(NAME bad-host-${mode} COMMAND sp16plugins-bad-host $<TARGET_FILE:sp16plugins_conformance_broken_transpose> ${mode})
 endforeach()
