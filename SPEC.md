@@ -142,14 +142,21 @@ How the hosts that exist today measure up is in [docs/hosts.md](docs/hosts.md).
 3. **Key and velocity.** Key 60 is the pad or step at its track's pitch 0; each semitone of pitch moves it by one. A
    plug-in MAY stay silent for keys outside its own range. Velocity: 0..1.
    - A step a host stores with a pitch (a recorded key, a scale pad) arrives as a note-on with that pitch's key, the
-     same key the pad sent when it was played live. There is no scale event.
-   - A host's track transpose is part of the key, unless the plug-in offers `org.sixteen.transpose/1` (4.10).
+     same key the pad sent when it was played live, as long as the track's transpose is the same. There is no scale
+     event.
+   - A host's track transpose is part of the key of its steps, unless host and plug-in both use
+     `org.sixteen.transpose/1` (4.10). A host MAY leave it out of live keys (pads, MIDI input). Whichever it does, a
+     recorded step MUST replay the pitch that was heard: a host that leaves the transpose out of live keys subtracts it
+     from the key it stores, because playback adds it again.
    - An instrument with a sequencer of its own MAY use keys for something else (its steps, say) while that sequencer has
      the voice. It MUST then offer a stored setting in which every key plays its own pitch, SHOULD show on its screen
-     which of the two is on, and MUST document the key map.
-   - What a key changes ends with its note: once every note is released or choked (4.5), a plug-in plays as if the key
-     had never been sent. The exceptions are a latch or hold the player has switched on, which lasts until a choke, a
-     `reset` or the player ends it, and a lasting change that the plug-in's screen shows and its state saves.
+     which of the two is on, and MUST document the key map. A plug-in that plays a different sound on each key (4.11),
+     such as a drum machine, needs no such setting.
+   - What a key selects or shifts (a step, a chord, a root, a pattern) ends with its note: once every note is released
+     or choked (4.5), the plug-in is back where it would be if the key had never been sent. The exceptions are a latch
+     or hold the player has switched on, which lasts until a choke, a `reset` or the player ends it, and a lasting
+     change that the plug-in's screen shows and its state saves. This is not about a glide from the last note, a
+     round robin that moves to its next sample, or modulation that runs freely.
    - Hosts commonly send 100/127 or full velocity for a note with no velocity of its own. A plug-in that switches
      behaviour at a velocity (an accent, say) MUST document the threshold and SHOULD let the user set it or turn it off.
 4. **Note ids.** `note_id` is either an id of 0 or more, unique among the plug-in's held notes, which the note's off
@@ -194,10 +201,13 @@ How the hosts that exist today measure up is in [docs/hosts.md](docs/hosts.md).
 10. **Track transpose.** An instrument whose keys pick a chord, a step or a sound, or that plays a sequence of its own,
     SHOULD offer [`org.sixteen.transpose/1`](include/sixteen/transpose.h) through `clap_plugin.get_extension` when a
     transposition makes musical sense for it.
-    - A host that supports it MUST leave its track transpose out of the keys it sends to that plug-in, and call
-      `set_transpose` with the value in semitones: after each activation and `reset`, before the next `process`, and
-      again before the first `process` that a change applies to. It calls it on the thread `params.flush` would use
-      (10.3), never at the same time as `process`.
+    - A host that supports it MUST leave its track transpose out of every key it sends to that plug-in, live keys
+      (pads, MIDI input) included, and MUST store a recorded key exactly as it sent it, neither adding nor subtracting
+      the transpose.
+    - It passes the transpose in semitones with `set_transpose`: after each activation and `reset`, before the next
+      `process`, and again on a change. It calls it on the thread `params.flush` would use (10.3), never at the same
+      time as `process`. The value applies from frame 0 of the next `process`. When the transpose changes inside a
+      block, the host SHOULD split the block there (3.2), so that each note gets the value of its own frame.
     - The plug-in MUST add the value to the pitch of every note, chord or step it starts from then on: sequenced notes,
       live notes and its own sequence alike. Notes already sounding keep their pitch. An off or choke names the key its
       note-on had, so the value never takes part in matching one to its note.
@@ -206,7 +216,7 @@ How the hosts that exist today measure up is in [docs/hosts.md](docs/hosts.md).
     - The value is 0 until the first call. It is not a parameter: the plug-in MUST NOT save it in its state or report it
       as an edit.
     - A host that finds a wrong `version`, a short `struct_size` or a null callback MUST treat the extension as absent.
-      A plug-in without it, or in a host without it, gets transposed keys as in 4.3.
+      A plug-in without it, or in a host without it, gets its keys as in 4.3.
 11. **Drum pads.** A plug-in that plays a different sound on each key SHOULD offer `clap.note-name` with one name for
     each pad's key, listed in pad order with pad 1 first, and SHOULD play its sixteen pads on keys 36 to 51. Pad 1 is
     the bottom left pad; pads count to the right, then up. A host that gives its pads to such a plug-in SHOULD play the
@@ -221,7 +231,8 @@ How the hosts that exist today measure up is in [docs/hosts.md](docs/hosts.md).
 - `CLAP_TRANSPORT_HAS_TEMPO` (`tempo`),
 - `CLAP_TRANSPORT_HAS_BEATS_TIMELINE` (`song_pos_beats`, `bar_start`, `bar_number`),
 - `CLAP_TRANSPORT_HAS_TIME_SIGNATURE` (`tsig_num` / `tsig_denom`, 4/4 on the unit),
-- `CLAP_TRANSPORT_IS_PLAYING` while the sequencer plays.
+- `CLAP_TRANSPORT_IS_PLAYING` while the sequencer plays, except to an instrument whose track has only its steps
+  muted (12.5).
 
 A plug-in MUST read only the fields whose flags are set. When a host sets `CLAP_TRANSPORT_HAS_TEMPO`, it MUST
 provide a finite, positive `tempo` in beats per minute. This applies to both the block's transport and any
@@ -241,16 +252,18 @@ moves, instead of counting from the moment it started to play, so that it stays 
    `clap_param_info`, refreshing it after `params.rescan` or `request_restart`.
 2. **The six encoders.** A host maps the six encoders to the plug-in's `clap.remote-controls` pages: slots 1 to 6 on
    encoders 1 to 6. A host MAY offer slots 7 and 8 with SHIFT. When a plug-in draws its controls on its own screen, the
-   slots of a page SHOULD follow the reading order of the section they belong to (left to right, then down), so that
-   encoder 1 is its first control and the last encoder in use its last. Pages that share controls, such as attack and
-   decay, SHOULD put them on the same encoders. A plug-in SHOULD provide remote-controls pages; a plug-in designed for
-   the unit SHOULD place its controls in slots 1 to 6 and leave slots 7 and 8 as `CLAP_INVALID_ID`, because SHIFT
-   access to slots 7 and 8 is optional. A plug-in with a tabbed custom screen (9.1) SHOULD call
-   `clap_host_remote_controls.suggest_page` each time its screen opens and each time a tab or section is tapped, the
-   first page and the one already shown included, because the host's page may have moved since. It calls
-   `clap_host_remote_controls.changed` when a page's slots change. Without remote-controls pages, a host offers the
-   plug-in's parameters that are automatable, not hidden and not read-only, six per page, in the plug-in's order (a
-   host MAY start a new page where the module path changes).
+   slots of a page SHOULD follow the reading order of the section they belong to, so that encoder 1 is its first control
+   and the last encoder in use its last. Read left to right, then down. Controls stacked in a column or group of their
+   own are read top to bottom before the group to their right; an even grid is one group, read row by row. Pages that
+   share controls, such as attack and decay, SHOULD put them on the same encoders; where that conflicts with the reading
+   order, the shared encoders win. A plug-in SHOULD provide remote-controls pages; a plug-in designed for the unit
+   SHOULD place its controls in slots 1 to 6 and leave slots 7 and 8 as `CLAP_INVALID_ID`, because SHIFT access to slots
+   7 and 8 is optional. A plug-in with a tabbed custom screen (9.1) SHOULD call `clap_host_remote_controls.suggest_page`
+   each time its screen opens and each time a tab or section is tapped, the first page and the one already shown
+   included, because the host's page may have moved since. A host SHOULD put the suggested page on its encoders each
+   time, also when it is the page suggested last. The plug-in calls `clap_host_remote_controls.changed` when a page's
+   slots change. Without remote-controls pages, a host offers the plug-in's parameters that are automatable, not hidden
+   and not read-only, six per page, in the plug-in's order (a host MAY start a new page where the module path changes).
 3. **Version 1 knob banks.** When a host shows a plug-in through `org.sixteen.screen/1` (9.3), and the plug-in's
    `knobs()` returns true, its six ids are what the encoders control and its tab name names the page.
 4. A host SHOULD wrap encoder turns in parameter gestures (`CLAP_EVENT_PARAM_GESTURE_BEGIN` / `END`). Whenever a host
@@ -260,11 +273,13 @@ moves, instead of counting from the moment it started to play, so that it stays 
    project, in `params-v1:` and in presets. A plug-in SHOULD NOT use a parameter as a momentary trigger (a value that
    springs back by itself); a trigger is a note, or a parameter whose value the plug-in keeps.
 7. **Edits from the plug-in.** A plug-in that changes a parameter itself (from its screen, its own controls or its
-   logic) reports it in its output events as `CLAP_EVENT_PARAM_VALUE`, wrapped in `PARAM_GESTURE_BEGIN` / `END` for
-   a drag, for parameters it declares and with values within their range. A host shows the new value, marks the
-   plug-in's state unsaved, and treats it like its own edit (whether it has undo or records motion is the host's
-   choice). When the plug-in calls `request_flush`, the host calls `flush` (10.3) or `process` soon after, so it can
-   send them.
+   logic) reports it in its output events as `CLAP_EVENT_PARAM_VALUE`, for parameters it declares and with values
+   within their range. Every edit the player makes on the plug-in's screen SHOULD be wrapped in `PARAM_GESTURE_BEGIN` /
+   `END`: a drag for as long as the finger is down, a tap or a step of the selector as `BEGIN`, value and `END` at once.
+   Values outside a gesture are for changes the player did not make. A host shows the new value, marks the plug-in's
+   state unsaved, and treats it like its own edit (whether it has undo or records motion is the host's choice; for a
+   parameter it is automating, see "No echo" below). When the plug-in calls `request_flush`, the host calls `flush`
+   (10.3) or `process` soon after, so it can send them.
    - If `try_push` returns false, the plug-in MUST retry the undelivered reports in order on a later `process`
      or `flush`, using offsets valid for that call. Send each accepted event only once. A gesture `BEGIN` the
      host accepted still needs an `END` if any values inside it were refused or superseded.
@@ -286,7 +301,7 @@ moves, instead of counting from the moment it started to play, so that it stays 
      `BEGIN` and an `END` for each. The `BEGIN` SHOULD come when the finger goes down, before the first value. The `END`
      follows when the finger lifts, the page closes or a load replaces the values.
    - **No echo.** A plug-in SHOULD NOT report back a value it received from the host. A host that is automating a
-     parameter SHOULD ignore a value reported for it outside a gesture.
+     parameter SHOULD ignore a value reported for it outside a gesture, since that is not the player's edit.
 8. **Automation is temporary.** When automation or a step lock of a parameter stops, the host MUST send the parameter's
    own value again, the one the player or a preset last set. When modulation stops, it sends an amount of 0. The state
    it saves MUST hold the parameter's own value, not the automated one: a host can load the plug-in's state into a
@@ -474,6 +489,8 @@ of the block is at most 1e-6 in magnitude.
    is then heard again. If the host stops calling `process` while the track is muted, 4.6, 10.2 and 11 apply.
 5. A host MAY offer a mute that withholds only its own sequencer steps and leaves the track audible. While it is on, the
    host SHOULD give the track's instrument a stopped transport, so that its own sequence stops with the host's steps.
+   The sequencer has not stopped, so the host sends no wildcard release for it (4.5): the notes of steps end at their
+   own length (4.7), and notes the player holds go on.
 
 ## 13. Versions of this standard
 
