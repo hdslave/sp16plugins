@@ -2,6 +2,31 @@
 
 ## 0.2 (unreleased)
 
+- Added optional `org.sixteen.transpose/1` (SPEC 4.10, `include/sixteen/transpose.h`): a host passes its track
+  transpose to an instrument whose keys pick a chord, a step or a sound, or that plays a sequence of its own, instead of
+  adding it to the keys. Plug-ins and hosts without it work as before.
+- Notes: what keys mean for an instrument with its own sequencer, and that a key's change ends with its note (SPEC
+  4.3). A second note-on for a held key should strike again (4.4). Every note a host starts ends, and an off comes no
+  later than the on of the note it meets (4.7). Drum pads are named through `clap.note-name` and sit on keys 36 to 51
+  (4.11). A sequence of the plug-in's own takes its place from `song_pos_beats` (5).
+- Parameters: the slots of a page follow the reading order of the plug-in's screen, and `suggest_page` is called each
+  time the screen opens or a tab is tapped (SPEC 6.2). Recording and playing motion, one gesture for each parameter of
+  a drag, and no echo of host values (6.7). Automation is temporary: the parameter's own value comes back and is the
+  one saved (6.8). Continuous parameters move without clicks (6.9).
+- Files: `Samples/` holds the player's audio files, a plug-in's file may be renamed once to match a new public name,
+  installers may remove replaced files, and the release ZIP is named `<File>-<version>-SP-16.zip` (SPEC 1.5, 2.3 to 2.5,
+  2.8, 2.9). States that name a file load without it (7.5).
+- Screen and cost: a tap tolerates about 25 pixels of drift (SPEC 9.9). A plug-in should fit the audio period with
+  every bundled preset at full polyphony, and a lower-cost mode is off by default (10.8).
+- Track mute is told apart from BYPASS: the host silences the output and sends no event (SPEC 12.3 to 12.5). A value
+  sent by automation or a step lock wakes a sleeping plug-in (11.5).
+- The checker tests `org.sixteen.transpose/1`, warns when a plug-in ignores a second note-on for a held key, and refuses
+  a release ZIP that writes under `Samples/` by name. The conformance plug-in has a `transpose` variant that reports a
+  host's calls on the wrong thread or missing after an activation. Host authors get two more test sessions: that a
+  step's note ends, and that a transposed track keeps its keys.
+- The guides cover the same ground with code: track transpose, keys that select steps, drum pads, encoder pages that
+  follow the screen, gestures of an XY pad, taps, states that name files, and measuring every bundled preset.
+
 - Added optional `org.sixteen.audio-input/1` (SPEC 3.9) for live audio and notes on the same instrument.
   Existing instruments retain silent inputs. The checker exercises live audio with note events and split blocks.
 
