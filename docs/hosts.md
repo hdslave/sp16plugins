@@ -72,25 +72,29 @@ or lift one pad while the others keep rolling. DriftOS handles the
 [rate zones, targets and HOLD](https://github.com/hdslave/DriftOS/blob/b7a419b8b5700136f8aabdd84d8534d232e061ae/README.md#L449-L457).
 The instrument receives [ordinary timed notes](notes.md#host-generated-rolls) on its existing note port (SPEC 4).
 
-**Notes, mutes and motion.** At [`0afac681`](https://github.com/hdslave/DriftOS/commit/0afac6818aab5be2aeeb3b83c8e6f2d3c6a2d07f)
-(December 22, 2026), the revision this paragraph describes:
+**Notes, mutes and motion.** At [`7e69a32a`](https://github.com/hdslave/DriftOS/commit/7e69a32aebe421d6654023e8dd1f2cbf9ee842a2)
+(December 23, 2026), the revision this paragraph describes:
 
-- The track's TRANSPOSE is added to the key of sequencer steps and retriggers. Keys from pads and MIDI arrive without
-  it, and a recorded one is stored less the TRANSPOSE, so that its step replays the pitch that was heard (SPEC 4.3).
-  The host does not look for `org.sixteen.transpose/1`.
-  [Note router](https://github.com/hdslave/DriftOS/blob/0afac6818aab5be2aeeb3b83c8e6f2d3c6a2d07f/src/engine/notes/NoteRouter.cpp#L719-L724) ·
-  [Recorded key](https://github.com/hdslave/DriftOS/blob/0afac6818aab5be2aeeb3b83c8e6f2d3c6a2d07f/src/domain/Recorder.cpp#L221-L225)
+- An instrument that offers `org.sixteen.transpose/1` gets the track's TRANSPOSE through it, and every key without it,
+  live ones and recorded steps included (SPEC 4.10). For any other plug-in TRANSPOSE is added to the key of sequencer
+  steps and retriggers. Keys from pads and MIDI arrive without it, and a recorded one is stored less the TRANSPOSE, so
+  that its step replays the pitch that was heard.
+  [Extension check](https://github.com/hdslave/DriftOS/blob/7e69a32aebe421d6654023e8dd1f2cbf9ee842a2/src/plugin/clap/Instance.cpp#L262-L269) ·
+  [Recorded key](https://github.com/hdslave/DriftOS/blob/7e69a32aebe421d6654023e8dd1f2cbf9ee842a2/src/domain/NoteSteps.cpp#L78-L81)
+- A plug-in can ask for the BROWSE page through `org.sixteen.sample-menu-host/1` while its own page is open. The files
+  it cannot read are grey, and a refusal's reason shows on the page.
+  [Sample menu](https://github.com/hdslave/DriftOS/blob/7e69a32aebe421d6654023e8dd1f2cbf9ee842a2/src/plugin/clap/SampleMenu.cpp#L49-L60)
 - It does not read `clap.note-name`. It sets a drum map from key 36 for one drum plug-in that it knows by its id, when
-  the player chooses it on a track without a plug-in and with an untouched scale.
-  [Drum map](https://github.com/hdslave/DriftOS/blob/0afac6818aab5be2aeeb3b83c8e6f2d3c6a2d07f/src/domain/PluginState.cpp#L175-L189)
-- A track switched to a plug-in while the sequencer plays gives its steps note-offs from the next step on.
-  [Fix](https://github.com/hdslave/DriftOS/commit/a99bbc5fbaab200a0f9d4759a2998826e30f26b7)
-- MUTE MODE chooses between STOP SOUND, which silences the track's output, and STOP STEPS, which withholds only the
-  sequencer's steps, so a drone or a plug-in's own sequence goes on. The transport the plug-in sees runs on in both.
-  [Mute gates](https://github.com/hdslave/DriftOS/blob/0afac6818aab5be2aeeb3b83c8e6f2d3c6a2d07f/src/engine/mix/Mixer.cpp#L287-L316)
-- MOTION RECORD covers the host's own track and insert FX controls. Parameters of a plug-in are not recorded, whether
-  they move from the encoders or from the plug-in's screen.
-  [What records](https://github.com/hdslave/DriftOS/blob/0afac6818aab5be2aeeb3b83c8e6f2d3c6a2d07f/src/domain/Recorder.cpp#L391-L430)
+  the player chooses it on a track with an untouched scale.
+- A step key pressed after a SCALE pad, or held while one is hit, stores the pitch REC stores for that pad.
+  [Pitches on steps](https://github.com/hdslave/DriftOS/blob/7e69a32aebe421d6654023e8dd1f2cbf9ee842a2/src/domain/StepEdits.cpp#L740-L752)
+- The last step before a new note ends no later than that note begins, and its note-off comes first in the block. A
+  track switched to a plug-in while the sequencer plays gives its steps note-offs from the next step on.
+- MUTE MODE chooses between STOP SOUND, which silences the track's output, and STOP STEPS, which withholds the
+  sequencer's steps. In STOP STEPS a muted plug-in also sees a stopped transport, so a sequence of its own stops too.
+- MOTION RECORD writes a lane for each parameter of the track's instrument and rack effects that the player moves, from
+  the plug-in's screen, the encoders, HOME or a mapped MIDI control, and plays it back as parameter events. From a
+  plug-in's own screen this needs its gestures and reported values (SPEC 6.7). Plug-ins in SEND and MASTER do not record.
 
 ## EMBER16
 
