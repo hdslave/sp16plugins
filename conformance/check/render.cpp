@@ -494,6 +494,20 @@ double Instance::value(clap_id id) const
     return v;
 }
 
+std::vector<int> Instance::namedKeys() const
+{
+    std::vector<int> keys;
+    const auto* ext = this->ext<clap_plugin_note_name_t>(CLAP_EXT_NOTE_NAME);
+    const uint32_t n = ext && ext->count && ext->get ? std::min(ext->count(p_), 1024u) : 0;
+    for (uint32_t i = 0; i < n; ++i)
+    {
+        clap_note_name_t name{};
+        if (ext->get(p_, i, &name) && name.key >= 0 && name.key <= 127) // key -1 names no pad
+            keys.push_back(name.key);
+    }
+    return keys;
+}
+
 bool Instance::flushParams(const std::vector<std::pair<clap_id, double>>& values)
 {
     const auto* ext = this->ext<clap_plugin_params_t>(CLAP_EXT_PARAMS);
@@ -550,6 +564,11 @@ Scenario& Scenario::play(double t, bool p)
 Scenario& Scenario::transpose(double t, int semitones)
 {
     events.push_back({frames(t), Ev::Transpose, -1, -1, static_cast<double>(semitones)});
+    return *this;
+}
+Scenario& Scenario::split(double t)
+{
+    events.push_back({frames(t), Ev::Split});
     return *this;
 }
 Scenario& Scenario::signal(double from, double to)
@@ -660,8 +679,11 @@ class Renderer
         std::stable_sort(events_.begin(), events_.end(), [](const Event& x, const Event& y) { return x.frame < y.frame; });
         // The transport changes at a block start (SPEC 5: it describes frame 0), and so does the track transpose (4.10).
         for (const auto& e : events_)
-            if (e.type == Ev::Play || e.type == Ev::Stop || e.type == Ev::Transpose)
+        {
+            const bool change = e.type == Ev::Play || e.type == Ev::Stop || e.type == Ev::Transpose;
+            if (change || e.type == Ev::Split)
                 boundaries_.insert(e.frame);
+        }
         playing_ = sc.playing;
     }
 
@@ -795,6 +817,8 @@ void Renderer::block(uint64_t until)
         case Ev::Transpose:
             transpose_ = static_cast<int32_t>(e.value);
             transposeDue_ = true;
+            break;
+        case Ev::Split:
             break;
         case Ev::GestureBegin:
         case Ev::GestureEnd:

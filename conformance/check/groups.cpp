@@ -991,22 +991,55 @@ void groupBlocks(Session& s, const std::string& id)
 
 namespace
 {
+// Another key for a roll or a chord, n semitones from `key`.
+int away(int key, int n)
+{
+    return key + n <= 127 ? key + n : key - n;
+}
+
+// The key whose notes are judged when key 60 is silent: the first of the plug-in's named pads that sounds (SPEC 4.11),
+// else 36, where the pads begin, else still 60.
+int padKey(Session& s, const std::string& id, bool clap, double thr)
+{
+    auto in = make(s, id);
+    if (! in)
+        return 60;
+    auto keys = in->namedKeys();
+    in.reset();
+    keys.resize(std::min<std::size_t>(keys.size(), 16));
+    keys.push_back(36);
+    for (const int key : keys)
+    {
+        Scenario one;
+        one.playing = false;
+        one.length = frames(1.1);
+        one.on(0.05, key, clap ? 1 : -1).off(1.05, key, clap ? 1 : -1);
+        Audio a;
+        if (! renderFresh(s, id, one, {}, a, "4.4"))
+            return 60;
+        if (peak(a) > thr)
+            return key;
+    }
+    return 60;
+}
+
 // A host-generated roll at 120 bpm. Release each strike before its same-frame replacement. One key stops early.
-void checkRoll(Session& s, const std::string& id, bool clap, double thr, double slack)
+void checkRoll(Session& s, const std::string& id, bool clap, int key, double thr, double slack)
 {
     Scenario roll;
     roll.playing = false;
     const auto note = [clap](int n) { return clap ? n : -1; };
+    const int other = away(key, 4);
     double t = 0.05;
-    roll.on(t, 60, note(1)).on(t, 64, note(2), 0.6);
+    roll.on(t, key, note(1)).on(t, other, note(2), 0.6);
     t += 0.125; // 1/16
-    roll.off(t, 60, note(1)).off(t, 64, note(2)).on(t, 60, note(3)).on(t, 64, note(4), 0.6);
+    roll.off(t, key, note(1)).off(t, other, note(2)).on(t, key, note(3)).on(t, other, note(4), 0.6);
     t += 1.0 / 12; // 1/16 triplet
-    roll.off(t, 60, note(3)).off(t, 64, note(4)).on(t, 60, note(5));
+    roll.off(t, key, note(3)).off(t, other, note(4)).on(t, key, note(5));
     t += 0.03125; // 1/64
-    roll.off(t, 60, note(5)).on(t, 60, note(6));
+    roll.off(t, key, note(5)).on(t, key, note(6));
     t += 0.03125;
-    roll.off(t, 60, note(6));
+    roll.off(t, key, note(6));
     roll.length = frames(t + slack + 1.0);
 
     Audio a;
@@ -1048,15 +1081,15 @@ double differs(Session& s, const std::string& id, const Scenario& sc, const Audi
 // SPEC 4.4: a second note-on for a held key is a new note, which a monophonic plug-in strikes again. A polyphonic one
 // adds a voice, so its output always changes. Where nothing changes, the missing strike is a warning, but only for a
 // sound that decays while held: a strike of a steady sound with no attack to speak of cannot be told from none.
-void checkRetrigger(Session& s, const std::string& id, bool clap, double thr)
+void checkRetrigger(Session& s, const std::string& id, bool clap, int key, double thr)
 {
     const auto note = [clap](int n) { return clap ? n : -1; };
     Scenario once;
     once.playing = false;
     once.length = frames(1.1);
-    once.on(0.05, 60, note(1)).off(1.0, 60, note(1));
+    once.on(0.05, key, note(1)).off(1.0, key, note(1));
     Scenario twice = once;
-    twice.on(0.55, 60, note(2)).off(1.0, 60, note(2));
+    twice.on(0.55, key, note(2)).off(1.0, key, note(2));
     Audio a, b;
     if (! renderFresh(s, id, once, {}, a, "4.4") || ! renderFresh(s, id, twice, {}, b, "4.4"))
         return;
@@ -1080,16 +1113,61 @@ void checkRetrigger(Session& s, const std::string& id, bool clap, double thr)
             what + " changes nothing (SPEC 4.4: it is a new note, which SHOULD strike again even in a monophonic plug-in)");
 }
 
+// Whether a sound has a pitch: some lag up to 46 ms, past the first zero of its autocorrelation, brings the wave back.
+// Noise never comes back.
+bool pitched(const Audio& a, double thr)
+{
+    constexpr std::size_t kWindow = 2048;
+    std::size_t from = 0;
+    while (from < a.l.size() && std::max(std::fabs(a.l[from]), std::fabs(a.r[from])) <= thr)
+        ++from;
+    if (from + 2 * kWindow > a.l.size())
+        return true; // too little of it to tell
+    std::vector<double> x(2 * kWindow);
+    const auto take = [&](const std::vector<float>& side) {
+        double mean = 0, energy = 0;
+        for (std::size_t i = 0; i < x.size(); ++i)
+            mean += side[from + i] / static_cast<double>(x.size());
+        for (std::size_t i = 0; i < x.size(); ++i)
+        {
+            x[i] = side[from + i] - mean;
+            energy += x[i] * x[i];
+        }
+        return energy;
+    };
+    const double right = take(a.r);
+    if (take(a.l) < right) // the louder side
+        take(a.r);
+    double first = 0;
+    for (std::size_t i = 0; i < kWindow; ++i)
+        first += x[i] * x[i];
+    double later = first;
+    bool crossed = false;
+    for (std::size_t lag = 1; lag <= kWindow; ++lag)
+    {
+        double sum = 0;
+        for (std::size_t i = 0; i < kWindow; ++i)
+            sum += x[i] * x[i + lag];
+        later += x[lag + kWindow - 1] * x[lag + kWindow - 1] - x[lag - 1] * x[lag - 1];
+        crossed = crossed || sum <= 0;
+        if (crossed && later > 1e-3 * first && sum > 0.6 * std::sqrt(first * later))
+            return true;
+    }
+    return false;
+}
+
 // SPEC 4.10, for an instrument that takes the host's track transpose itself. The transport is stopped, so what the
-// value does to the plug-in's own sequence is not checked.
-void checkTranspose(Session& s, const std::string& id, bool clap, double thr, bool quiet, double slack)
+// value does to the plug-in's own sequence is not checked. A host changes the value between two blocks, so each render
+// with a change is compared with one that splits its block at the same frame: a plug-in that does some work once per
+// block (SPEC 3.2 judges that) must not pass for one that follows the value, or for one that bends a sounding note.
+void checkTranspose(Session& s, const std::string& id, bool clap, int key, double thr, bool quiet, double slack)
 {
     s.out.stage("4.10");
     const auto note = [clap](int n) { return clap ? n : -1; };
     Scenario one;
     one.playing = false;
     one.length = frames(1.5);
-    one.on(0.05, 60, note(1)).off(1.05, 60, note(1));
+    one.on(0.05, key, note(1)).off(1.05, key, note(1));
     const uint64_t off = frames(1.05);
 
     // The value 0, also set on the main thread while inactive (10.3), against a host that never calls.
@@ -1113,43 +1191,97 @@ void checkTranspose(Session& s, const std::string& id, bool clap, double thr, bo
         add(s, Status::Fail, "4.10", id,
             "set_transpose(0) changes the sound: " + diffText(compare(none, zero)) + " (it must match bit for bit)");
 
+    // A fifth up, or a fourth down where that changes nothing. Not an octave: an instrument may bring a pitch back into
+    // its range by octaves, or play the highest one it has.
+    const int fifth = 7, fourth = -5;
+
+    // The value is not saved: the bytes of clap.state, or without it the parameter values a host saves (7.2). This
+    // needs no sound.
+    const auto saved = [&](int semitones, std::vector<uint8_t>& bytes) {
+        Scenario sc = one;
+        if (semitones != 0)
+            sc.transpose(0.02, semitones);
+        auto in = make(s, id);
+        if (! in || render(*in, sc).error)
+            return false;
+        if (in->ext<clap_plugin_state_t>(CLAP_EXT_STATE))
+            return saveState(*in, bytes);
+        for (const auto& p : in->params())
+            if (! (p.info.flags & CLAP_PARAM_IS_READONLY))
+            {
+                const auto* v = reinterpret_cast<const uint8_t*>(&p.value);
+                bytes.insert(bytes.end(), v, v + sizeof p.value);
+            }
+        return true;
+    };
+    std::vector<uint8_t> plain, again, after;
+    if (! saved(0, plain) || ! saved(0, again) || ! saved(fifth, after))
+        add(s, Status::Fail, "4.10", id, "the state could not be saved after a render with set_transpose");
+    else if (plain != again)
+        add(s, Status::Skip, "4.10", id,
+            "two saves after the same render differ, so whether the value is saved is not judged");
+    else
+        add(s, plain == after ? Status::Pass : Status::Fail, "4.10", id,
+            fmt("set_transpose(%d) ", fifth) +
+                (plain == after ? "leaves the saved state the same bytes: the value is not saved"
+                                : "changes the saved state (the value is the host's, never saved)"));
+
     if (peak(zero, 0, off) <= thr)
     {
         add(s, Status::Skip, "4.10", id, "a single note is silent, so what a transpose does to it is not judged");
         return;
     }
-    const double least = differs(s, id, one, zero, "4.10");
 
-    // An octave up before the note.
-    Scenario up = one;
-    up.transpose(0.02, 12);
-    Audio shifted;
-    if (renderFresh(s, id, up, {}, shifted, "4.10"))
+    // The next note.
+    Scenario ref = one;
+    ref.split(0.02);
+    Audio base;
+    if (! renderFresh(s, id, ref, {}, base, "4.10"))
+        return;
+    const double least = differs(s, id, ref, base, "4.10");
+    int semitones = fifth;
+    Diff d;
+    for (const int v : {fifth, fourth})
     {
-        const Diff d = compare(zero, shifted);
+        Scenario up = one;
+        up.transpose(0.02, v);
+        Audio shifted;
+        if (! renderFresh(s, id, up, {}, shifted, "4.10"))
+            return;
+        d = compare(base, shifted);
         if (d.maxAbs > std::fabs(least))
-            add(s, Status::Pass, "4.10", id, "set_transpose(12) changes the next note: " + diffText(d));
-        else if (least < 0)
-            add(s, Status::Skip, "4.10", id, "two fresh instances differ as much as with set_transpose(12): not judged");
-        else
-            add(s, Status::Fail, "4.10", id,
-                "set_transpose(12) does not change the next note: " + diffText(d) + " (the value adds to its pitch)");
+        {
+            semitones = v;
+            break;
+        }
     }
+    const std::string both = fmt("set_transpose(%d) and set_transpose(%d)", fifth, fourth);
+    if (d.maxAbs > std::fabs(least))
+        add(s, Status::Pass, "4.10", id, fmt("set_transpose(%d) changes the next note: ", semitones) + diffText(d));
+    else if (least < 0)
+        add(s, Status::Skip, "4.10", id, "two fresh instances differ as much as with " + both + ": not judged");
+    else if (! pitched(base, thr))
+        add(s, Status::Warn, "4.10", id,
+            both + " do not change the next note, but it has no clear pitch, so the value may have nothing to move");
+    else
+        add(s, Status::Fail, "4.10", id,
+            both + " do not change the next note: " + diffText(d) + " (the value adds to its pitch)");
 
-    // An octave up while the note sounds: it goes on at its own pitch, and its off, which names the key of its note-on,
+    // A change while the note sounds: it goes on at its own pitch, and its off, which names the key of its note-on,
     // still ends it. In CLAP by its id, and in both dialects by its key.
     for (const int32_t n : {note(1), int32_t{-1}})
     {
         Scenario held;
         held.playing = false;
         held.length = frames(1.05 + slack + 1.0);
-        held.on(0.05, 60, n).off(1.05, 60, n);
+        held.on(0.05, key, n).off(1.05, key, n);
         Scenario moved = held;
-        moved.transpose(0.5, 12);
+        held.split(0.5);
+        moved.transpose(0.5, semitones);
         Audio h, m;
         if (! renderFresh(s, id, held, {}, h, "4.10") || ! renderFresh(s, id, moved, {}, m, "4.10"))
             return;
-        const std::string what = std::string("set_transpose(12) while a note sounds") +
+        const std::string what = fmt("set_transpose(%d) while a note sounds", semitones) +
                                  (clap ? n >= 0 ? " (released by id)" : " (released by key)" : " (MIDI)");
         bool ok = true;
         if (peak(h, frames(0.95), off) > thr && peak(m, frames(0.95), off) <= thr)
@@ -1172,31 +1304,6 @@ void checkTranspose(Session& s, const std::string& id, bool clap, double thr, bo
         if (! clap)
             break;
     }
-
-    // The value is not saved: the bytes of clap.state, or without it the parameter values a host saves (7.2).
-    const auto saved = [&](const Scenario& sc, std::vector<uint8_t>& bytes) {
-        auto in = make(s, id);
-        if (! in || render(*in, sc).error)
-            return false;
-        if (in->ext<clap_plugin_state_t>(CLAP_EXT_STATE))
-            return saveState(*in, bytes);
-        for (const auto& p : in->params())
-            if (! (p.info.flags & CLAP_PARAM_IS_READONLY))
-            {
-                const auto* v = reinterpret_cast<const uint8_t*>(&p.value);
-                bytes.insert(bytes.end(), v, v + sizeof p.value);
-            }
-        return true;
-    };
-    std::vector<uint8_t> plain, again, after;
-    if (! saved(one, plain) || ! saved(one, again) || ! saved(up, after))
-        add(s, Status::Fail, "4.10", id, "the state could not be saved after a render with set_transpose");
-    else if (plain != again)
-        add(s, Status::Skip, "4.10", id, "two saves after the same render differ, so whether the value is saved is not judged");
-    else
-        add(s, plain == after ? Status::Pass : Status::Fail, "4.10", id,
-            plain == after ? "the state after set_transpose(12) is the same bytes: the value is not saved"
-                           : "set_transpose(12) changes the saved state (the value is the host's, never saved)");
 }
 } // namespace
 
@@ -1234,14 +1341,27 @@ void groupNotes(Session& s, const std::string& id)
     const double thr = std::max(1e-4, 4 * idlePeak);
 
     s.out.stage("4.4");
-    Scenario one;
-    one.playing = false;
-    one.length = frames(11.05);
-    one.on(0.05, 60, clap ? 1 : -1).off(1.05, 60, clap ? 1 : -1);
-    Audio a;
-    if (! renderFresh(s, id, one, {}, a, "4.4"))
-        return;
     const uint64_t off1 = frames(1.05);
+    Scenario one;
+    Audio a;
+    const auto single = [&](int k) {
+        one = {};
+        one.playing = false;
+        one.length = frames(11.05);
+        one.on(0.05, k, clap ? 1 : -1).off(1.05, k, clap ? 1 : -1);
+        return renderFresh(s, id, one, {}, a, "4.4");
+    };
+    if (! single(60))
+        return;
+    // Key 60 is the track's pitch 0 (SPEC 4.3), but drum pads sit on keys 36 to 51 (4.11).
+    const int key = peak(a) > thr ? 60 : padKey(s, id, clap, thr);
+    if (key != 60)
+    {
+        add(s, Status::Info, "4", id, fmt("key 60 is silent%s: the checks of notes play key %d", dialect, key));
+        if (! single(key))
+            return;
+    }
+    const int key2 = away(key, 4), key3 = away(key, 7);
     const bool sustains = peak(a, frames(0.95), off1) > thr;
     const uint64_t q = quietFrom(a, thr, off1);
     const bool quiet = quietBeforeEnd(a, q);
@@ -1269,7 +1389,7 @@ void groupNotes(Session& s, const std::string& id)
         // more than the release, so the time to quiet is compared, not the samples).
         Scenario b = one;
         b.events.clear();
-        b.on(0.05, 60, -1).off(1.05, 60, -1);
+        b.on(0.05, key, -1).off(1.05, key, -1);
         Audio bb;
         if (renderFresh(s, id, b, {}, bb, "4.4"))
         {
@@ -1288,7 +1408,7 @@ void groupNotes(Session& s, const std::string& id)
         Scenario two;
         two.playing = false;
         two.length = frames(off11 + slack + 1.0);
-        two.on(0.05, 60, 10).on(0.30, 60, 11).off(0.80, 60, 10).off(off11, 60, 11);
+        two.on(0.05, key, 10).on(0.30, key, 11).off(0.80, key, 10).off(off11, key, 11);
         Audio t;
         if (renderFresh(s, id, two, {}, t, "4.4"))
         {
@@ -1318,7 +1438,7 @@ void groupNotes(Session& s, const std::string& id)
         Scenario two;
         two.playing = false;
         two.length = frames(off2 + slack + 1.0);
-        two.on(0.05, 60, -1).on(0.30, 60, -1).off(0.80, 60, -1).off(off2, 60, -1);
+        two.on(0.05, key, -1).on(0.30, key, -1).off(0.80, key, -1).off(off2, key, -1);
         Audio t;
         if (renderFresh(s, id, two, {}, t, "4.4"))
         {
@@ -1338,20 +1458,20 @@ void groupNotes(Session& s, const std::string& id)
     }
 
     if (quiet)
-        checkRoll(s, id, clap, thr, slack);
-    checkRetrigger(s, id, clap, thr);
+        checkRoll(s, id, clap, key, thr, slack);
+    checkRetrigger(s, id, clap, key, thr);
     if (transposes)
-        checkTranspose(s, id, clap, thr, quiet, slack);
+        checkTranspose(s, id, clap, key, thr, quiet, slack);
 
     // 4.5: all-notes-off and the wildcard choke.
     s.out.stage("4.5");
     Scenario chord;
     chord.playing = false;
     chord.length = frames(0.8 + slack + 1.0);
-    chord.on(0.05, 60, clap ? 1 : -1).on(0.10, 64, clap ? 2 : -1).on(0.15, 67, -1);
+    chord.on(0.05, key, clap ? 1 : -1).on(0.10, key2, clap ? 2 : -1).on(0.15, key3, -1);
     Scenario wild = chord, each = chord, choke = chord;
     wild.off(0.8, -1, -1);
-    each.off(0.8, 60, clap ? 1 : -1).off(0.8, 64, clap ? 2 : -1).off(0.8, 67, -1);
+    each.off(0.8, key, clap ? 1 : -1).off(0.8, key2, clap ? 2 : -1).off(0.8, key3, -1);
     choke.choke(0.8, -1, -1);
     Audio w, e, c;
     const uint64_t at = frames(0.8);
@@ -1412,28 +1532,28 @@ void groupNotes(Session& s, const std::string& id)
         Scenario ch, rel;
         ch.playing = rel.playing = false;
         ch.length = rel.length = frames(0.5 + slack + 1.0);
-        ch.on(0.05, 60, 5).choke(0.5, 60, 5);
-        rel.on(0.05, 60, 5).off(0.5, 60, 5);
+        ch.on(0.05, key, 5).choke(0.5, key, 5);
+        rel.on(0.05, key, 5).off(0.5, key, 5);
         Audio cc, rr;
         if (renderFresh(s, id, ch, {}, cc, "4.4") && renderFresh(s, id, rel, {}, rr, "4.4"))
             judgeChoke(cc, rr, 0.5, "4.4", "a NOTE_CHOKE with the note's id");
     }
 
     // 4.3: the edges of the key range at full velocity, and (CLAP) a note of velocity 0. Every key is a pitch
-    // (SPEC 4.3: 60 is the track's pitch 0), so keys 0 and 127 should sound where key 60 does.
+    // (SPEC 4.3: 60 is the track's pitch 0), so keys 0 and 127 should sound where key 60 does. Pads need not.
     s.out.stage("4.3");
     Scenario edge;
     edge.playing = false;
     edge.length = frames(1.0);
     edge.on(0.05, 0, clap ? 20 : -1, 1.0).on(0.06, 127, clap ? 21 : -1, 1.0).off(0.5, 0, clap ? 20 : -1).off(0.5, 127, clap ? 21 : -1);
     if (clap)
-        edge.on(0.6, 60, 22, 0.0).off(0.8, 60, 22);
+        edge.on(0.6, key, 22, 0.0).off(0.8, key, 22);
     Audio ed;
     if (renderFresh(s, id, edge, {}, ed, "4.3"))
     {
-        const std::string what = clap ? "keys 0 and 127 at velocity 1, and key 60 at velocity 0,"
+        const std::string what = clap ? fmt("keys 0 and 127 at velocity 1, and key %d at velocity 0,", key)
                                       : "keys 0 and 127 at velocity 127 (MIDI: a note-on of velocity 0 is a note-off)";
-        if (peak(ed, frames(0.05), frames(0.5)) > thr || peak(a, frames(0.05), off1) <= thr)
+        if (key != 60 || peak(ed, frames(0.05), frames(0.5)) > thr || peak(a, frames(0.05), off1) <= thr)
             add(s, Status::Pass, "4.3", id, what + " play without error");
         else
             add(s, Status::Warn, "4.3", id,

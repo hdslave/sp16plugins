@@ -78,6 +78,14 @@ set(SP16PLUGINS_BROKEN_VARIANTS
     "transpose-off|CONF_BROKEN_TRANSPOSE_OFF|4.10||--only,notes"
     "transpose-cut|CONF_BROKEN_TRANSPOSE_CUT|4.10||--only,notes"
     "transpose-state|CONF_BROKEN_TRANSPOSE_STATE|4.10|4.10|--only,notes"
+    "transpose-range|CONF_GOOD_TRANSPOSE_RANGE|||--only,notes"
+    "transpose-block-gain|CONF_GOOD_TRANSPOSE_BLOCK_GAIN|||--only,notes|WARN +4[.]10"
+    "transpose-block-gain-ignored|CONF_BROKEN_TRANSPOSE_BLOCK_GAIN|4.10||--only,notes"
+    "transpose-noise|CONF_GOOD_TRANSPOSE_NOISE||4.10|--only,notes"
+    "transpose-pads|CONF_GOOD_TRANSPOSE_PADS|||--only,notes|SKIP +4[.][14]"
+    "transpose-pads-state|CONF_BROKEN_TRANSPOSE_PADS_STATE|4.10||--only,notes"
+    "transpose-pads-ignored|CONF_BROKEN_TRANSPOSE_PADS_IGNORED|4.10||--only,notes"
+    "transpose-silent-state|CONF_BROKEN_TRANSPOSE_SILENT_STATE|4.10||--only,notes"
     "retrigger|CONF_BROKEN_RETRIGGER||4.4|--only,notes"
     "host-paths|CONF_GOOD_HOST_PATHS|")
 foreach(variant IN LISTS SP16PLUGINS_BROKEN_VARIANTS)

@@ -92,6 +92,16 @@
 
 #define CONF_BROKEN_RETRIGGER 42 // a second note-on for a held key takes over its voice without striking it (4.4)
 
+// More of them that the checker has to judge.
+#define CONF_GOOD_TRANSPOSE_RANGE 43          // keeps a transposed pitch in its range: by octaves, or at its top key
+#define CONF_GOOD_TRANSPOSE_BLOCK_GAIN 44     // moves a gain once per block (a 3.2 warning, but the transpose is right)
+#define CONF_BROKEN_TRANSPOSE_BLOCK_GAIN 45   // the same, and the value changes nothing
+#define CONF_GOOD_TRANSPOSE_NOISE 46          // plays noise, which has no pitch to move (a 4.10 warning)
+#define CONF_GOOD_TRANSPOSE_PADS 47           // sixteen pads on other keys than 60 (4.11), silent elsewhere
+#define CONF_BROKEN_TRANSPOSE_PADS_STATE 48   // the same, and the value lands in a saved parameter
+#define CONF_BROKEN_TRANSPOSE_PADS_IGNORED 49 // the same pads, and the value changes nothing
+#define CONF_BROKEN_TRANSPOSE_SILENT_STATE 50 // no key sounds, and the value lands in a saved parameter
+
 #ifndef CONF_BROKEN
 #define CONF_BROKEN CONF_BROKEN_NONE
 #endif
@@ -108,7 +118,20 @@ constexpr bool kAllowed = kBroken == CONF_GOOD_ALLOWED;
 // 3000-frame echo after a Gain edit while active and says so with clap_host_tail.changed (11.3), and the instrument,
 // once it first returns SLEEP, asks for a callback and from it for request_process, and then clicks (11.5).
 constexpr bool kHostPaths = kBroken == CONF_GOOD_HOST_PATHS;
-constexpr bool kTransposes = kBroken >= CONF_GOOD_TRANSPOSE && kBroken <= CONF_BROKEN_TRANSPOSE_STATE;
+constexpr bool kTransposes = (kBroken >= CONF_GOOD_TRANSPOSE && kBroken <= CONF_BROKEN_TRANSPOSE_STATE) ||
+                             (kBroken >= CONF_GOOD_TRANSPOSE_RANGE && kBroken <= CONF_BROKEN_TRANSPOSE_SILENT_STATE);
+constexpr bool kTransposeState = kBroken == CONF_BROKEN_TRANSPOSE_STATE ||
+                                 kBroken == CONF_BROKEN_TRANSPOSE_PADS_STATE ||
+                                 kBroken == CONF_BROKEN_TRANSPOSE_SILENT_STATE; // lands in a parameter
+constexpr bool kTransposeIgnored = kBroken == CONF_BROKEN_TRANSPOSE_IGNORED || kTransposeState ||
+                                   kBroken == CONF_BROKEN_TRANSPOSE_BLOCK_GAIN ||
+                                   kBroken == CONF_BROKEN_TRANSPOSE_PADS_IGNORED; // no part of a note's pitch
+constexpr bool kBlockGain =
+    kBroken == CONF_GOOD_TRANSPOSE_BLOCK_GAIN || kBroken == CONF_BROKEN_TRANSPOSE_BLOCK_GAIN;
+// The pads variants: the instrument's sixteen pads are on keys 84 to 99, where only its clap.note-name leads, and
+// params-only's on 36 to 51, without names.
+constexpr bool kPads = kBroken >= CONF_GOOD_TRANSPOSE_PADS && kBroken <= CONF_BROKEN_TRANSPOSE_PADS_IGNORED;
+constexpr int kNamedPad = 84, kPlainPad = 36, kPadCount = 16;
 
 #if defined(__arm__)
 constexpr bool kUnitBuild = true; // a build for the unit: SPEC 3.1 and 5 name its fixed values
@@ -427,6 +450,7 @@ struct Voice
     int stage = 0; // 1 attack, 2 sustain, 3 release
     double velocity = 0, phase = 0, env = 0;
     double shift = 0; // the track transpose when the note began (SPEC 4.10)
+    uint32_t noise = 1; // CONF_GOOD_TRANSPOSE_NOISE: the same noise for every note
     uint64_t age = 0;
 };
 
@@ -499,6 +523,7 @@ struct Inst
     uint64_t echoQuiet = 0;
     uint32_t noise = 1;                    // CONF_BROKEN_RANDOM_STATE
     uint64_t framesRun = 0;                // CONF_BROKEN_WAKE: frames processed since activate
+    uint64_t gainFrames = 0;               // kBlockGain: the same, counted by blocks
     std::array<float, kFaint> faint{};     // CONF_BROKEN_WAKE
     uint32_t faintPos = 0;
     std::array<float, kTap> tap{};         // CONF_GOOD_HOST_PATHS
@@ -733,6 +758,11 @@ void clearHeld(Inst& in)
 
 void voiceOn(Inst& in, int key, int32_t id, int16_t channel, double velocity)
 {
+    const int firstPad = in.desc->kind == Kind::Instrument ? kNamedPad : kPlainPad;
+    if (kPads && (key < firstPad || key >= firstPad + kPadCount))
+        return;
+    if (kBroken == CONF_BROKEN_TRANSPOSE_SILENT_STATE)
+        return;
     if (kBroken == CONF_BROKEN_ROLL_RELEASE)
         for (auto& v : in.voices)
             if (v.active && v.key == key && v.stage == 3)
@@ -764,7 +794,16 @@ void voiceOn(Inst& in, int key, int32_t id, int16_t channel, double velocity)
     slot->id = id;
     slot->channel = channel;
     slot->velocity = velocity;
-    slot->shift = kBroken == CONF_BROKEN_TRANSPOSE_IGNORED || kBroken == CONF_BROKEN_TRANSPOSE_STATE ? 0 : in.transpose;
+    slot->shift = kTransposeIgnored ? 0 : in.transpose;
+    if (kBroken == CONF_GOOD_TRANSPOSE_RANGE && in.desc->kind == Kind::ParamsOnly) // its highest key is 60
+        slot->shift = std::min(slot->shift, 60.0 - key);
+    else if (kBroken == CONF_GOOD_TRANSPOSE_RANGE) // its range is keys 48 to 71, so 12 semitones change nothing
+    {
+        while (key + slot->shift > 71)
+            slot->shift -= 12;
+        while (key + slot->shift < 48)
+            slot->shift += 12;
+    }
     if (kBroken == CONF_BROKEN_TRANSPOSE_ZERO && in.transposeUsed)
         slot->shift += 0.01;
     slot->stage = 1;
@@ -1116,6 +1155,13 @@ void checkEvents(Inst& in, const clap_process_t* pr, bool& transportEvent)
     }
 }
 
+// CONF_GOOD_TRANSPOSE_NOISE: the next sample of a voice's noise.
+double noiseOf(Voice& v)
+{
+    v.noise ^= v.noise << 13, v.noise ^= v.noise >> 17, v.noise ^= v.noise << 5;
+    return static_cast<double>(v.noise) / 4294967296.0 * 2 - 1;
+}
+
 float monoSample(Inst& in, double rate)
 {
     // params-only: a decaying tone per voice
@@ -1128,7 +1174,10 @@ float monoSample(Inst& in, double rate)
         if (! v.active)
             continue;
         const double f = 440.0 * std::pow(2.0, (v.key + v.shift + pitch - 69) / 12.0);
-        sum += (std::sin(v.phase) + shape * std::sin(3 * v.phase) / 3) * v.env * v.velocity;
+        double s = std::sin(v.phase) + shape * std::sin(3 * v.phase) / 3;
+        if (kBroken == CONF_GOOD_TRANSPOSE_NOISE)
+            s = noiseOf(v);
+        sum += s * v.env * v.velocity;
         v.phase += kTwoPi * f / rate;
         if (v.phase >= kTwoPi)
             v.phase -= kTwoPi;
@@ -1161,6 +1210,8 @@ void stereoSample(Inst& in, double rate, const TransportRead& t, double beat, fl
             in.noise ^= in.noise << 13, in.noise ^= in.noise >> 17, in.noise ^= in.noise << 5;
             s += 0.004 * (static_cast<double>(in.noise) / 4294967296.0 * 2 - 1);
         }
+        if (kBroken == CONF_GOOD_TRANSPOSE_NOISE)
+            s = noiseOf(v);
         sum += s * v.env * v.velocity;
         v.phase += kTwoPi * f / rate;
         if (v.phase >= kTwoPi)
@@ -1394,6 +1445,13 @@ clap_process_status process(const clap_plugin_t* p, const clap_process_t* pr)
     const Kind kind = in.desc->kind;
     const auto& out = pr->audio_outputs[0];
     const bool broken = kBroken == CONF_BROKEN_BLOCK_SIZE && kind == Kind::Instrument;
+    float blockGain = 1;
+    if (kBlockGain) // a 5 Hz tremolo that reads its phase once per block
+    {
+        const double seconds = static_cast<double>(in.gainFrames) / in.rate;
+        blockGain = static_cast<float>(1 - 0.1 * (1 - std::cos(kTwoPi * 5.0 * seconds)));
+        in.gainFrames += pr->frames_count;
+    }
     double peak = 0;
     for (uint32_t i = 0; i < pr->frames_count; ++i)
     {
@@ -1417,14 +1475,14 @@ clap_process_status process(const clap_plugin_t* p, const clap_process_t* pr)
                 l *= in.externalInput ? pr->audio_inputs[0].data32[0][i] : 0;
                 r *= in.externalInput ? pr->audio_inputs[0].data32[1][i] : 0;
             }
-            out.data32[0][i] = l;
-            out.data32[1][i] = r;
+            out.data32[0][i] = l * blockGain;
+            out.data32[1][i] = r * blockGain;
             peak = std::max(peak, static_cast<double>(std::max(std::fabs(l), std::fabs(r))));
             break;
         }
         case Kind::ParamsOnly:
         {
-            const float s = monoSample(in, in.rate);
+            const float s = monoSample(in, in.rate) * blockGain;
             out.data32[0][i] = s;
             peak = std::max(peak, static_cast<double>(std::fabs(s)));
             break;
@@ -1635,6 +1693,7 @@ bool pluginActivate(const clap_plugin_t* p, double rate, uint32_t minFrames, uin
     in.echoPos = 0;
     in.echoQuiet = in.echo.size();
     in.framesRun = 0;
+    in.gainFrames = 0;
     in.faint = {};
     in.faintPos = 0;
     in.tap = {};
@@ -2691,7 +2750,7 @@ void setTranspose(const clap_plugin_t* p, int32_t semitones)
             else if (v.active && v.shift != semitones)
                 v = {};
         }
-    if (kBroken == CONF_BROKEN_TRANSPOSE_STATE) // Transpose of the instrument, Pitch of params-only
+    if (kTransposeState) // Transpose of the instrument, Pitch of params-only
         in.values[in.desc->kind == Kind::Instrument ? 4 : 1].store(semitones);
     if (audio)
         in.audioDepth.fetch_sub(1);
@@ -2700,6 +2759,28 @@ void setTranspose(const clap_plugin_t* p, int32_t semitones)
 const sixteen_plugin_transpose_t transposeExt = {
     kBroken == CONF_BROKEN_TRANSPOSE ? 0u : static_cast<uint32_t>(sizeof(sixteen_plugin_transpose_t)),
     SIXTEEN_TRANSPOSE_VERSION, setTranspose};
+
+// ---- clap.note-name (SPEC 4.11), only in the pads variants -------------------------------------------------------
+
+uint32_t noteNameCount(const clap_plugin_t* p)
+{
+    mainCall(inst(p), "note-name.count");
+    return kPadCount;
+}
+
+bool noteName(const clap_plugin_t* p, uint32_t index, clap_note_name_t* name)
+{
+    mainCall(inst(p), "note-name.get");
+    if (index >= kPadCount || ! name)
+        return false;
+    *name = {};
+    std::snprintf(name->name, sizeof name->name, "Pad %u", index + 1);
+    name->port = name->channel = -1;
+    name->key = static_cast<int16_t>(kNamedPad + static_cast<int>(index));
+    return true;
+}
+
+const clap_plugin_note_name_t noteNameExt = {noteNameCount, noteName};
 
 // ---- get_extension ---------------------------------------------------------------------------------------------
 
@@ -2734,6 +2815,8 @@ const void* pluginExtension(const clap_plugin_t* p, const char* id)
     }
     if (kTransposes && instrument && ! std::strcmp(id, SIXTEEN_EXT_TRANSPOSE))
         return &transposeExt;
+    if (kPads && kind == Kind::Instrument && ! std::strcmp(id, CLAP_EXT_NOTE_NAME))
+        return &noteNameExt;
     if (! std::strcmp(id, CLAP_EXT_STATE))
         return kind == Kind::ParamsOnly ? nullptr : &stateExt;
     if (! std::strcmp(id, CLAP_EXT_NOTE_PORTS))

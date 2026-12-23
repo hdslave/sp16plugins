@@ -129,6 +129,7 @@ class Instance
     std::vector<Param> params() const;
     bool flushParams(const std::vector<std::pair<clap_id, double>>& values); // SPEC 10.3: main if inactive, else audio
     double value(clap_id id) const;
+    std::vector<int> namedKeys() const; // the keys clap.note-name names (SPEC 4.11), in its order; main thread
 
     kit::Ports ports;
     bool hasPorts = false;      // false: no clap.audio-ports (the legacy stereo fallback is used)
@@ -173,7 +174,8 @@ enum class Ev
     GestureEnd,
     Play,
     Stop,
-    Transpose
+    Transpose,
+    Split
 };
 
 struct Event
@@ -206,6 +208,8 @@ struct Scenario
     Scenario& play(double t, bool playing);
     // The track transpose from t on, for a plug-in that takes it (SPEC 4.10); others hear nothing of it.
     Scenario& transpose(double t, int semitones);
+    // Only a block boundary at t, for the reference of a scenario that has a transpose or a transport change there.
+    Scenario& split(double t);
     Scenario& signal(double from, double to);
 };
 

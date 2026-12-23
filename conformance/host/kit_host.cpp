@@ -262,6 +262,12 @@ void noteRescan(const clap_host_t* h, uint32_t)
 }
 const clap_host_note_ports_t hostNotePorts = {noteDialects, noteRescan};
 
+void noteNamesChanged(const clap_host_t* h)
+{
+    self(h).mainOnly("clap_host_note_name.changed");
+}
+const clap_host_note_name_t hostNoteName = {noteNamesChanged};
+
 bool audioRescanSupported(const clap_host_t* h, uint32_t)
 {
     self(h).mainOnly("clap_host_audio_ports.is_rescan_flag_supported");
@@ -353,6 +359,8 @@ const void* Host::getExtension(const clap_host_t* h, const char* id)
         return &hostTail;
     if (! std::strcmp(id, CLAP_EXT_NOTE_PORTS))
         return &hostNotePorts;
+    if (! std::strcmp(id, CLAP_EXT_NOTE_NAME)) // SPEC 14.1: the checker reads note names (4.11)
+        return &hostNoteName;
     if (! std::strcmp(id, CLAP_EXT_AUDIO_PORTS))
         return &hostAudioPorts;
     if (! std::strcmp(id, CLAP_EXT_REMOTE_CONTROLS) || ! std::strcmp(id, CLAP_EXT_REMOTE_CONTROLS_COMPAT))
