@@ -26,7 +26,9 @@ How the hosts that exist today measure up is in [docs/hosts.md](docs/hosts.md).
 4. On the unit a host MUST refuse a binary that breaks 3 without crashing (it checks the ELF headers before loading
    the binary, or loads it in a separate probe process) and SHOULD say why.
 5. Plug-in ids are reverse-domain strings (`com.example.synth`) and never change. A plug-in's file name SHOULD NOT
-   change between versions: projects may store it (2.4).
+   change between versions: projects may store it (2.4). When a plug-in's public name has changed, one release MAY
+   rename the file to match. The id stays the same, and the release notes and install text MUST name the file it
+   replaces, so that the old one can be removed (2.9).
 
 ## 2. Files and folders
 
@@ -38,9 +40,11 @@ How the hosts that exist today measure up is in [docs/hosts.md](docs/hosts.md).
    folders and `CLAP_PATH` after it. (CLAP asks hosts to read `CLAP_PATH`; on the unit a host MAY ignore it.)
 3. **Search order and duplicates.** A host searches `<shared>/Plugins/` first, then any other folders in a fixed
    order; within a folder, paths in byte order. When two files offer the same plug-in id, the first one in that order
-   is used, and the host SHOULD say which it ignored.
+   is used, and the host SHOULD say which it ignored. A host MAY rank a file name it knows a later release has replaced
+   (1.5) after every other file with that id. It MUST still use that file when it is the only one.
 4. **A project's reference.** A host identifies a plug-in by its id. It MAY also store the file's path relative to
-   `<shared>/Plugins/` as a hint, and MUST fall back to the id when the hinted file is gone or offers another id.
+   `<shared>/Plugins/` as a hint, and MUST fall back to the id when the hinted file is gone or offers another id. A
+   renamed file is therefore found again by its id.
 5. **Release ZIPs.** A plug-in's SP-16 release ZIP unzips at the stick's root. It holds exactly one `.clap`, at
    `Plugins/<File>.clap` or `Plugins/<Folder>/<File>.clap`. Documentation and licences SHOULD go in a single
    `PluginDocs/<Name>-docs/` folder. Use the plug-in's display name for `<Name>`, adjusted as needed for the filename
@@ -51,10 +55,20 @@ How the hosts that exist today measure up is in [docs/hosts.md](docs/hosts.md).
    A path component MUST NOT be empty, `.` or `..`, end in a space or `.`, or contain `\ : * ? " < > |` or
    control characters below U+0020 or at U+007F. Use `/` as the separator. Names that differ only in ASCII case
    refer to the same entry on the stick. A release ZIP writes only under `Plugins/` and `PluginDocs/`.
-   `PluginDocs/` holds documentation and licences, with no `.clap` files or bundles. `Presets/` is reserved for the user.
+   `PluginDocs/` holds documentation and licences, with no `.clap` files or bundles. `Presets/` and `Samples/` are
+   reserved for the user.
+   The ZIP SHOULD be named `<File>-<version>-SP-16.zip`. The ZIP and its binary SHOULD NOT carry screens, data, pictures
+   or instructions that only another device uses.
 6. **User presets.** `<shared>/Presets/Plugins/` (section 8.3).
 7. **Shared documentation.** `<shared>/PluginDocs/` is common to all hosts. A host MUST keep it outside its default
    plug-in discovery paths so the pickers can discover plug-ins without walking the documentation tree.
+8. **User audio files.** `<shared>/Samples/` is the player's folder for audio files, common to every app and plug-in
+   on the stick. A plug-in MAY let the player choose files below `<shared>`, and SHOULD open its file list in
+   `Samples/`. It MUST NOT write, rename or delete anything there. A plug-in finds `<shared>` from the path given to
+   `clap_entry.init`: it is the parent of the `Plugins` folder that holds the plug-in, else the rule of 2.1.
+9. **Replaced files.** An installer that updates a stick MAY remove a plug-in file or document that a newer release
+   replaced, only when its content is identical to a released version. It MUST keep a copy, and MUST NOT remove anything
+   under `Presets/` or `Samples/`.
 
 ## 3. Audio
 
@@ -125,21 +139,36 @@ How the hosts that exist today measure up is in [docs/hosts.md](docs/hosts.md).
    instead.
 2. Each note is at the frame it falls on in the block, events in time order (on one frame: in the order they
    happened).
-3. Key: 60 is the pad or step at its track's pitch 0; each semitone of pitch moves it by one. Velocity: 0..1. A
-   plug-in MAY stay silent for keys outside its own range.
+3. **Key and velocity.** Key 60 is the pad or step at its track's pitch 0; each semitone of pitch moves it by one. A
+   plug-in MAY stay silent for keys outside its own range. Velocity: 0..1.
+   - A step a host stores with a pitch (a recorded key, a scale pad) arrives as a note-on with that pitch's key, the
+     same key the pad sent when it was played live. There is no scale event.
+   - A host's track transpose is part of the key, unless the plug-in offers `org.sixteen.transpose/1` (4.10).
+   - An instrument with a sequencer of its own MAY use keys for something else (its steps, say) while that sequencer has
+     the voice. It MUST then offer a stored setting in which every key plays its own pitch, SHOULD show on its screen
+     which of the two is on, and MUST document the key map.
+   - What a key changes ends with its note: once every note is released or choked (4.5), a plug-in plays as if the key
+     had never been sent. The exceptions are a latch or hold the player has switched on, which lasts until a choke, a
+     `reset` or the player ends it, and a lasting change that the plug-in's screen shows and its state saves.
+   - Hosts commonly send 100/127 or full velocity for a note with no velocity of its own. A plug-in that switches
+     behaviour at a velocity (an accent, say) MUST document the threshold and SHOULD let the user set it or turn it off.
 4. **Note ids.** `note_id` is either an id of 0 or more, unique among the plug-in's held notes, which the note's off
    and choke repeat, or -1. An off or choke with `note_id` -1 applies to every held note of its port, channel and key
    (CLAP's wildcard rules). A host MAY send a second note-on for a key that is still held. A plug-in MUST cope with
-   several notes of one key at once. In the MIDI dialect a host sends one note-off for each note-on; at an off a
-   plug-in may end one or every held note of that key, and every note of it once the last off has come.
+   several notes of one key at once. The second note-on is a new note: a monophonic plug-in SHOULD strike it again
+   (its envelopes start over) even if it slides between different keys. An off or choke with a `note_id` ends only the
+   note of that id. In the MIDI dialect a host sends one note-off for each note-on; at an off a plug-in may end one or
+   every held note of that key, and every note of it once the last off has come.
 5. **Wildcards** have port, channel, key and `note_id` all -1. A `NOTE_OFF` wildcard releases every note (all-notes-off:
    tails ring); a `NOTE_CHOKE` wildcard silences every note at once (an effect stage inside the plug-in, such as its
    reverb, may still ring out). "At once" allows a fade of up to about 20 ms to avoid a click. In the MIDI dialect they
    are CC 123 and CC 120 with value 0. A host sends:
    - a release (wildcard `NOTE_OFF`) when the sequencer stops for the first time, and for the outgoing scene of a
-     scene change;
+     scene change. An outgoing instrument whose track was muted (12.3) is choked instead and MUST NOT become audible
+     in the new scene;
    - a choke when the sequencer is stopped a second time, for a choke group or a held track (by id or wildcard), and
-     when it bypasses, retires or detaches an instrument (4.6).
+     when it bypasses, retires or detaches an instrument (4.6). A host MAY choke and detach an outgoing instrument that
+     still sounds after a time it chooses: a latched drone does not end by itself.
 6. A host MUST NOT leave a note held in a plug-in it stops using: when it bypasses an instrument, takes it out of the
    engine or detaches it, the last block it processes chokes what the plug-in holds, or it calls `reset`, which ends
    every voice (CLAP).
@@ -149,12 +178,41 @@ How the hosts that exist today measure up is in [docs/hosts.md](docs/hosts.md).
    start and end during one pad press. For an off and a new on at the same frame, preserve their order (4.2).
    The host chooses whether and how to map a touchstrip to repeats. This standard defines no strip position or
    repeat-rate event. See [Host-generated rolls](docs/notes.md#host-generated-rolls) for an example.
+   - **Every note ends.** Every note-on a host sends MUST be followed by an off or a choke for it (its own, or a
+     wildcard) or by `reset` (4.6). A step's note does not wait for the transport to stop. That holds when the step, its
+     pattern, its length or its track's settings change while the note sounds: the note then ends at the length it
+     started with, or sooner.
+   - **Notes that meet.** When a note ends where the next one of its track begins, the host MUST place the off no later
+     than that on, and before it when both fall on one frame. A longer note overlaps the next by its length, never
+     through rounding: a monophonic plug-in reads an overlap as a slide.
 8. **Expression.** A host MAY send pitch bend and pressure as `CLAP_EVENT_NOTE_EXPRESSION` (`TUNING` in semitones,
    `PRESSURE` 0..1) with key -1 for the whole channel, or in the MIDI dialect as pitch bend (±2 semitones) and channel
    pressure, and MAY send MIDI CCs to a port in the MIDI dialect. A plug-in MUST NOT require any of them.
 9. **`NOTE_END`.** A plug-in SHOULD send `CLAP_EVENT_NOTE_END` when a voice it started has finished (its release or
    choke is over), with the note's port, channel, key and `note_id`. A host MAY use it to know that nothing sounds
    (11) and to free its record of the note.
+10. **Track transpose.** An instrument whose keys pick a chord, a step or a sound, or that plays a sequence of its own,
+    SHOULD offer [`org.sixteen.transpose/1`](include/sixteen/transpose.h) through `clap_plugin.get_extension` when a
+    transposition makes musical sense for it.
+    - A host that supports it MUST leave its track transpose out of the keys it sends to that plug-in, and call
+      `set_transpose` with the value in semitones: after each activation and `reset`, before the next `process`, and
+      again before the first `process` that a change applies to. It calls it on the thread `params.flush` would use
+      (10.3), never at the same time as `process`.
+    - The plug-in MUST add the value to the pitch of every note, chord or step it starts from then on: sequenced notes,
+      live notes and its own sequence alike. Notes already sounding keep their pitch. An off or choke names the key its
+      note-on had, so the value never takes part in matching one to its note.
+    - The value is usually between -24 and 24, but any is allowed. The plug-in keeps the pitches that result within
+      what it can play.
+    - The value is 0 until the first call. It is not a parameter: the plug-in MUST NOT save it in its state or report it
+      as an edit.
+    - A host that finds a wrong `version`, a short `struct_size` or a null callback MUST treat the extension as absent.
+      A plug-in without it, or in a host without it, gets transposed keys as in 4.3.
+11. **Drum pads.** A plug-in that plays a different sound on each key SHOULD offer `clap.note-name` with one name for
+    each pad's key, listed in pad order with pad 1 first, and SHOULD play its sixteen pads on keys 36 to 51. Pad 1 is
+    the bottom left pad; pads count to the right, then up. A host that gives its pads to such a plug-in SHOULD play the
+    keys of the first sixteen names from pads 1 to 16 until the player chooses another scale or map, and SHOULD label
+    the pads with the names. A name for every key (`key` -1) names no pad. A host that reads the names reads them on
+    the main thread after `init`, and again after `clap_host_note_name.changed`.
 
 ## 5. Transport
 
@@ -171,6 +229,9 @@ provide a finite, positive `tempo` in beats per minute. This applies to both the
 timeline and loop fields. `clap_process.steady_time` is either a sample count that grows by the frames of each
 block or -1.
 
+A plug-in with a sequence of its own SHOULD take its place in it from `song_pos_beats` when the transport starts or
+moves, instead of counting from the moment it started to play, so that it stays in time with the host's steps.
+
 ## 6. Parameters and the encoders
 
 1. Parameters are `clap.params`. A host delivers its edits as `CLAP_EVENT_PARAM_VALUE` in the next `process`, or by
@@ -179,13 +240,17 @@ block or -1.
    `CLAP_EVENT_PARAM_VALUE` or `CLAP_EVENT_PARAM_MOD`, a host MUST pass the `cookie` from the parameter's current
    `clap_param_info`, refreshing it after `params.rescan` or `request_restart`.
 2. **The six encoders.** A host maps the six encoders to the plug-in's `clap.remote-controls` pages: slots 1 to 6 on
-   encoders 1 to 6. A host MAY offer slots 7 and 8 with SHIFT. A plug-in SHOULD provide remote-controls pages; a
-   plug-in designed for the unit SHOULD place its controls in slots 1 to 6 and leave slots 7 and 8 as
-   `CLAP_INVALID_ID`, because SHIFT access to slots 7 and 8 is optional. A plug-in with a tabbed custom screen (9.1)
-   SHOULD call `clap_host_remote_controls.suggest_page` when switching tabs or opening on a non-default tab so the
-   host's encoders follow its page, and `clap_host_remote_controls.changed` when a page's slots change. Without
-   remote-controls pages, a host offers the plug-in's parameters that are automatable, not hidden and not read-only,
-   six per page, in the plug-in's order (a host MAY start a new page where the module path changes).
+   encoders 1 to 6. A host MAY offer slots 7 and 8 with SHIFT. When a plug-in draws its controls on its own screen, the
+   slots of a page SHOULD follow the reading order of the section they belong to (left to right, then down), so that
+   encoder 1 is its first control and the last encoder in use its last. Pages that share controls, such as attack and
+   decay, SHOULD put them on the same encoders. A plug-in SHOULD provide remote-controls pages; a plug-in designed for
+   the unit SHOULD place its controls in slots 1 to 6 and leave slots 7 and 8 as `CLAP_INVALID_ID`, because SHIFT
+   access to slots 7 and 8 is optional. A plug-in with a tabbed custom screen (9.1) SHOULD call
+   `clap_host_remote_controls.suggest_page` each time its screen opens and each time a tab or section is tapped, the
+   first page and the one already shown included, because the host's page may have moved since. It calls
+   `clap_host_remote_controls.changed` when a page's slots change. Without remote-controls pages, a host offers the
+   plug-in's parameters that are automatable, not hidden and not read-only, six per page, in the plug-in's order (a
+   host MAY start a new page where the module path changes).
 3. **Version 1 knob banks.** When a host shows a plug-in through `org.sixteen.screen/1` (9.3), and the plug-in's
    `knobs()` returns true, its six ids are what the encoders control and its tab name names the page.
 4. A host SHOULD wrap encoder turns in parameter gestures (`CLAP_EVENT_PARAM_GESTURE_BEGIN` / `END`). Whenever a host
@@ -197,9 +262,9 @@ block or -1.
 7. **Edits from the plug-in.** A plug-in that changes a parameter itself (from its screen, its own controls or its
    logic) reports it in its output events as `CLAP_EVENT_PARAM_VALUE`, wrapped in `PARAM_GESTURE_BEGIN` / `END` for
    a drag, for parameters it declares and with values within their range. A host shows the new value, marks the
-   plug-in's state unsaved, and treats it like its own edit (undo and
-   motion recording are the host's choice). When the plug-in calls `request_flush`, the host calls `flush` (10.3)
-   or `process` soon after, so it can send them.
+   plug-in's state unsaved, and treats it like its own edit (whether it has undo or records motion is the host's
+   choice). When the plug-in calls `request_flush`, the host calls `flush` (10.3) or `process` soon after, so it can
+   send them.
    - If `try_push` returns false, the plug-in MUST retry the undelivered reports in order on a later `process`
      or `flush`, using offsets valid for that call. Send each accepted event only once. A gesture `BEGIN` the
      host accepted still needs an `END` if any values inside it were refused or superseded.
@@ -211,6 +276,25 @@ block or -1.
      events from that recording. The flag still allows the host to display the value and save plug-in state.
    - A plug-in MUST NOT emit non-finite (`NaN`, `±Inf`) `CLAP_EVENT_PARAM_VALUE` output events, and a host MUST ignore
      any non-finite value it receives.
+   - **Recording and playing motion.** A host that records motion SHOULD record the values a plug-in reports as it
+     records its own controls, except those flagged `CLAP_EVENT_DONT_RECORD`. From an accepted `PARAM_GESTURE_BEGIN`
+     until its `END` the player is holding the parameter: the host MUST NOT move it with automation, step locks or
+     modulation, and uses the values the plug-in reports. After the `END` the host MAY keep automation away for longer,
+     for example until the pattern starts again. A host SHOULD end a gesture itself when it closes the plug-in's screen
+     or stops using the plug-in, so that a missing `END` never holds automation back for good.
+   - **One gesture per parameter.** A drag that moves more than one parameter (both axes of an XY pad) SHOULD report a
+     `BEGIN` and an `END` for each. The `BEGIN` SHOULD come when the finger goes down, before the first value. The `END`
+     follows when the finger lifts, the page closes or a load replaces the values.
+   - **No echo.** A plug-in SHOULD NOT report back a value it received from the host. A host that is automating a
+     parameter SHOULD ignore a value reported for it outside a gesture.
+8. **Automation is temporary.** When automation or a step lock of a parameter stops, the host MUST send the parameter's
+   own value again, the one the player or a preset last set. When modulation stops, it sends an amount of 0. The state
+   it saves MUST hold the parameter's own value, not the automated one: a host can load the plug-in's state into a
+   second instance, set the own values there and save that.
+9. **Smooth changes.** A continuous parameter can move by any amount at any frame: a touch, an encoder, automation or a
+   step lock. While a plug-in sounds, such a move SHOULD NOT click or make zipper noise. Glide the value, or what it
+   controls, over about 3 to 30 ms, timed by frames (3.2). A delay time or read position SHOULD move from sample to
+   sample, not in steps. A plug-in MAY take a value at once while it is silent, and after a state or preset load.
 
 ## 7. State
 
@@ -233,6 +317,13 @@ block or -1.
 3. A host MUST NOT store a state taken while host edits are still on their way to the plug-in as if it held them: it
    waits for them, applies them to the saved data, or keeps the state marked unsaved.
 4. A host SHOULD restore a state before activating the plug-in.
+5. **States that name files.** A state MAY name a file outside the plug-in. It stores the path relative to `<shared>` in
+   UTF-8 with `/` between components, and no component is empty, `.` or `..`. `state.load` MUST succeed when the file is
+   missing or unreadable: the plug-in keeps the path, saves it again, stays usable without the file and SHOULD show
+   which file is missing. A plug-in reads such files on its main thread or a thread of its own, never on an audio
+   thread, and SHOULD read them no earlier than `activate`, so that a host can create an instance only to read or
+   convert a state. When `activate` returns, the files of a state loaded before it SHOULD be ready or known to be
+   missing, so that an offline render does not start without them.
 
 ## 8. Presets
 
@@ -311,6 +402,10 @@ which hosts and released plug-ins already use (13.2).
 8. **Replacing an effect.** On the unit, a host that supports effect slots MUST provide a **Replace** button in
    its own UI. The button opens the effect picker for the current slot and remains accessible while the plug-in's
    custom editor is open. The host loads the chosen effect into that slot.
+9. **Taps.** A finger's reported position can drift during a tap. A plug-in SHOULD choose a tap's target at `DOWN` and
+   still accept the tap when the finger lifts on the same target or within about 25 pixels of where it went down. It
+   SHOULD NOT act on a neighbouring target instead. A continuous control MAY follow the finger at once. A control that
+   has no effect in the current mode SHOULD look inactive, and stays editable.
 
 ## 10. Threads and lifecycle
 
@@ -337,6 +432,11 @@ A host follows the thread and state rules of the CLAP 1.2 headers. In particular
 6. A plug-in MUST NOT block, allocate without bound or wait for another thread inside `process`.
 7. `state.load`, `state.save`, `preset-load` and the screen's calls run on the main thread. They may arrive while the
    audio thread is processing. The plug-in transfers any data the audio thread needs safely.
+8. **Cost.** A host shares each audio period with its own sequencer, sampler, mixer and other plug-ins, and may run one
+   instance on one core only. A plug-in SHOULD complete `process` well inside the period at 44.1 kHz and 64 frames with
+   every bundled preset, at its full polyphony, including the block in which notes start or are stolen. A lower-cost
+   mode added to a plug-in MUST be off by default and in every state and preset saved without it, so that existing work
+   sounds the same.
 
 ## 11. Sleep
 
@@ -352,18 +452,28 @@ of the block is at most 1e-6 in magnitude.
 4. `CLAP_PROCESS_CONTINUE`: CLAP says keep processing. This standard departs from it on purpose, to keep idle plug-ins
    from costing CPU on the unit: a host MAY stop after 3450 quiet blocks of 64 frames (about 5 s) with no note held
    and silent input. A plug-in that must keep running without notes or input calls `request_process`.
-5. A host wakes a sleeping plug-in for a note, a parameter edit, a state or preset load, `request_process`, the
-   transport starting, or non-silent input (3.5, 3.9). It calls `start_processing` and then `process`. A
-   queued note or parameter event that woke the plug-in is included in that block.
+5. A host wakes a sleeping plug-in for a note, a parameter value (an edit, automation or a step lock), a state or
+   preset load, `request_process`, the transport starting, or non-silent input (3.5, 3.9). It calls
+   `start_processing` and then `process`. A queued note or parameter event that woke the plug-in is included in that
+   block.
 6. Sleeping MUST NOT change what is heard: a plug-in returns a sleeping status only when its output would stay quiet
    until the next wake. The phase of a free-running modulation (an LFO that runs without notes) MAY differ after a
    wake from what it would have been without the sleep.
 
-## 12. BYPASS
+## 12. BYPASS and track mute
 
 1. While an instrument is bypassed it is not heard and gets no notes. The first block under BYPASS chokes what it
    holds (4.6); after that the host MAY stop processing it (10.2). Its parameter edits still reach it (10.3).
 2. A bypassed effect is not heard; a host crossfades in and out of BYPASS over about one block.
+3. **Track mute.** A muted track (or one silenced by another track's solo) is not bypassed. The host silences everything
+   the plug-in puts out in its mix, at once (a fade of up to about 20 ms) and before any send taken from the track: held
+   notes, drones, the plug-in's own sequence and its internal tails. Effects after the track, such as a send effect, MAY
+   ring out.
+4. The host sends no event for a mute, and a plug-in MUST NOT expect one. The host SHOULD keep processing the instrument
+   and delivering its notes, edits and transport, so that it is in place when the track is unmuted; a held note or drone
+   is then heard again. If the host stops calling `process` while the track is muted, 4.6, 10.2 and 11 apply.
+5. A host MAY offer a mute that withholds only its own sequencer steps and leaves the track audible. While it is on, the
+   host SHOULD give the track's instrument a stopped transport, so that its own sequence stops with the host's steps.
 
 ## 13. Versions of this standard
 
@@ -379,7 +489,8 @@ of the block is at most 1e-6 in magnitude.
    `clap.thread-check`, `clap.state` (`mark_dirty`), `clap.latency`, `clap.tail`, `clap.audio-ports`,
    `clap.note-ports`, `clap.timer-support`, `clap.preset-load`, `clap.remote-controls` and
    `org.sixteen.screen-host/2`. When a host offers `clap.thread-check`, `is_audio_thread()` MUST return `true` on
-   every real-time audio and DSP worker thread that may invoke the instance's audio-thread callbacks (10.2).
+   every real-time audio and DSP worker thread that may invoke the instance's audio-thread callbacks (10.2). A host
+   that reads note names (4.11) SHOULD offer `clap.note-name` (`changed`).
 2. A plug-in MUST NOT require any host extension other than `clap.log` and `clap.params`; it checks each pointer
    `get_extension` returns.
 3. A plug-in MUST NOT depend on `clap_host` `name`, `vendor`, `url` or `version`.
