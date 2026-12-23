@@ -45,21 +45,31 @@ The instrument receives [ordinary timed notes](notes.md#host-generated-rolls) on
 
 ## EMBER16
 
-At EMBER16 `07522a1` (branch `plugin-multitrack`, checked against SPEC.md at `76ab178`; the source of each release
-is published in [spember16/ember16](https://github.com/spember16/ember16), this revision with the next one), the host
-checks a file's ELF header before loading it and tries every new file in a child process first. It searches
-`<shared>/Plugins/` first (`BOOTMENU_STICK` when provided, `/root/data` otherwise), then its older stick folders and
-its app folder, each up to four levels deep and in byte order. The first file that offers an id wins, and the id is
-the fallback when the stored path is gone. It calls `activate(44100, 1, 64)` and splits longer engine pieces into
-calls of at most 64 frames. The first STOP sends a wildcard release and a STOP while stopped a wildcard choke; when
-the host lets go of a plug-in it calls `stop_processing` and `reset`. It honours `request_restart` and reads the
-latency after each activation, but does not compensate it (by design, for live playing). A plug-in without
-`clap.state` is saved as `params-v1:`, and a saved state is restored before activation. A version 2 screen gets its
-preferred canvas, centred 1:1 on the plug-in page; a version 1 `knobs()` bank drives the encoders. BYPASS chokes an
-instrument and sends it no notes, and crossfades an effect to its input over one block. Presets, parameter gestures
-and sleep are not implemented yet. The host's Mac tests drive the conformance plug-in through its real plug-in rack,
-engine and screen code and read back zero violations. Its Linux 6.12 hard-float build refuses softfp plug-ins and
-says why.
+This section is the EMBER16 contributor's own report for revision `07522a1` (branch `plugin-multitrack`), checked
+against SPEC.md at `76ab178`. That revision was not in the public
+[spember16/ember16](https://github.com/spember16/ember16) repository on December 22, 2026, so its source and test
+results have not been confirmed here. The CLAP host in the public 1.1.3 source differs: it searches each plug-in
+folder one level deep, activates with up to 256 frames and logs a restart request without acting on it.
+[1.1.3 host](https://github.com/spember16/ember16/blob/db559bf25ce1407f2240fcb746043cbebe84a133/juce/app/plugin/ClapHost.h) ·
+[1.1.3 folder search](https://github.com/spember16/ember16/blob/db559bf25ce1407f2240fcb746043cbebe84a133/juce/app/plugin/PluginRack.h)
+
+At `07522a1`, the host checks a file's ELF header before loading it and tries every new file in a child process first.
+It searches `<shared>/Plugins/` first (`BOOTMENU_STICK` when provided, `/root/data` otherwise), then its older stick
+folders and its app folder, each up to four levels deep and in byte order. The first file that offers an id wins, and
+the id is the fallback when the stored path is gone. It calls `activate(44100, 1, 64)` and splits longer engine pieces
+into calls of at most 64 frames. The first STOP sends a wildcard release and a STOP while stopped a wildcard choke;
+when the host lets go of a plug-in it calls `stop_processing` and `reset`. It honours `request_restart` and reads the
+latency after each activation, but does not compensate it (by design, for live playing). SPEC 3.6 asks a host to
+compensate the latency an effect reports, so this is a known difference. A plug-in without `clap.state` is saved as
+`params-v1:`, and a saved state is restored before activation. A version 2 screen gets its preferred canvas, centred
+1:1 on the plug-in page; a version 1 `knobs()` bank drives the encoders. BYPASS chokes an instrument and sends it no
+notes, and crossfades an effect to its input over one block. Presets, parameter gestures and sleep are not implemented
+yet. The host's Mac tests drive the conformance plug-in through its real plug-in rack, engine and screen code and read
+back zero violations. Its Linux 6.12 hard-float build refuses softfp plug-ins and says why.
+
+The check predates later SPEC 0.2 changes, so it does not cover parameter cookies (6.1), non-finite and
+`CLAP_EVENT_DONT_RECORD` values (6.7), live audio input (3.9) or multiple audio threads (10.2). The conformance
+plug-in has since gained a cookie check as well.
 
 ## Other hosts awaiting a conformance review
 
