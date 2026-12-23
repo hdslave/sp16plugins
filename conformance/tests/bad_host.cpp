@@ -533,6 +533,17 @@ std::vector<Mode> modes()
                      pl.p->deactivate(pl.p);
                  },
                  false, Host::Offer::LogAndParams});
+    m.push_back({"transpose-main-reset", "4.10", "transpose-main-active",
+                 "the same after reset on the main thread, which does not make the main thread the audio thread",
+                 [](Rig& r) {
+                     auto& pl = r.create(kInstrument);
+                     pl.p->activate(pl.p, 44100, 1, 64);
+                     pl.p->reset(pl.p);
+                     setTranspose(pl, 2);
+                     r.play(pl, {EventList{}});
+                     pl.p->deactivate(pl.p);
+                 },
+                 false, Host::Offer::LogAndParams});
     m.push_back({"transpose-main-later", "4.10", "transpose-main-active",
                  "set_transpose on the main thread after process on the audio thread, without clap.thread-check",
                  [](Rig& r) {

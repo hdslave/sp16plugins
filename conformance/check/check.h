@@ -151,6 +151,7 @@ class Instance
     void readInfos();
     void configureInput();
     void configureTranspose();
+    void checkSampleMenu();
     Session& s_;
     std::unique_ptr<kit::Host> host_;
     const clap_plugin_t* p_ = nullptr;

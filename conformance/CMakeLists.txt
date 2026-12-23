@@ -86,7 +86,10 @@ set(SP16PLUGINS_BROKEN_VARIANTS
     "transpose-pads-state|CONF_BROKEN_TRANSPOSE_PADS_STATE|4.10||--only,notes"
     "transpose-pads-ignored|CONF_BROKEN_TRANSPOSE_PADS_IGNORED|4.10||--only,notes"
     "transpose-silent-state|CONF_BROKEN_TRANSPOSE_SILENT_STATE|4.10||--only,notes"
+    "transpose-chord-ignored|CONF_BROKEN_TRANSPOSE_CHORD|4.10||--only,notes"
     "retrigger|CONF_BROKEN_RETRIGGER||4.4|--only,notes"
+    "sample-menu|CONF_GOOD_SAMPLE_MENU|||--only,basics"
+    "sample-menu-size|CONF_BROKEN_SAMPLE_MENU|9.10||--only,basics"
     "host-paths|CONF_GOOD_HOST_PATHS|")
 foreach(variant IN LISTS SP16PLUGINS_BROKEN_VARIANTS)
   string(REPLACE "|" ";" fields "${variant}")
@@ -203,6 +206,6 @@ foreach(mode IN LISTS SP16PLUGINS_BAD_HOST_MODES)
 endforeach()
 # org.sixteen.transpose/1 (SPEC 4.10) is optional: only its variant offers it.
 foreach(mode transpose-good transpose-main-active transpose-not-sent transpose-one-thread transpose-one-thread-no-check
-        transpose-main-no-check transpose-main-later)
+        transpose-main-no-check transpose-main-reset transpose-main-later)
   add_test(NAME bad-host-${mode} COMMAND sp16plugins-bad-host $<TARGET_FILE:sp16plugins_conformance_broken_transpose> ${mode})
 endforeach()

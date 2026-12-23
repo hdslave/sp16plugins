@@ -3,6 +3,7 @@
 // The checker's host: sessions, instances and the block loop that renders a scenario.
 #include "check.h"
 #include <sixteen/audio-input.h>
+#include <sixteen/sample-menu.h>
 
 #include <algorithm>
 #include <chrono>
@@ -228,6 +229,7 @@ std::unique_ptr<Instance> Instance::create(Session& s, const std::string& id, ki
         in->role = Role::Effect;
     in->configureInput();
     in->configureTranspose();
+    in->checkSampleMenu();
     return in;
 }
 
@@ -262,6 +264,14 @@ void Instance::configureTranspose()
         s_.out.result(Status::Fail, "4.10", id, "invalid transpose extension size, version or callback");
     else if (role == Role::Instrument)
         transpose = t;
+}
+
+// SPEC 9.10. The checker's host has no sample menu, so load() is never called.
+void Instance::checkSampleMenu()
+{
+    const auto* m = ext<sixteen_plugin_sample_menu_t>(SIXTEEN_EXT_SAMPLE_MENU);
+    if (m && (m->struct_size < sizeof(*m) || m->version != SIXTEEN_SAMPLE_MENU_VERSION || ! m->load))
+        s_.out.result(Status::Fail, "9.10", id, "invalid sample-menu extension size, version or load callback");
 }
 
 // SPEC 4.1: the first input note port with the CLAP dialect gets CLAP events, whatever it prefers; else the first port

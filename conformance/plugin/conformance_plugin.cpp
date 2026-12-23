@@ -26,6 +26,7 @@
 #include <sixteen/screen-v1.h>
 #include <sixteen/screen.h>
 #include <sixteen/audio-input.h>
+#include <sixteen/sample-menu.h>
 #include <sixteen/transpose.h>
 
 #include <algorithm>
@@ -101,6 +102,9 @@
 #define CONF_BROKEN_TRANSPOSE_PADS_STATE 48   // the same, and the value lands in a saved parameter
 #define CONF_BROKEN_TRANSPOSE_PADS_IGNORED 49 // the same pads, and the value changes nothing
 #define CONF_BROKEN_TRANSPOSE_SILENT_STATE 50 // no key sounds, and the value lands in a saved parameter
+#define CONF_BROKEN_TRANSPOSE_CHORD 51        // plays a chord for each key, and the value changes nothing
+#define CONF_GOOD_SAMPLE_MENU 52              // the instrument takes files from the host's sample menu (9.10)
+#define CONF_BROKEN_SAMPLE_MENU 53            // undersized extension
 
 #ifndef CONF_BROKEN
 #define CONF_BROKEN CONF_BROKEN_NONE
@@ -119,13 +123,14 @@ constexpr bool kAllowed = kBroken == CONF_GOOD_ALLOWED;
 // once it first returns SLEEP, asks for a callback and from it for request_process, and then clicks (11.5).
 constexpr bool kHostPaths = kBroken == CONF_GOOD_HOST_PATHS;
 constexpr bool kTransposes = (kBroken >= CONF_GOOD_TRANSPOSE && kBroken <= CONF_BROKEN_TRANSPOSE_STATE) ||
-                             (kBroken >= CONF_GOOD_TRANSPOSE_RANGE && kBroken <= CONF_BROKEN_TRANSPOSE_SILENT_STATE);
+                             (kBroken >= CONF_GOOD_TRANSPOSE_RANGE && kBroken <= CONF_BROKEN_TRANSPOSE_CHORD);
 constexpr bool kTransposeState = kBroken == CONF_BROKEN_TRANSPOSE_STATE ||
                                  kBroken == CONF_BROKEN_TRANSPOSE_PADS_STATE ||
                                  kBroken == CONF_BROKEN_TRANSPOSE_SILENT_STATE; // lands in a parameter
 constexpr bool kTransposeIgnored = kBroken == CONF_BROKEN_TRANSPOSE_IGNORED || kTransposeState ||
                                    kBroken == CONF_BROKEN_TRANSPOSE_BLOCK_GAIN ||
-                                   kBroken == CONF_BROKEN_TRANSPOSE_PADS_IGNORED; // no part of a note's pitch
+                                   kBroken == CONF_BROKEN_TRANSPOSE_PADS_IGNORED ||
+                                   kBroken == CONF_BROKEN_TRANSPOSE_CHORD; // no part of a note's pitch
 constexpr bool kBlockGain =
     kBroken == CONF_GOOD_TRANSPOSE_BLOCK_GAIN || kBroken == CONF_BROKEN_TRANSPOSE_BLOCK_GAIN;
 // The pads variants: the instrument's sixteen pads are on keys 84 to 99, where only its clap.note-name leads, and
@@ -451,6 +456,7 @@ struct Voice
     double velocity = 0, phase = 0, env = 0;
     double shift = 0; // the track transpose when the note began (SPEC 4.10)
     uint32_t noise = 1; // CONF_GOOD_TRANSPOSE_NOISE: the same noise for every note
+    std::array<double, 6> chord{}; // CONF_BROKEN_TRANSPOSE_CHORD: the phases of its saws, 0 to 1
     uint64_t age = 0;
 };
 
@@ -480,9 +486,9 @@ struct Inst
     std::atomic<bool> initialized{false};
     std::atomic<std::thread::id> mainThread{};
     std::atomic<int> audioDepth{0};
-    // Where this host makes the instance's audio-thread calls, and a set_transpose on the main thread while active that
-    // only its next audio-thread call can judge (SPEC 4.10, for a host without clap.thread-check).
-    std::atomic<bool> audioOnMain{false}, audioOffMain{false}, transposeOnMain{false};
+    // Where this host calls process, and a set_transpose on the main thread while active that only the next process can
+    // judge (SPEC 4.10, for a host without clap.thread-check).
+    std::atomic<bool> processOnMain{false}, processOffMain{false}, transposeOnMain{false};
     bool externalInput = false;
     bool midiOnly = false; // CONF_GOOD_ALLOWED with a host without clap.note-ports
 
@@ -627,11 +633,8 @@ class AudioCall
             AUDIO_V(in, "10", "call-before-init", "%s called before plugin->init", what);
         // CLAP lets a host make the main thread the audio thread, so this is a warning, not a violation.
         const bool main = onMain(in);
-        (main ? in.audioOnMain : in.audioOffMain).store(true);
         if (main)
             audioCallOnMain(in, what, section);
-        if (in.transposeOnMain.exchange(false) && ! main)
-            transposeMainActive(in);
         if (in.threadCheck && ! in.threadCheck->is_audio_thread(in.host))
             AUDIO_V(in, "10", "thread-check-audio",
                     "%s ran where the host's clap.thread-check says it is not an audio thread", what);
@@ -1162,6 +1165,20 @@ double noiseOf(Voice& v)
     return static_cast<double>(v.noise) / 4294967296.0 * 2 - 1;
 }
 
+// CONF_BROKEN_TRANSPOSE_CHORD: the next sample of a minor eleventh chord of saws, whose wave does not repeat soon.
+double chordOf(Voice& v, double step)
+{
+    constexpr std::array<int, 6> kNotes{0, 3, 7, 10, 14, 17};
+    double sum = 0;
+    for (std::size_t i = 0; i < kNotes.size(); ++i)
+    {
+        v.chord[i] += step * std::pow(2.0, kNotes[i] / 12.0);
+        v.chord[i] -= std::floor(v.chord[i]);
+        sum += (2 * v.chord[i] - 1) / 6;
+    }
+    return sum;
+}
+
 float monoSample(Inst& in, double rate)
 {
     // params-only: a decaying tone per voice
@@ -1177,6 +1194,8 @@ float monoSample(Inst& in, double rate)
         double s = std::sin(v.phase) + shape * std::sin(3 * v.phase) / 3;
         if (kBroken == CONF_GOOD_TRANSPOSE_NOISE)
             s = noiseOf(v);
+        if (kBroken == CONF_BROKEN_TRANSPOSE_CHORD)
+            s = chordOf(v, f / rate);
         sum += s * v.env * v.velocity;
         v.phase += kTwoPi * f / rate;
         if (v.phase >= kTwoPi)
@@ -1212,6 +1231,8 @@ void stereoSample(Inst& in, double rate, const TransportRead& t, double beat, fl
         }
         if (kBroken == CONF_GOOD_TRANSPOSE_NOISE)
             s = noiseOf(v);
+        if (kBroken == CONF_BROKEN_TRANSPOSE_CHORD)
+            s = chordOf(v, f / rate);
         sum += s * v.env * v.velocity;
         v.phase += kTwoPi * f / rate;
         if (v.phase >= kTwoPi)
@@ -1361,6 +1382,10 @@ clap_process_status process(const clap_plugin_t* p, const clap_process_t* pr)
 {
     auto& in = inst(p);
     AudioCall call(in, "process");
+    const bool onMainThread = onMain(in);
+    (onMainThread ? in.processOnMain : in.processOffMain).store(true);
+    if (in.transposeOnMain.exchange(false) && ! onMainThread)
+        transposeMainActive(in);
     if (! pr)
     {
         AUDIO_V(in, "10", "process-null", "process with a null clap_process_t");
@@ -2724,13 +2749,13 @@ void setTranspose(const clap_plugin_t* p, int32_t semitones)
     checkLibrary(in, "set_transpose");
     const bool audio = in.active;
     // CLAP lets a host make its main thread the audio thread. This host does when its clap.thread-check says so or,
-    // without that, when it makes the instance's audio-thread calls there too; before the first of them, the next one
-    // tells.
+    // without that, when it calls process there and nowhere else; before the first process, the next one tells.
     if (audio && onMain(in))
     {
-        if (in.threadCheck ? in.threadCheck->is_audio_thread(in.host) : in.audioOnMain.load())
+        if (in.threadCheck ? in.threadCheck->is_audio_thread(in.host)
+                           : in.processOnMain.load() && ! in.processOffMain.load())
             audioCallOnMain(in, "set_transpose");
-        else if (in.threadCheck || in.audioOffMain.load())
+        else if (in.threadCheck || in.processOffMain.load())
             transposeMainActive(in);
         else
             in.transposeOnMain.store(true);
@@ -2812,6 +2837,21 @@ const void* pluginExtension(const clap_plugin_t* p, const char* id)
                 instance.externalInput = source == SIXTEEN_INPUT_EXTERNAL;
             }};
         return &route;
+    }
+    if (kind == Kind::Instrument && ! std::strcmp(id, SIXTEEN_EXT_SAMPLE_MENU) &&
+        (kBroken == CONF_GOOD_SAMPLE_MENU || kBroken == CONF_BROKEN_SAMPLE_MENU))
+    {
+        static const sixteen_plugin_sample_menu_t menu = {
+            kBroken == CONF_BROKEN_SAMPLE_MENU ? 0u : uint32_t(sizeof(sixteen_plugin_sample_menu_t)),
+            SIXTEEN_SAMPLE_MENU_VERSION,
+            [](const clap_plugin_t* plugin, uint32_t, const char*, char*, uint32_t) {
+                auto& instance = inst(plugin);
+                mainCall(instance, "sample-menu.load", "9.10");
+                rec.add(true, instance.desc->clap.id, "9.10", "sample-menu-unasked", "load without a request");
+                return false;
+            },
+            nullptr};
+        return &menu;
     }
     if (kTransposes && instrument && ! std::strcmp(id, SIXTEEN_EXT_TRANSPOSE))
         return &transposeExt;

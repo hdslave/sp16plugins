@@ -158,15 +158,15 @@ strike.
 
 For an instrument that offers [`org.sixteen.transpose/1`](../include/sixteen/transpose.h), the checker calls
 `set_transpose` as SPEC 4.10 says a host does: after each activation, before the next `process`, on the audio thread,
-and once on the main thread before activation. It fails 4.10 when a value of 0 does not match, bit for bit, a host
-that never calls it; when neither +7 nor -5 changes the next note; when a change silences a sounding note, or that
-note no longer ends at its off (by id, and by key); and when the saved state changes, which it checks for a silent
-plug-in too. It tries a fifth and a fourth because an instrument that keeps its notes in range by octaves can answer
-+12 with the same note. A next note that does not change is only a warning when the sound has no clear pitch, such as
-noise. The checker also warns when a change alters a note that already sounds, which a held arpeggio may do. A host
-changes the value between two blocks, so each of these renders is compared with one that splits its block at the same
-frame: otherwise work done once per block (3.2) would look like an effect of the transpose. A wrong version, a short
-`struct_size` or a null callback fails in `basics`.
+and once on the main thread before activation. It fails 4.10 when a value of 0 does not match, bit for bit, a host that
+never calls it; when neither +7 nor -5 changes the next note; when a change silences a sounding note, or that note no
+longer ends at its off (by id, and by key); and when the saved state changes, which it checks for a silent plug-in too.
+It tries a fifth and a fourth because an instrument that keeps its notes in range by octaves can answer +12 with the
+same note. A next note that does not change is only a warning when the sound is noise, without a tone that repeats or
+stays in place in its spectrum; a chord counts as a tone. The checker also warns when a change alters a note that
+already sounds, which a held arpeggio may do. A host changes the value between two blocks, so each of these renders is
+compared with one that splits its block at the same frame: otherwise work done once per block (3.2) would look like an
+effect of the transpose. A wrong version, a short `struct_size` or a null callback fails in `basics`.
 
 A choke (4.4, 4.5) must stop the voices at once, but an effect stage inside the plug-in, such as its reverb, may ring
 on (4.5). So the check does not wait for silence: it passes when the output is quiet within 20 ms, or when, from 4
@@ -180,22 +180,23 @@ Not checked: SPEC 2 other than the release ZIP (folders, scanning, duplicates) a
 matters outside a single `.clap`; 7.3 and 7.4 are about when a host saves; 10.6 (blocking or allocating in `process`)
 cannot be seen from outside; 12 (BYPASS) and the latency compensation itself are host behaviour; 9.5 (where the canvas
 appears) is the host's page; 4.8 (expression events and MIDI CCs, which a plug-in must not require) and 14.4 cannot be
-tested from outside beyond 14.2. Nor are these: two instances with two main threads called at the same time (10.2),
-the calls of 10.7 arriving while the plug-in processes, the optional events of 4.8, `PARAM_MOD` and transport changes
-inside a block, and a state's bytes (7.1: only its sound). The conformance plug-in does not check a host's own stop
-decisions of 11.2 to 11.4, its release when the sequencer stops (4.5), that it reads the audio ports, note ports and
-parameters again after a restart (3.6: only the latency read is checked), or that it keeps the surface's pixels
-between renders (9.1). For the newest rules: what keys do in a plug-in's own sequencer (4.3); the pitch a transposed
-note has (only that it changed), and the plug-in's own sequence under a transpose, since `notes` runs with the
-transport stopped (4.10); whether the note names and their keys are the right ones (4.11: `notes` only plays them
-where key 60 is silent); the order of a page's slots and when `suggest_page` is called (6.2); whether a tap or a step
-of the selector is reported in a gesture (6.7); clicks from a jumping value (6.9); a state that names a missing file
-(7.5); the tolerance of a tap (9.9); and cost (10.8). For a host, the conformance plug-in cannot see whether a
-transpose is left in the keys, live ones included, or missing from a recorded step (4.3, 4.10); whether the block was
-split where the transpose changed (4.10); an off that comes later than the on of the note it meets (4.7); whether the
-encoders follow `suggest_page` (6.2); automation that goes on during a plug-in's gesture, or what the host records
-(6.7); whether the parameter's own value comes back after automation, or what is saved (6.8); or what a mute silences
-(12.3).
+tested from outside beyond 14.2. Nor are these: two instances with two main threads called at the same time (10.2), the
+calls of 10.7 arriving while the plug-in processes, the optional events of 4.8, `PARAM_MOD` and transport changes inside
+a block, and a state's bytes (7.1: only its sound). The conformance plug-in does not check a host's own stop decisions
+of 11.2 to 11.4, its release when the sequencer stops (4.5), that it reads the audio ports, note ports and parameters
+again after a restart (3.6: only the latency read is checked), or that it keeps the surface's pixels between renders
+(9.1). For the newest rules: what keys do in a plug-in's own sequencer (4.3); the pitch a transposed note has (only that
+it changed), and the plug-in's own sequence under a transpose, since `notes` runs with the transport stopped (4.10);
+whether the note names and their keys are the right ones (4.11: `notes` only plays them where key 60 is silent); the
+order of a page's slots and when `suggest_page` is called (6.2); whether a tap or a step of the selector is reported in
+a gesture (6.7); clicks from a jumping value (6.9); a state that names a missing file (7.5); the tolerance of a tap
+(9.9); what a plug-in does with a file from the host's sample menu (9.10: only the extension's struct is checked, in
+`basics`); and cost (10.8). For a host, the conformance plug-in cannot see whether a transpose is left in the keys, live
+ones included, or missing from a recorded step (4.3, 4.10); whether the block was split where the transpose changed
+(4.10); an off that comes later than the on of the note it meets (4.7); whether the encoders follow `suggest_page`
+(6.2); automation that goes on during a plug-in's gesture, or what the host records (6.7); whether the parameter's own
+value comes back after automation, or what is saved (6.8); what its sample menu offers and loads (9.10); or what a mute
+silences (12.3).
 
 The checker's unit build under qemu, as a plug-in's CI runs it, is in
 [testing-and-release.md](../docs/testing-and-release.md#the-unit-build-under-qemu).
@@ -325,22 +326,22 @@ each `set_transpose` comes before the first note of the new pitch and after the 
   choke handled like a release (4.4, 4.5), transport flags (5), sleep with a note still sounding and a tremolo that a
   sleep shifts (11.6), remote controls (6.2), `get_value` against `params-v1:` (7.2), presets that fail or report an
   error (8.1), the `knobs()` bank (6.3), version 1 painting (9.2), two instances sharing a filter (3.7), a host
-  extension used without a null check (14.2), a plug-in that exits, aborts in `deinit` and hangs (8.1, 9.1, 10.1);
-  and, for the unit only, one exported symbol too many (1.2), code built for VFPv4 (1.3), code built for ARMv7VE
-  integer divide (1.3, `--elf-only`), and no `clap_entry` with a symbol without a version (1.2, 1.3, `--elf-only`). Of
-  the `transpose-*` variants, eleven break one rule of 4.10 each: a short struct, a value that is ignored (also with a
-  gain that moves once per block, and also in a drum plug-in that is silent at key 60), one that changes the sound at
+  extension used without a null check (14.2), a plug-in that exits, aborts in `deinit` and hangs (8.1, 9.1, 10.1); and,
+  for the unit only, one exported symbol too many (1.2), code built for VFPv4 (1.3), code built for ARMv7VE integer
+  divide (1.3, `--elf-only`), and no `clap_entry` with a symbol without a version (1.2, 1.3, `--elf-only`). Of the
+  `transpose-*` variants, twelve break one rule of 4.10 each: a short struct, a value that is ignored (also with a gain
+  that moves once per block, by a chord, and in a drum plug-in that is silent at key 60), one that changes the sound at
   0, one that bends or cuts the sounding note (bending is a warning), one that loses its off, one that ends up in the
   state (also in the drum plug-in, and in one that makes no sound). `transpose-noise` has no pitch to move and gets a
-  4.10 warning; `retrigger` ignores a second note-on for a held key (a 4.4 warning). Eight variants are not broken and
+  4.10 warning; `retrigger` ignores a second note-on for a held key (a 4.4 warning). Nine variants are not broken and
   must pass: `transpose-range` (keeps a transposed pitch in its range), `transpose-block-gain` (a gain that moves once
   per block must not look like an effect of the transpose), `transpose-pads` (sixteen pads, found by their names or at
-  key 36), `echo` (its own echo rings on after a choke, longer when louder), `allowed` (a note id that sets the phase,
-  a MIDI-only note port with a minimal host, a MIDI note-off that ends one note, a state load finished on a worker
-  thread, per-thread data with a destructor on the audio thread, which the checker's thread must run before it unloads
-  the library, row padding written: a 9.4 warning), `audio-input` and `transpose` (the optional extensions of 3.9 and
-  4.10) and `host-paths` (a restart while it plays, a tail that grows with `clap_host_tail.changed`, `request_process`
-  from `on_main_thread`);
+  key 36), `echo` (its own echo rings on after a choke, longer when louder), `allowed` (a note id that sets the phase, a
+  MIDI-only note port with a minimal host, a MIDI note-off that ends one note, a state load finished on a worker thread,
+  per-thread data with a destructor on the audio thread, which the checker's thread must run before it unloads the
+  library, row padding written: a 9.4 warning), `audio-input`, `transpose` and `sample-menu` (the optional extensions of
+  3.9, 4.10 and 9.10; `sample-menu-size` and `audio-input-size` offer a short struct and fail) and `host-paths` (a
+  restart while it plays, a tail that grows with `clap_host_tail.changed`, `request_process` from `on_main_thread`);
 - `check-template`: builds `template/` and checks `template-plugins.clap` with zero failures and zero warnings (adding
   `--unit` for the ARM build);
 - `check-plugin-option`, `check-zip-option`, `check-elf-only`: the options of the same names;

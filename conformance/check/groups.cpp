@@ -7,6 +7,7 @@
 #include <cctype>
 #include <chrono>
 #include <cmath>
+#include <complex>
 #include <cstring>
 #include <functional>
 #include <map>
@@ -1113,8 +1114,83 @@ void checkRetrigger(Session& s, const std::string& id, bool clap, int key, doubl
             what + " changes nothing (SPEC 4.4: it is a new note, which SHOULD strike again even in a monophonic plug-in)");
 }
 
-// Whether a sound has a pitch: some lag up to 46 ms, past the first zero of its autocorrelation, brings the wave back.
-// Noise never comes back.
+// The magnitudes of kFrame samples from `from` on, under a Hann window.
+constexpr std::size_t kFrame = 4096;
+std::vector<double> spectrum(const std::vector<float>& x, std::size_t from)
+{
+    const double pi = std::acos(-1.0);
+    std::vector<std::complex<double>> f(kFrame);
+    for (std::size_t i = 0, j = 0; i < kFrame; ++i)
+    {
+        f[j] = x[from + i] * (0.5 - 0.5 * std::cos(2 * pi * static_cast<double>(i) / kFrame));
+        std::size_t bit = kFrame / 2;
+        for (; j & bit; bit /= 2)
+            j ^= bit;
+        j |= bit;
+    }
+    for (std::size_t half = 1; half < kFrame; half *= 2)
+        for (std::size_t k = 0; k < half; ++k)
+        {
+            const auto turn = std::polar(1.0, -pi * static_cast<double>(k) / static_cast<double>(half));
+            for (std::size_t i = k; i < kFrame; i += 2 * half)
+            {
+                const auto odd = f[i + half] * turn;
+                f[i + half] = f[i] - odd;
+                f[i] += odd;
+            }
+        }
+    std::vector<double> out(kFrame / 2);
+    for (std::size_t i = 0; i < out.size(); ++i)
+        out[i] = std::abs(f[i]);
+    return out;
+}
+
+// How well the lines of a sound's spectrum stay where they are from one 93 ms frame to the next, 0 to 1: each bin
+// against the 25 around it, compared between frames. Tones hold their places, also those of a chord whose wave does not
+// repeat (dim7 and min11 chords of saws: 0.9, thickly detuned ones 0.4 and more). The peaks of noise move each time
+// (white and filtered noise: under 0.1, a 20 Hz band of it up to 0.3).
+double steadyLines(const std::vector<float>& x, std::size_t from)
+{
+    std::vector<double> before, beforeLine;
+    double loudBefore = 0, sum = 0;
+    int pairs = 0;
+    for (std::size_t frame = 0; frame < 8 && from + (frame + 1) * kFrame <= x.size(); ++frame)
+    {
+        const auto now = spectrum(x, from + frame * kFrame);
+        const double loud = *std::max_element(now.begin(), now.end());
+        std::vector<double> line(now.size()), around(now.size());
+        for (std::size_t i = 0; i < now.size(); ++i)
+        {
+            const std::size_t lo = i > 12 ? i - 12 : 0, hi = std::min(now.size() - 1, i + 12);
+            for (std::size_t k = lo; k <= hi; ++k)
+                around[i] += now[k] / static_cast<double>(hi - lo + 1);
+            line[i] = around[i] > 0 ? now[i] / around[i] : 0;
+        }
+        if (frame > 0)
+        {
+            if (loud < 0.01 * loudBefore) // it has died away
+                break;
+            double n = 0, a = 0, b = 0, aa = 0, bb = 0, ab = 0;
+            for (std::size_t i = 2; i < now.size(); ++i)
+                if (around[i] > 0.003 * loud && before[i] > 0.003 * loudBefore)
+                {
+                    n += 1, a += beforeLine[i], b += line[i];
+                    aa += beforeLine[i] * beforeLine[i], bb += line[i] * line[i], ab += beforeLine[i] * line[i];
+                }
+            const double spread = (n * aa - a * a) * (n * bb - b * b);
+            if (n >= 8 && spread > 0)
+            {
+                sum += (n * ab - a * b) / std::sqrt(spread);
+                ++pairs;
+            }
+        }
+        before = around, beforeLine = line, loudBefore = loud;
+    }
+    return pairs ? sum / pairs : 0;
+}
+
+// Whether a sound has pitches to move. Either some lag up to 46 ms, past the first zero of its autocorrelation, brings
+// the wave back, or the lines of its spectrum stay in place. Noise does neither.
 bool pitched(const Audio& a, double thr)
 {
     constexpr std::size_t kWindow = 2048;
@@ -1153,7 +1229,7 @@ bool pitched(const Audio& a, double thr)
         if (crossed && later > 1e-3 * first && sum > 0.6 * std::sqrt(first * later))
             return true;
     }
-    return false;
+    return steadyLines(a.l, from) > 0.3 || steadyLines(a.r, from) > 0.3;
 }
 
 // SPEC 4.10, for an instrument that takes the host's track transpose itself. The transport is stopped, so what the
