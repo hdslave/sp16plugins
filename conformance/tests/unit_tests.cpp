@@ -192,9 +192,26 @@ int main(int, char** argv)
         const char* says = ""; // what a finding must contain
     };
     const ZipCase zips[] = {
+        // The contents are dragged into the stick's Plugins/ folder.
+        {"dragged: a .clap alone", {{"Synth.clap"}}, true},
+        {"dragged: a .clap, its data and its documentation",
+         {{"Synth.clap"}, {"Synth/", 040755}, {"Synth/docs/README.txt"}, {"Synth/waves/saw.bin"}}, true, "support in Synth/"},
+        {"dragged: no .clap", {{"Synth/docs/README.txt"}}, false, "at the top of the ZIP"},
+        {"dragged: two .clap files", {{"A.clap"}, {"B.clap"}}, false},
+        {"dragged: a .clap in the folder", {{"Synth/Synth.clap"}}, false, "is in a folder"},
+        {"dragged: a second .clap in the folder", {{"Synth.clap"}, {"Synth/docs/Other.CLAP"}}, false, "is in a folder"},
+        {"dragged: two folders", {{"Synth.clap"}, {"Synth/a"}, {"Synth-docs/b"}}, false, "one folder of its own"},
+        {"dragged: a file beside the .clap", {{"Synth.clap"}, {"README.txt"}}, false, "beside the .clap"},
+        {"dragged: macOS's archive folder", {{"Synth.clap"}, {"Synth/a"}, {"__MACOSX/._Synth.clap"}}, false},
+        {"dragged: the user's samples", {{"Synth.clap"}, {"SAMPLES/kick.wav"}}, false, "the user's audio files"},
+        {"dragged: a program's folder", {{"Synth.clap"}, {"other-system/x"}}, false, "a folder of the stick"},
+        {"dragged: a macOS bundle", {{"Synth.clap/Contents/MacOS/Synth"}}, false, "macOS bundle"},
+        {"dragged: an empty macOS bundle", {{"Synth.clap/", 040755}}, false, "macOS bundle"},
+        {"dragged: names that differ only in ASCII case", {{"Synth.clap"}, {"Synth/a"}, {"synth/b"}}, false},
+        // The older form, which unzips at the root of the stick.
         {"a .clap and its documentation folder",
          {{"Plugins/", 040755}, {"Plugins/Synth.clap"}, {"Plugins/Synth-docs/", 040755}, {"Plugins/Synth-docs/README.txt"}},
-         true},
+         true, "loses every other plug-in"},
         {"a .clap with shared documentation",
          {{"Plugins/Synth.clap"}, {"PluginDocs/", 040755}, {"PluginDocs/Display Name-docs/", 040755},
           {"PluginDocs/Display Name-docs/README.txt"}, {"PluginDocs/Display Name-docs/licenses/LICENSE.txt"}}, true},

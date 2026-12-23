@@ -38,6 +38,16 @@ bool fitsStick(const std::string& part)
            std::none_of(part.begin(), part.end(), [](unsigned char ch) { return ch < 0x20 || ch == 0x7f; });
 }
 
+bool isStickFolder(const std::string& name) // the places of STICK.md 1
+{
+    const auto n = lower(name);
+    const auto ends = [&](const std::string& with) {
+        return n.size() > with.size() && n.compare(n.size() - with.size(), with.size(), with) == 0;
+    };
+    return n == "projects" || n == "samples" || n == "presets" || n == "apps" || n == "pioneer dj sampler" ||
+           n == "toraiz" || ends("-system") || ends("-data") || ends("-gui");
+}
+
 bool endsWithClap(const std::string& name)
 {
     return name.size() > 5 && lower(name.substr(name.size() - 5)) == ".clap";
@@ -90,8 +100,15 @@ std::vector<Finding> checkReleaseZip(const std::string& path)
         return out;
     }
 
+    struct Member
+    {
+        std::string name;
+        std::vector<std::string> parts;
+        bool folder;
+    };
+    std::vector<Member> members;
     std::vector<std::string> claps;
-    std::map<std::string, std::string> otherFolders; // Plugins/<Folder>/ of support files: lowercase -> as written
+    std::map<std::string, std::string> otherFolders; // folders of support files: lowercase -> as written
     std::string docsFolder;
     std::map<std::string, std::string> seenDirs;     // lowercase folder path (no trailing /) -> as written
     std::map<std::string, std::string> seenFiles;    // lowercase file path -> as written
@@ -208,6 +225,48 @@ std::vector<Finding> checkReleaseZip(const std::string& path)
             seenFiles.emplace(key, name);
         }
 
+        members.push_back({name, std::move(parts), folder});
+    }
+
+    // The older form unzips at the root of the stick and has a Plugins/ folder. The contents of the current form are
+    // dragged into the stick's Plugins/ folder.
+    const bool older = std::any_of(members.begin(), members.end(), [](const Member& m) {
+        const auto top = lower(m.parts.front());
+        return top == "plugins" || top == "plugindocs";
+    });
+    for (const auto& [name, parts, folder] : members)
+    {
+        bool clean = true;
+        if (! older)
+        {
+            for (std::size_t k = 0; k < parts.size() && clean; ++k)
+                if (endsWithClap(parts[k]) && (folder || k + 1 < parts.size()))
+                {
+                    fail("\"" + name + "\" is inside a .clap folder (a macOS bundle; for the unit a .clap is one file)");
+                    clean = false;
+                }
+            if (! clean)
+                continue;
+            if (! folder)
+                ++files;
+            if (! folder && endsWithClap(parts.back()))
+            {
+                if (parts.size() == 1)
+                    claps.push_back(name);
+                else
+                    fail("\"" + name + "\" is in a folder (the .clap is at the top of the ZIP)");
+            }
+            else if (parts.size() == 1 && ! folder)
+                fail("\"" + name + "\" is beside the .clap (other files go in one <Folder>/)");
+            else if (isStickFolder(parts.front()))
+                fail("\"" + parts.front() + "/\" is a folder of the stick, " +
+                     (lower(parts.front()) == "samples"   ? "the user's audio files"
+                      : lower(parts.front()) == "presets" ? "the user's presets"
+                                                          : "not the plug-in's own"));
+            else
+                otherFolders.emplace(lower(parts.front()), parts.front());
+            continue;
+        }
         const bool documentation = parts.front() == "PluginDocs";
         if (parts.front() != "Plugins" && ! documentation)
         {
@@ -264,7 +323,7 @@ std::vector<Finding> checkReleaseZip(const std::string& path)
             otherFolders.emplace(lower(parts[1]), parts[1]);
     }
     if (claps.empty())
-        fail("no .clap file under Plugins/");
+        fail(older ? "no .clap file under Plugins/" : "no .clap file at the top of the ZIP");
     else if (claps.size() > 1)
         fail(std::to_string(claps.size()) + " .clap files (exactly one: \"" + claps[0] + "\", \"" + claps[1] + "\"" +
              (claps.size() > 2 ? ", ..." : "") + ")");
@@ -273,15 +332,22 @@ std::vector<Finding> checkReleaseZip(const std::string& path)
         std::string list;
         for (const auto& [key, folder] : otherFolders)
             list += (list.empty() ? "" : ", ") + folder + "/";
-        fail("other files in " + std::to_string(otherFolders.size()) + " folders under Plugins/ (" + list +
-             "): one folder of its own");
+        fail("other files in " + std::to_string(otherFolders.size()) + " folders" + (older ? " under Plugins/" : "") + " (" +
+             list + "): one folder of its own");
     }
-    if (out.empty())
-        out.push_back({"PASS", "2.5",
-                       "one .clap, \"" + claps[0] + "\", and " + std::to_string(files - 1) + " other file(s)" +
-                           (otherFolders.empty() ? std::string() : ", support in Plugins/" + otherFolders.begin()->second + "/") +
-                           (docsFolder.empty() ? std::string() : ", docs in PluginDocs/" + docsFolder + "/") +
-                           " (" + std::to_string(entries) + " entries)"});
+    if (! out.empty())
+        return out;
+    if (older)
+        out.push_back({"WARN", "2.5",
+                       "the older form, with a Plugins/ folder: a player who drags it onto the stick on a Mac and chooses "
+                       "Replace loses every other plug-in. Put the .clap and its folder at the top of the ZIP"});
+    out.push_back({"PASS", "2.5",
+                   "one .clap, \"" + claps[0] + "\", and " + std::to_string(files - 1) + " other file(s)" +
+                       (otherFolders.empty() ? std::string()
+                                             : std::string(", support in ") + (older ? "Plugins/" : "") +
+                                                   otherFolders.begin()->second + "/") +
+                       (docsFolder.empty() ? std::string() : ", docs in PluginDocs/" + docsFolder + "/") + " (" +
+                       std::to_string(entries) + " entries)"});
     return out;
 }
 

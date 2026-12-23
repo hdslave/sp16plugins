@@ -62,17 +62,18 @@ a full project.
 
 ## The release ZIP
 
-A release for the unit is one ZIP that unzips at the root of the stick (SPEC 2.5):
+A release for the unit is one ZIP. The player drags what is in it into the `Plugins/` folder of the stick (SPEC 2.5):
 
 ```
-Plugins/template-plugins.clap          exactly one .clap
-PluginDocs/template-plugins-docs/       readme and licences
+template-plugins.clap                   exactly one .clap
+template-plugins/docs/                  readme and licences
+template-plugins/...                    runtime data, if any
 ```
 
-The ZIP uses the two shared folders above. User presets live under `Presets/`. A manually packaged `.clap` can also
-sit in `Plugins/<Folder>/<File>.clap`, with runtime data beside it. The checker also accepts existing packages that
-keep their documentation in the single support folder under `Plugins/`. Nothing goes in `Presets/` or `Samples/`, which
-belong to the player. Use the template for the shared layout:
+There is no `Plugins/` folder in the ZIP, on purpose. A player who drags such a folder onto the stick on a Mac and
+chooses **Replace** loses every other plug-in in it. The checker still accepts ZIPs of that older form, with a warning.
+Nothing goes in `Presets/` or `Samples/`, which belong to the player ([the stick layout](../STICK.md)). Use the
+template:
 
 ```sh
 ./package.sh build-unit/template-plugins.clap release-docs template-plugins-0.1.0-SP-16.zip
@@ -82,15 +83,14 @@ Name the ZIP `<File>-<version>-SP-16.zip`, after the `.clap` it holds. A plug-in
 one clearly named download for each. Leave the other devices' screens, data, pictures and instructions out of this ZIP
 and out of the binary: they cost memory on the unit and describe controls the player does not have.
 
-The docs folder is named after the plug-in as users see it, which may differ from the file name: pass that name with
-`--name` (`./package.sh --name "Template Synth" ...` makes `PluginDocs/Template Synth-docs/`); without it, the file's
-name is used. The script rejects desktop binaries, path components the stick cannot store, and ASCII case collisions.
-Check the finished ZIP against SPEC 2.5 with `sp16plugins-check --zip template-plugins-0.1.0-SP-16.zip`.
+The folder has the file's name, so that the two stay together in the list. The script rejects desktop binaries, path
+components the stick cannot store, and ASCII case collisions. Check the finished ZIP against SPEC 2.5 with
+`sp16plugins-check --zip template-plugins-0.1.0-SP-16.zip`.
 
-Put the README, your licence, and notices for everything you ship in the docs folder. Use `--data <folder>` for
-files the plug-in reads or for file-backed factory presets. The script installs that folder's contents under
-`Plugins/<File>/`, using the binary's filename stem. Keep the runtime paths your plug-in expects when upgrading an
-existing release. [Licensing guide](licensing.md)
+Put the README, your licence, and notices for everything you ship in the docs folder. Use `--data <folder>` for files
+the plug-in reads or for file-backed factory presets. The script puts that folder's contents in `<File>/`, using the
+binary's filename stem, which becomes `Plugins/<File>/` on the stick. The data folder cannot have a `docs` of its own.
+Keep the runtime paths your plug-in expects when upgrading an existing release. [Licensing guide](licensing.md)
 
 ## Versions
 
@@ -107,9 +107,9 @@ README. Between versions, keep what projects and presets store:
 
 **Renaming.** If the plug-in's public name has changed, one release may rename the `.clap` to match (SPEC 1.5). The id
 stays the same, so hosts still find the plug-in for old projects. The old file does not go away by itself, though: a
-stick that holds both has two files with one id, and the host uses only the first one it finds, which may be the old
-one. Name the file that is replaced in the release notes and the install text, and tell the player to delete it. Do not
-rename again after that.
+stick that holds both has two files with one id. Hosts that compare versions use the newer one (SPEC 2.3); others use
+the first they find, which may be the old one. Name the file that is replaced in the release notes and the install text,
+and tell the player to delete it. Do not rename again after that.
 
 To change what a parameter's values mean, add a parameter with a new id and drop the old one, or raise your state's
 version and convert old values; keep in mind that recorded automation of the old parameter is not converted.
@@ -121,7 +121,8 @@ version and convert old values; keep in mind that recorded automation of the old
 - [ ] Played on the unit, in the worst case, next to other tracks.
 - [ ] The heaviest bundled preset was measured at full polyphony at 44.1 kHz with 64-frame blocks, and its cost is in
       the release notes.
-- [ ] The ZIP's `Plugins/` entries contain the binary and its runtime files, and `PluginDocs/` has the README, licence and notices.
+- [ ] The ZIP holds the binary and one folder with its runtime files, and `docs/` in it has the README, licence and
+  notices.
 - [ ] The ZIP is named `<File>-<version>-SP-16.zip` and holds nothing that only another device uses.
 - [ ] Ids, file name, parameter ids and preset keys are the same as in your previous release. If the file was renamed to
       match a new public name, the release notes and the install text name the file it replaces.

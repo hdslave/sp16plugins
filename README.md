@@ -25,16 +25,18 @@ for the unit, check it, package it, and play it on the unit.
     versioning;
   - [licensing.md](docs/licensing.md): what you may ship, and under which terms.
 
-In short, a plug-in for the unit is a CLAP 1.2 plug-in built for 32-bit ARM (`softfp`, glibc 2.13 or older, static
-C++ runtime, `clap_entry` its only export), shipped as one ZIP that unzips at the stick's root. The binary and runtime
-data go under `Plugins/`, and the shared documentation goes under `PluginDocs/`. It offers `clap.audio-ports`,
-`clap.note-ports` for an instrument, `clap.params` with
-`clap.remote-controls` pages for the six encoders, `clap.state`, bundled presets through the preset-discovery factory
-if it has any, and its own page through `org.sixteen.screen/2` (and `/1` for hosts that have only version 1) if it
-draws one.
+In short, a plug-in for the unit is a CLAP 1.2 plug-in built for 32-bit ARM (`softfp`, glibc 2.13 or older, static C++
+runtime, `clap_entry` its only export), shipped as one ZIP whose contents are dragged into the stick's `Plugins/`
+folder: the binary, and one folder with its runtime data and documentation. It offers `clap.audio-ports`,
+`clap.note-ports` for an instrument, `clap.params` with `clap.remote-controls` pages for the six encoders, `clap.state`,
+bundled presets through the preset-discovery factory if it has any, and its own page through `org.sixteen.screen/2` (and
+`/1` for hosts that have only version 1) if it draws one.
 
 ## The standard
 
+- [STICK.md](STICK.md): the stick layout (a draft): one place each for programs, projects, samples, plug-ins, presets,
+  settings and boot files, shared by every app and the unit's own software, and release ZIPs that never replace the
+  player's files.
 - [SPEC.md](SPEC.md): the standard (a draft): the binary, the shared folders, audio, notes, transport, parameters
   and the encoders, state, presets (the user-preset file format), the plug-in's screen, threads, sleep, BYPASS,
   versions of the standard, and the host extensions a plug-in may rely on.
@@ -58,7 +60,8 @@ draws one.
   a strict test plug-in shows whether a host follows it.
 - [docs/hosts.md](docs/hosts.md): which host apps support which parts of the standard today.
 
-The standard covers only what a plug-in sees. Each app keeps its own pages, projects and engine.
+The plug-in standard covers only what a plug-in sees, and the stick layout only where files go. Each app keeps its own
+pages, project format and engine.
 
 ### For host authors
 

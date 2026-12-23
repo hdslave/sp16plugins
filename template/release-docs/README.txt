@@ -10,12 +10,14 @@ Two CLAP plug-ins in one file, made from the sp16plugins template:
 
 Installing
 ----------
-Unzip this file at the root of the USB stick you start your host app from with the boot menu. It adds
+Unzip this file on your computer. On the USB stick you start your host app from, open the Plugins folder (make it at the
+root of the stick if it is missing) and drag these two into it:
 
-  Plugins/template-plugins.clap
-  PluginDocs/template-plugins-docs/   (this folder)
+  template-plugins.clap
+  template-plugins   (a folder: this file is in its docs folder)
 
-and nothing else. To remove the plug-ins, delete those two.
+If the computer asks, replace the older copies of these two. To remove the plug-ins, delete them. Eject the stick before
+you pull it out.
 
 Then, in the host app, put the instrument on a track and the effect in an effect slot, as the host's own
 documentation says.

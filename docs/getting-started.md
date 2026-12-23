@@ -137,13 +137,14 @@ It checks the unit's binary rule on your desktop. To also play the unit build un
 cd my-synth && ./package.sh build-unit/template-plugins.clap release-docs template-plugins-0.1.0-SP-16.zip
 ```
 
-What the ZIP holds, and how to name its docs folder after your plug-in with `--name`:
+What the ZIP holds:
 [testing-and-release.md](testing-and-release.md#the-release-zip).
 
 ## 8. Put it on the stick and open it
 
-1. Unzip the ZIP at the root of the stick. The host looks for the plug-in in `Plugins/` when the boot menu starts it.
-   The manuals and licences go in the shared `PluginDocs/`. [Host support](hosts.md)
+1. Unzip the ZIP on your computer. Open the stick's `Plugins/` folder (make it if it is missing) and drag what was in
+   the ZIP into it: the `.clap` and the folder beside it. The host looks there when the boot menu starts it.
+   [Host support](hosts.md)
 2. Start the host app from the boot menu.
 3. Put the instrument on a track and the effect in an effect slot, as the host app's own instructions say.
 4. Play. In hosts that support them ([hosts.md](hosts.md)), the six encoders follow the plug-in's remote-controls
