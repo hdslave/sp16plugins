@@ -37,7 +37,9 @@ How the hosts that exist today measure up is in [docs/hosts.md](docs/hosts.md).
 
 1. **The shared root.** On the unit, `<shared>` is the stick's root folder when the app was started by the boot menu
    (its `BOOTMENU_STICK` environment variable, when set and not empty), else `/root/data`. A host on the unit MUST
-   NOT keep plug-ins or their presets in a folder named after itself. A desktop build chooses its own `<shared>`.
+   NOT keep plug-ins or their presets in a folder named after itself. Two kinds of file that no host loads are not meant
+   by this: a bundled plug-in on its way to `Plugins/` (STICK.md 7.2), and the copy that 2.9 asks for. A desktop build
+   chooses its own `<shared>`.
 2. **Plug-ins.** `<shared>/Plugins/`. A host MUST scan it recursively, at least four folder levels deep, and SHOULD
    NOT go inside a `.clap` bundle except to find a macOS bundle's binary. A host MAY also scan its platform's CLAP
    folders and `CLAP_PATH` after it. (CLAP asks hosts to read `CLAP_PATH`; on the unit a host MAY ignore it.)
@@ -71,8 +73,9 @@ How the hosts that exist today measure up is in [docs/hosts.md](docs/hosts.md).
    NOT write, rename or delete anything there. A plug-in finds `<shared>` from the path given to `clap_entry.init`: it
    is the parent of the `Plugins` folder that holds the plug-in, else the rule of 2.1.
 9. **Replaced files.** An installer that updates a stick MAY remove a plug-in file or document that a newer release
-   replaced, only when its content is identical to a released version. It MUST keep a copy, and MUST NOT remove anything
-   under `Presets/` or `Samples/`.
+   replaced, only when its content is identical to a released version. It MUST keep a copy, at least until a later update
+   replaces that plug-in again, and MUST NOT remove anything under `Presets/` or `Samples/`. A file that is empty, or holds
+   only the beginning of the file being installed, is an interrupted copy of it and needs no copy.
 
 ## 3. Audio
 

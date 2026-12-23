@@ -8,6 +8,8 @@
 - Files: the contents of a plug-in's release ZIP are dragged into `Plugins/` (SPEC 2.5), because Finder's Replace with
   the older form deletes the player's other plug-ins. Plug-ins that are already on a stick need no change. The template
   makes the new ZIP; the checker accepts the older form with a warning.
+- Files: a program may keep a bundled plug-in in a folder of its own until it moves it to `Plugins/`, and a kept copy of a
+  replaced plug-in until the next update of it. No host loads either (SPEC 2.1, 2.9; STICK.md 7.2).
 - Added optional `org.sixteen.transpose/1` (SPEC 4.10, `include/sixteen/transpose.h`): a host passes its track
   transpose to an instrument whose keys pick a chord, a step or a sound, or that plays a sequence of its own, instead of
   adding it to the keys. No key carries it then, live keys included, and a recorded key is stored as it was sent. The

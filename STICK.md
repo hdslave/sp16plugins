@@ -136,9 +136,9 @@ An import keeps what both programs have. It does not promise that the project so
 2. A stick ZIP cannot hold `Plugins/`: Replace would delete the player's plug-ins. A program that comes with plug-ins
    ships them in `<id>-system/plug-ins-to-install/` and moves them to `Plugins/` when it starts. It goes by content,
    never by name or version alone:
-   - it replaces a file in `Plugins/` only when that is an unchanged copy of a version it shipped, and keeps the old one
-     in `<id>-data/` (SPEC 2.9). Any other file with the plug-in's name is the player's: it stays, and the bundled one is
-     left out;
+   - it replaces a file in `Plugins/` only when that is an unchanged copy of a released version, and keeps the old one in
+     `<id>-data/` (SPEC 2.9), or when it is an interrupted copy of the new one. Any other file or folder with the
+     plug-in's name is the player's: it stays, and the bundled one is left out;
    - a plug-in that the player deleted stays away until they copy a release onto the stick again;
    - each file arrives whole or not at all, and an interrupted move goes on at the next start.
 3. The player's plug-in presets go in `Presets/Plugins/` (SPEC 8.3), shared by every host.
