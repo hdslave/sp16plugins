@@ -43,6 +43,8 @@ draws one.
 - [include/sixteen/transpose.h](include/sixteen/transpose.h) passes the host's track transpose to an instrument whose
   keys pick a chord, a step or a sound, or that plays a sequence of its own. See
   [the example](docs/notes.md#track-transpose).
+- [include/sixteen/sample-menu.h](include/sixteen/sample-menu.h) opens the host's own sample menu for a plug-in that
+  plays the player's files. See [the example](docs/state-and-presets.md#let-the-host-choose-the-file).
 - [include/sixteen/screen.h](include/sixteen/screen.h): `org.sixteen.screen/2`, the plug-in's own picture on the
   page body. Copied unchanged from freesp16's plug-in SDK (`sdk/sp16-clap`), MIT, its copyright notice in
   [licenses/MIT-freesp16-sdk.txt](licenses/MIT-freesp16-sdk.txt). The "v2 plan (§10.2)" its comment names is

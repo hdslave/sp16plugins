@@ -79,11 +79,13 @@ publish it.
 ## States that name files
 
 A sampler or a wavetable synth can let the player load audio files. The player's own files live in `<shared>/Samples/`,
-which every app and plug-in on the stick can read (SPEC 2.8). Open your file list there, offer only reading, and never
-write, rename or delete anything in it. To find `<shared>`, take the parent of the `Plugins` folder in the path that
-`clap_entry.init` receives; where that path has no such folder, use the rule of SPEC 2.1.
+which every app and plug-in on the stick can read (SPEC 2.8). Let the host's menu choose them
+([below](#let-the-host-choose-the-file)), and open a file list of your own there on hosts without one. Offer only
+reading, and never write, rename or delete anything in it. To find `<shared>`, take the parent of the `Plugins` folder
+in the path that `clap_entry.init` receives; where that path has no such folder, use the rule of SPEC 2.1.
 
-Save where the file is, relative to `<shared>`, not its absolute path (SPEC 7.5):
+Save where the file is, relative to `<shared>`, not its absolute path (SPEC 7.5). Only a file kept outside `<shared>`,
+such as one on the unit's own storage, keeps its absolute path:
 
 ```
 Samples/Breaks/loop 01.wav
@@ -105,6 +107,37 @@ state is data from outside, and `..` would lead out of the folder.
   audio thread has let go.
 - Decide what you save. A path keeps projects small and follows the player's edits to the file; the samples themselves,
   inside your state, survive a lost file. Small data such as a single wave cycle can go in the state.
+
+### Let the host choose the file
+
+The player knows the host's sample menu: its folders, its search, how it plays a file before it is loaded. Open that
+menu from your page instead of drawing a file list (SPEC 9.10):
+
+```cpp
+#include <sixteen/sample-menu.h>
+
+// On your page, when the player taps the drum's file:
+const auto* menu = static_cast<const sixteen_host_sample_menu_t*>(
+    host->get_extension(host, SIXTEEN_EXT_SAMPLE_MENU_HOST));
+sixteen_sample_request_t ask{sizeof ask, SIXTEEN_SAMPLE_MENU_VERSION, drum, "KICK", currentPath, "wav"};
+if (! menu || menu->struct_size < sizeof *menu || ! menu->open(host, &ask))
+    showOwnFileList(); // a host without the menu
+
+// Your side, returned by get_extension for SIXTEEN_EXT_SAMPLE_MENU:
+bool load(const clap_plugin_t* p, uint32_t drum, const char* path, char* reason, uint32_t size)
+{
+    if (self(p).loadWave(drum, path)) // reads it here, on the main thread, and hands it to the audio thread
+        return true;
+    if (reason && size)
+        snprintf(reason, size, "This WAV has no audio");
+    return false; // the drum keeps the file it had
+}
+```
+
+`open` only asks. The menu appears after your call has returned, and your page may be closed while it shows, so `load`
+must not need the page. The player can load several files one after the other. `closed` ends the request, also when the
+menu never opened. Convert the path to one relative to `<shared>` when you save it, and give the menu the absolute path
+again.
 
 Data files of your own do not belong in `Samples/`. Ship them beside the plug-in (SPEC 2.5).
 

@@ -62,10 +62,11 @@ How the hosts that exist today measure up is in [docs/hosts.md](docs/hosts.md).
 6. **User presets.** `<shared>/Presets/Plugins/` (section 8.3).
 7. **Shared documentation.** `<shared>/PluginDocs/` is common to all hosts. A host MUST keep it outside its default
    plug-in discovery paths so the pickers can discover plug-ins without walking the documentation tree.
-8. **User audio files.** `<shared>/Samples/` is the player's folder for audio files, common to every app and plug-in
-   on the stick. A plug-in MAY let the player choose files below `<shared>`, and SHOULD open its file list in
-   `Samples/`. It MUST NOT write, rename or delete anything there. A plug-in finds `<shared>` from the path given to
-   `clap_entry.init`: it is the parent of the `Plugins` folder that holds the plug-in, else the rule of 2.1.
+8. **User audio files.** `<shared>/Samples/` is the player's folder for audio files, common to every app and plug-in on
+   the stick. A plug-in that plays the player's files SHOULD let the host's own sample menu choose them (9.10). A file
+   list of its own, for hosts without that menu, MAY show files below `<shared>` and SHOULD open in `Samples/`. It MUST
+   NOT write, rename or delete anything there. A plug-in finds `<shared>` from the path given to `clap_entry.init`: it
+   is the parent of the `Plugins` folder that holds the plug-in, else the rule of 2.1.
 9. **Replaced files.** An installer that updates a stick MAY remove a plug-in file or document that a newer release
    replaced, only when its content is identical to a released version. It MUST keep a copy, and MUST NOT remove anything
    under `Presets/` or `Samples/`.
@@ -332,13 +333,14 @@ moves, instead of counting from the moment it started to play, so that it stays 
 3. A host MUST NOT store a state taken while host edits are still on their way to the plug-in as if it held them: it
    waits for them, applies them to the saved data, or keeps the state marked unsaved.
 4. A host SHOULD restore a state before activating the plug-in.
-5. **States that name files.** A state MAY name a file outside the plug-in. It stores the path relative to `<shared>` in
-   UTF-8 with `/` between components, and no component is empty, `.` or `..`. `state.load` MUST succeed when the file is
-   missing or unreadable: the plug-in keeps the path, saves it again, stays usable without the file and SHOULD show
-   which file is missing. A plug-in reads such files on its main thread or a thread of its own, never on an audio
-   thread, and SHOULD read them no earlier than `activate`, so that a host can create an instance only to read or
-   convert a state. When `activate` returns, the files of a state loaded before it SHOULD be ready or known to be
-   missing, so that an offline render does not start without them.
+5. **States that name files.** A state MAY name a file outside the plug-in. It stores the path in UTF-8 with `/` between
+   components, and no component is empty, `.` or `..`. A file below `<shared>` MUST be stored relative to it, so that it
+   is found when the stick has another mount point. A file kept anywhere else is stored as its absolute path.
+   `state.load` MUST succeed when the file is missing or unreadable: the plug-in keeps the path, saves it again, stays
+   usable without the file and SHOULD show which file is missing. A plug-in reads such files on its main thread or a
+   thread of its own, never on an audio thread, and SHOULD read them no earlier than `activate`, so that a host can
+   create an instance only to read or convert a state. When `activate` returns, the files of a state loaded before it
+   SHOULD be ready or known to be missing, so that an offline render does not start without them.
 
 ## 8. Presets
 
@@ -421,6 +423,26 @@ which hosts and released plug-ins already use (13.2).
    still accept the tap when the finger lifts on the same target or within about 25 pixels of where it went down. It
    SHOULD NOT act on a neighbouring target instead. A continuous control MAY follow the finger at once. A control that
    has no effect in the current mode SHOULD look inactive, and stays editable.
+10. **Choosing the player's files.** [`org.sixteen.sample-menu/1`](include/sixteen/sample-menu.h) lets a plug-in open
+    the menu the host loads its own samples with, so that a file is found, heard and loaded the same way everywhere. A
+    plug-in that plays the player's files SHOULD offer it, and a host with such a menu SHOULD offer
+    `org.sixteen.sample-menu-host/1`. Every call is on the main thread.
+    - The plug-in calls `open` while its page is open, with its own number for what the file is for (`target`), a
+      label, the absolute path of the file it has now, and the types it reads. `true` means that the menu will open.
+      The host opens it after the call has returned, and MAY close the plug-in's page (`on_close`) for as long as the
+      menu shows. `false` means that it cannot open now, for example because one is open already or the plug-in does
+      not offer `org.sixteen.sample-menu/1`. Then nothing follows.
+    - The menu SHOULD open at the current file. It MUST NOT let the player load a type the plug-in did not name.
+    - For each file the player loads, the host calls the plug-in's `load` with the target and the file's absolute path,
+      and MUST NOT load the file anywhere else. A plug-in that cannot use the file returns `false`, keeps what it had
+      and SHOULD give a reason, which the host shows. `load` can come while the plug-in's page is closed.
+    - The plug-in saves that path, so a file below `<shared>` MUST be named by its place there, even when the host
+      itself reaches it by a name that lasts only while the host runs, such as a data folder bound to `/root/data`.
+    - After a request that returned `true` the host calls `closed`, if the plug-in has it, exactly once: when the player
+      leaves the menu, when the menu could not open, or before it destroys the instance. It then SHOULD return to the
+      plug-in's page unless the player went elsewhere.
+    - On a host without the menu the plug-in shows a list of its own (2.8) or says that the host cannot choose files.
+      The rest of it works as usual (13.3).
 
 ## 10. Threads and lifecycle
 
@@ -503,11 +525,11 @@ of the block is at most 1e-6 in magnitude.
 ## 14. Host extensions and the host's identity
 
 1. A host MUST offer `clap.log` and `clap.params` (with `rescan` and `clear` doing what CLAP says). It SHOULD offer
-   `clap.thread-check`, `clap.state` (`mark_dirty`), `clap.latency`, `clap.tail`, `clap.audio-ports`,
-   `clap.note-ports`, `clap.timer-support`, `clap.preset-load`, `clap.remote-controls` and
-   `org.sixteen.screen-host/2`. When a host offers `clap.thread-check`, `is_audio_thread()` MUST return `true` on
-   every real-time audio and DSP worker thread that may invoke the instance's audio-thread callbacks (10.2). A host
-   that reads note names (4.11) SHOULD offer `clap.note-name` (`changed`).
+   `clap.thread-check`, `clap.state` (`mark_dirty`), `clap.latency`, `clap.tail`, `clap.audio-ports`, `clap.note-ports`,
+   `clap.timer-support`, `clap.preset-load`, `clap.remote-controls`, `org.sixteen.screen-host/2` and, with a menu for
+   its own samples, `org.sixteen.sample-menu-host/1` (9.10). When a host offers `clap.thread-check`, `is_audio_thread()`
+   MUST return `true` on every real-time audio and DSP worker thread that may invoke the instance's audio-thread
+   callbacks (10.2). A host that reads note names (4.11) SHOULD offer `clap.note-name` (`changed`).
 2. A plug-in MUST NOT require any host extension other than `clap.log` and `clap.params`; it checks each pointer
    `get_extension` returns.
 3. A plug-in MUST NOT depend on `clap_host` `name`, `vendor`, `url` or `version`.

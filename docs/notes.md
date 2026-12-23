@@ -337,6 +337,6 @@ sp16plugins-check --only notes,transport my-synth/build/template-plugins.clap
 ```
 
 With `org.sixteen.transpose/1`, the `notes` group also checks that a value of 0 changes nothing, that +7 or -5 changes
-the next note (a warning only for a sound without a pitch), that a sounding note goes on and still ends at its off, and
+the next note (only a warning for a sound that is noise), that a sounding note goes on and still ends at its off, and
 that the saved state stays the same. It warns when a second note-on for a held key changes nothing. When key 60 makes no
 sound, it plays the first of your named pads that does, or key 36.

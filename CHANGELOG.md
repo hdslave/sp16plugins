@@ -6,10 +6,13 @@
   transpose to an instrument whose keys pick a chord, a step or a sound, or that plays a sequence of its own, instead of
   adding it to the keys. No key carries it then, live keys included, and a recorded key is stored as it was sent. The
   value applies from the start of the next block. Plug-ins and hosts without it work as before.
-- Notes: what keys mean for an instrument with its own sequencer, that what a key selects or shifts ends with its
-  note, and that a recorded step replays the pitch that was heard, whatever the track transpose (SPEC 4.3). A second
-  note-on for a held key should strike again (4.4). Every note a host starts ends, and an off comes no later than the
-  on of the note it meets (4.7). Drum pads are named through `clap.note-name` and sit on keys 36 to 51 (4.11). A
+- Added optional `org.sixteen.sample-menu/1` (SPEC 9.10, `include/sixteen/sample-menu.h`): a plug-in that plays the
+  player's files opens the host's own sample menu to choose them, instead of a file list of its own (2.8). A file kept
+  outside the shared folder is stored by its absolute path (7.5). Plug-ins and hosts without it work as before.
+- Notes: what keys mean for an instrument with its own sequencer, that what a key selects or shifts ends with its note,
+  and that a recorded step replays the pitch that was heard while the track transpose stays the same (SPEC 4.3). A
+  second note-on for a held key should strike again (4.4). Every note a host starts ends, and an off comes no later than
+  the on of the note it meets (4.7). Drum pads are named through `clap.note-name` and sit on keys 36 to 51 (4.11). A
   sequence of the plug-in's own takes its place from `song_pos_beats` (5).
 - Parameters: the slots of a page follow the reading order of the plug-in's screen, and `suggest_page` is called each
   time the screen opens or a tab is tapped (SPEC 6.2). Recording and playing motion, a gesture around every edit the
@@ -20,9 +23,9 @@
   2.8, 2.9). States that name a file load without it (7.5).
 - Screen and cost: a tap tolerates about 25 pixels of drift (SPEC 9.9). A plug-in should fit the audio period with
   every bundled preset at full polyphony, and a lower-cost mode is off by default (10.8).
-- Track mute is told apart from BYPASS: the host silences the output and sends no event (SPEC 12.3 to 12.5). A mute of
-  the steps alone may show the instrument a stopped transport, without a release of held notes. A value sent by
-  automation or a step lock wakes a sleeping plug-in (11.5).
+- Track mute is told apart from BYPASS: the host silences the output and sends no event (SPEC 12.3 to 12.5). A host may
+  offer a mute of the steps alone; the instrument should then see a stopped transport, without a release of held notes.
+  A value sent by automation or a step lock wakes a sleeping plug-in (11.5).
 - The checker tests `org.sixteen.transpose/1`, warns when a plug-in ignores a second note-on for a held key, and
   refuses a release ZIP that writes under `Samples/` by name. Where key 60 is silent it plays the plug-in's named
   pads, or key 36. The conformance plug-in has a `transpose` variant that reports a host's calls on the wrong thread
