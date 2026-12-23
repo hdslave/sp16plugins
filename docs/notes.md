@@ -56,6 +56,59 @@ at a stored target pitch. Keep the routing decision out of saved state so two in
 preset while listening to different sources. Keep ordinary CLAP operation available to hosts that never
 call `set_source`.
 
+## Track transpose
+
+A host's track transpose is part of the key it sends: with the track at +2, a step at pitch 0 arrives as key 62. An
+instrument that plays every key at its own pitch needs nothing more. When keys pick something else, the added
+semitones pick the wrong thing: another chord, another step, another drum. An instrument whose own sequencer runs
+without notes does not hear the transpose at all.
+
+If a transposition makes sense for such an instrument, offer `org.sixteen.transpose/1` (SPEC 4.10). The host then
+leaves its transpose out of the keys and passes the number of semitones here. Return the extension from the plug-in's
+`get_extension` for `SIXTEEN_EXT_TRANSPOSE`:
+
+```cpp
+#include <sixteen/transpose.h>
+
+// Each instance owns its value: int32_t transpose = 0. It is not a parameter and not part of the state.
+static void CLAP_ABI setTranspose(const clap_plugin_t* p, int32_t semitones)
+{
+    static_cast<MyPlugin*>(p->plugin_data)->transpose = std::clamp(semitones, -127, 127);
+}
+
+static const sixteen_plugin_transpose_t transposeExt = {
+    sizeof(sixteen_plugin_transpose_t), SIXTEEN_TRANSPOSE_VERSION, setTranspose
+};
+```
+
+Add the value where a pitch is made, once for each note, chord or step you start:
+
+```cpp
+void MyPlugin::noteOn(const clap_event_note_t& n)
+{
+    const Chord& chord = chords[chordOfKey(n.key)]; // the key picks the chord, transposed or not
+    for (int k = 0; k < chord.size; ++k)
+        startVoice(chord.pitch[k] + transpose, n); // the voice keeps n.key, which its off will name
+}
+
+void MyPlugin::startStep(const Step& step) // a step of the plug-in's own sequence
+{
+    startVoice(step.pitch + transpose, step);
+}
+```
+
+- The host calls it on the audio thread while the plug-in is active and on the main thread while it is not, never
+  during `process`. A plain member is enough; do not allocate or wait in it.
+- A change is heard from the next note. Voices already sounding keep their pitch, and an off still names the key its
+  note-on had, so match voices by key and note id as below and leave the value out of it.
+- A transposed pitch can leave your range. Moving it by octaves keeps a chord recognizable; limiting every pitch to
+  the highest one does not.
+- Do not save the value, show it as a parameter or call `clap_host_state.mark_dirty` for it: it belongs to the track.
+- In a host without the extension, `setTranspose` is never called and the keys arrive transposed. Nothing else changes.
+
+Leave the extension out when a transposition means nothing to your plug-in. A drum plug-in can use it to tune the whole
+kit.
+
 ## Every event at its own frame
 
 Each event has a `time`: the frame of the block it falls on. A block has 1 to 64 frames, and the host may split the
@@ -85,15 +138,67 @@ v->velocity = static_cast<float>(n.velocity);
 ```
 
 - **Key** 60 is the pad or step at its track's pitch 0; each semitone of pitch moves it by one. A drum plug-in can
-  map keys to sounds; a melodic one plays the key's pitch.
+  map keys to sounds ([below](#drum-pads)); a melodic one plays the key's pitch. A recorded or scale note arrives as
+  the key the pad sent, so a step sounds like the pad it was recorded from.
 - **Velocity** is 0 to 1. A note-on with velocity 0 is a quiet note, not a note-off.
 - **Several note-ons for one key** can arrive before their offs, for example a pad hit twice quickly. Give each its
-  own voice.
+  own voice. A monophonic plug-in has one voice to give: let the second note-on strike it again, with its envelopes
+  from the start, even when the plug-in slides between different keys. A repeated key is a new hit, never a slide.
 - Keep the port, channel, key and note id of every voice: offs and chokes find voices by them.
 
 When all voices are busy, the template steals the oldest released voice, else the oldest one, and reports the
 stolen voice's end to the host (below). The stolen voice fades out over 64 frames, like a choke, so that stealing
 does not click.
+
+### Keys that select steps
+
+An instrument with a sequencer of its own can let keys pick its steps, chords or pads instead of a pitch (SPEC 4.3).
+Three things then keep the player from getting lost:
+
+- **Offer pitched keys too.** Keep a stored setting in which every key plays its own pitch, show on your screen which
+  of the two is on, and print the key map in your manual. Pads, recorded steps, arpeggios and MIDI keyboards all send
+  keys, and a player who expects a melody hears a jumble of steps.
+- **Put the first step, chord or pad at key 60**, so that an untransposed track plays it. Drum pads use keys 36 to 51.
+  Choose the map before your first release: moving it later makes saved projects play other steps.
+- **Let the change end with the note.** When a key moves a pattern to another root, go back when that note is released
+  or choked. A shift that stays behind after the last note is a fault the player cannot see or undo. A latch the player
+  switched on may hold it until a choke, a `reset` or the player ends it; anything longer must be shown on your screen
+  and saved in your state.
+
+If velocity switches something, such as an accent above 100, say so in the manual and give the player a setting for
+it. Hosts often send full or 100/127 velocity for steps that have none of their own.
+
+### Drum pads
+
+A plug-in with a different sound on each key puts its sixteen pads on keys 36 to 51 and names them through
+`clap.note-name` (SPEC 4.11). Pad 1 is the bottom left pad; count to the right, then up. A host that reads the names can
+put the sounds on its pads and label them, without knowing your plug-in.
+
+```cpp
+#include <clap/ext/note-name.h>
+
+static const char* const kPads[16] = {"Kick", "Snare", "Clap", "Rim", /* ... all sixteen */};
+
+static uint32_t CLAP_ABI noteNameCount(const clap_plugin_t*) { return 16; }
+
+static bool CLAP_ABI noteName(const clap_plugin_t*, uint32_t index, clap_note_name_t* name)
+{
+    if (index >= 16)
+        return false;
+    *name = {};
+    std::snprintf(name->name, sizeof name->name, "%s", kPads[index]);
+    name->port = -1; // every port and channel
+    name->channel = -1;
+    name->key = static_cast<int16_t>(36 + index);
+    return true;
+}
+
+static const clap_plugin_note_name_t noteNames = {noteNameCount, noteName};
+```
+
+List the pads in pad order, one name for each key. Keep names short enough for a pad. When a kit or preset renames
+them, call the host's `clap_host_note_name.changed` on the main thread. Keep playing keys 36 to 51 in hosts that never
+ask for the names.
 
 ## Host-generated rolls
 
@@ -113,6 +218,11 @@ The numbers in parentheses are CLAP note ids.
 | 11025 | Off 39 (14) |
 
 Use each event's offset within its block. At frame 8268 the first pad stops and the second strikes again.
+Where notes meet, the off comes first, as in this table (SPEC 4.7). That order matters most to a monophonic
+instrument, which reads an overlap as a slide: an off that arrives before the next on means a new strike, and an on
+while another key is held means a slide, if your plug-in slides. Decide it from the order of the events, not from how
+close they are.
+
 Release only the matching voices. An off for a drum that has already decayed can be harmlessly ignored.
 With CLAP id -1, apply the wildcard rules below. With MIDI 1.0 the host sends one note-off per note-on.
 The instrument can still apply its own flam or repeat settings to each strike.
@@ -198,6 +308,12 @@ The template uses the tempo for its vibrato: one cycle per eighth note, starting
 An LFO that follows the song position must still sound the same however the blocks fall: compute its phase from the
 beat position at frame 0 plus the frames since, not by adding one step per block.
 
+A sequence of your own takes its place from `song_pos_beats` too, when the transport starts or moves (SPEC 5). One that
+counts from the moment it began to play drifts away from the host's steps after a jump, a loop or a late start.
+
+A **track mute** is not something you hear about (SPEC 12.4). The host silences your output and may keep sending notes
+and the transport, so a drone or a sequence is in the right place when the track is unmuted. Do not try to detect it.
+
 ## Notes and sleep
 
 When no voice sounds, the template returns `CLAP_PROCESS_SLEEP` and the host stops calling `process` until the next
@@ -213,3 +329,7 @@ check](../conformance/README.md#sp16plugins-check-for-plug-in-authors)):
 ```sh
 sp16plugins-check --only notes,transport my-synth/build/template-plugins.clap
 ```
+
+With `org.sixteen.transpose/1`, the `notes` group also checks that a value of 0 changes nothing, that +12 changes the
+next note, that a sounding note goes on and still ends at its off, and that the saved state stays the same. It warns
+when a second note-on for a held key changes nothing.

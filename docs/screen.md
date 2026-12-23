@@ -19,6 +19,8 @@ sounding voice. The big knob steps through the waveforms.
   apart, and `stride` may be larger than the width: never write past a row's width or below the last row.
 - Every call of the extension comes on the host's main thread, except `request_redraw`, which any thread may call.
 - The six encoders keep following your remote-controls pages while your page is open ([parameters.md](parameters.md)).
+  If your page has tabs or sections, call `suggest_page` each time it opens and each time a tab is tapped, so that the
+  encoders match what the player sees ([how](parameters.md#keep-the-encoders-on-the-page-you-show)).
 
 ## Version 2: draw only what changed
 
@@ -97,8 +99,13 @@ never lock a mutex the audio thread also takes.
   host then renders on its next frame. Return false for touches you ignore.
 - `selector_turn(delta)` is the big knob, positive clockwise; `selector_push` its push. Same return rule.
 - A drag that starts on a control should keep that control until the finger lifts, even if it leaves the control.
-- For a tap on a stepped control, capture the target at `DOWN` and allow a small amount of movement before
-  canceling the tap. A continuous control can start tracking movement sooner. Tune the tolerances on the SP-16.
+- A finger's reported position can drift while it taps. Choose the target of a tap at `DOWN`, keep it, and accept the
+  tap when the finger lifts on the same target or within about 25 pixels of where it went down (SPEC 9.9). Never act on
+  the neighbour the finger drifted to. Mouse clicks on a desktop do not show this fault, so try your page on the SP-16.
+- A continuous control can follow the finger at once. Where one spot takes both a tap and a drag, treat the first
+  25 pixels as a tap.
+- Draw a control that has no effect in the current mode dimmed, but let the player set it: its value counts again when
+  the mode changes, and a control that ignores the finger looks broken.
 - When a touch changes a parameter, send it to the host in a gesture ([parameters.md](parameters.md#gestures)). If
   the page closes or the canvas changes during a drag, end the gesture then: no `UP` arrives after `on_close`
   (SPEC 9.7).
@@ -112,6 +119,30 @@ bool SynthScreen::touch(int32_t phase, int32_t x, int32_t y)
     if (phase != SIXTEEN_TOUCH_DOWN && ! dragging_)
         return false;
     // ... set cutoff and resonance from x and y, begin / end the gestures
+```
+
+A button that acts when the finger lifts remembers where it went down:
+
+```cpp
+constexpr int32_t kTapDrift = 25; // pixels a finger may move during a tap
+
+bool MyScreen::touch(int32_t phase, int32_t x, int32_t y)
+{
+    if (phase == SIXTEEN_TOUCH_DOWN)
+    {
+        target_ = buttonAt(x, y); // the button is chosen here and nowhere else
+        downX_ = x;
+        downY_ = y;
+        return target_ >= 0;
+    }
+    if (phase != SIXTEEN_TOUCH_UP || target_ < 0)
+        return target_ >= 0;
+    const bool near = std::abs(x - downX_) <= kTapDrift && std::abs(y - downY_) <= kTapDrift;
+    if (near || buttonAt(x, y) == target_)
+        press(target_);
+    target_ = -1;
+    return true;
+}
 ```
 
 ## Version 1 for older hosts

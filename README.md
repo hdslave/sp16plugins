@@ -16,7 +16,7 @@ for the unit, check it, package it, and play it on the unit.
 - **[toolchain/](toolchain/Dockerfile)**: a Docker recipe for the unit's cross toolchain (GCC for 32-bit ARM against
   glibc 2.13, and `qemu-arm`).
 - **Guides**, each with code from the template:
-  - [notes.md](docs/notes.md): notes, voices, note ids, wildcards, chokes, the transport;
+  - [notes.md](docs/notes.md): notes, voices, note ids, wildcards, chokes, drum pads, track transpose, the transport;
   - [parameters.md](docs/parameters.md): parameters, the six encoders, gestures, flush;
   - [screen.md](docs/screen.md): your page on the screen, touch and the big knob, design;
   - [state-and-presets.md](docs/state-and-presets.md): saving, versions of your state, bundled and user presets;
@@ -40,6 +40,9 @@ draws one.
   versions of the standard, and the host extensions a plug-in may rely on.
 - [include/sixteen/audio-input.h](include/sixteen/audio-input.h) lets an instrument receive a live main
   input and CLAP or MIDI notes together. See [the routing example](docs/notes.md#live-audio-and-notes).
+- [include/sixteen/transpose.h](include/sixteen/transpose.h) passes the host's track transpose to an instrument whose
+  keys pick a chord, a step or a sound, or that plays a sequence of its own. See
+  [the example](docs/notes.md#track-transpose).
 - [include/sixteen/screen.h](include/sixteen/screen.h): `org.sixteen.screen/2`, the plug-in's own picture on the
   page body. Copied unchanged from freesp16's plug-in SDK (`sdk/sp16-clap`), MIT, its copyright notice in
   [licenses/MIT-freesp16-sdk.txt](licenses/MIT-freesp16-sdk.txt). The "v2 plan (§10.2)" its comment names is

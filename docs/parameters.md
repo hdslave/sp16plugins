@@ -63,6 +63,16 @@ exactly on the target, the plug-in knows when nothing moves any more, which it n
 (SPEC 11, Sleep). When the plug-in is activated it jumps straight to the current values, so a state loaded before
 activation sounds at once.
 
+A finger, an encoder, automation or a step lock can move a value from one end to the other in a single event, so test
+the jump and not only a slow turn (SPEC 6.9). A glide of 3 to 30 ms, counted in frames, removes the click and still
+feels immediate.
+
+Check mixes and delay times too, not only levels and cutoffs: a delay time that is held for a control period and then
+jumps clicks at every period, and feedback repeats each click. Move a delay time or read position a little on every
+sample, and read between samples; a fast move is then heard as a bend in pitch, as on a tape. A wet/dry mix or a pan
+needs the same care as a level. Choices (`CLAP_PARAM_IS_STEPPED`) cannot glide: where switching one clicks, fade the
+old setting out and the new one in.
+
 ## The six encoders: remote-controls pages
 
 The host puts slots 1 to 6 of the plug-in's `clap.remote-controls` pages on the six encoders, one page at a time;
@@ -75,12 +85,39 @@ const RemotePage kSynthPages[] = {
 };
 ```
 
-- Put the six most useful controls of a page in slots 1 to 6, in the order they sit on the hardware.
+- Put the six most useful controls of a page in slots 1 to 6, in the order they sit on the hardware. Leave slots 7
+  and 8 at `CLAP_INVALID_ID`, since a host need not offer them.
+- When your own screen draws the controls, order the slots as the player reads that section: left to right, then down
+  (SPEC 6.2). Encoder 1 is then its first control and the last encoder in use its last, and a glance at the screen
+  tells which encoder to turn.
+- Put controls that several pages share, such as attack and decay, on the same encoders of each.
 - Name pages with short words; the host shows the name.
+- When your screen has tabs or sections, call `suggest_page` with the matching page every time the screen opens and
+  every time a tab is tapped ([below](#keep-the-encoders-on-the-page-you-show)).
+- When the slots of a page change, for example with a mode, call `clap_host_remote_controls.changed`.
 - A host without remote-controls support pages through the automatable parameters six at a time, in the plug-in's
   order. The template orders its parameters so that both ways give the same two pages.
 - Version 1 of the screen extension can also name the encoders (`knobs()` in `screen-v1.h`), for hosts that have only
   version 1. The template leaves it out and relies on the order instead ([screen.md](screen.md)).
+
+### Keep the encoders on the page you show
+
+A page of encoders and a tab of your screen that disagree are worse than no pages: the player turns "Cutoff" and hears
+the attack change. The host's page can move without you, with its own page keys or when another track was open, so
+suggest the page each time, also when you believe it is the current one:
+
+```cpp
+// Main thread. hostRemote_ is the host's clap.remote-controls, or null.
+void MyScreen::showTab(int tab)
+{
+    tab_ = tab;
+    if (hostRemote_ && hostRemote_->suggest_page)
+        hostRemote_->suggest_page(host_, kTabPages[tab]); // the page's id, the same tab included
+}
+```
+
+Call `showTab(tab_)` from `on_open` and on every tap on a tab, the first one and the one already shown included. Do not
+call it while the player only turns encoders: a host's own page keys must keep working.
 
 ## Gestures
 
@@ -95,6 +132,11 @@ const G g = phase == SIXTEEN_TOUCH_DOWN ? G::Begin : phase == SIXTEEN_TOUCH_UP ?
 synth_.editFromScreen(synthIndex(kCutoff), cutoff, g);
 synth_.editFromScreen(synthIndex(kResonance), resonance, g);
 ```
+
+The pad moves two parameters, so each axis has a gesture of its own: a `BEGIN` for both when the finger goes down,
+before the first value, and an `END` for both when it lifts, even if the finger moved along one axis only (SPEC 6.7).
+A host treats a parameter between its `BEGIN` and `END` as held by the player. An axis without a gesture is pulled
+back by its automation while the finger is on it, and one without an `END` may stay held.
 
 `editFromScreen` runs on the main thread. It stores the value (heard from the next block), queues a notice for the
 host, and asks the host to flush. While the plug-in is active it also asks to process: `flush` sends the notice but
@@ -117,6 +159,19 @@ State and preset loads supersede queued values. The template also skips queued v
 the same parameter. It still finishes gestures whose `BEGIN` reached the host. For reported values from
 internal MIDI mapping, use `CLAP_EVENT_DONT_RECORD` to avoid recording the same movement as both MIDI and
 parameter automation ([SPEC 6.7](../SPEC.md#6-parameters-and-the-encoders)).
+
+### When a host records motion
+
+A host that records knob movements can record your screen's the same way (SPEC 6.7):
+
+- It records the values you report, except those marked `CLAP_EVENT_DONT_RECORD`. Report every value of a drag, not
+  only the last, and use the mark for values that follow from something the host already recorded.
+- From your `BEGIN` to your `END` it uses your values and keeps automation, step locks and modulation of that
+  parameter away.
+- When automation ends, it sends the parameter's own value again (SPEC 6.8). That is an ordinary `PARAM_VALUE`: glide
+  to it like any other.
+- Do not report a value back that you received from the host. The echo would be recorded as a movement of its own, or
+  overwrite the value the player set.
 
 ## What not to do
 

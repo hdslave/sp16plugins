@@ -134,7 +134,7 @@ It checks the unit's binary rule on your desktop. To also play the unit build un
 ## 7. Package it
 
 ```sh
-cd my-synth && ./package.sh build-unit/template-plugins.clap release-docs template-plugins-0.1.0.zip
+cd my-synth && ./package.sh build-unit/template-plugins.clap release-docs template-plugins-0.1.0-SP-16.zip
 ```
 
 What the ZIP holds, and how to name its docs folder after your plug-in with `--name`:

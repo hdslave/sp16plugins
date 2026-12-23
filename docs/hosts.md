@@ -3,6 +3,29 @@
 Host support against [SPEC.md](../SPEC.md) version 0.2, pinned to the revisions below. Corrections are welcome by pull
 request.
 
+## What the latest rules ask of a host
+
+SPEC 0.2 has gained rules about notes, pitch, parameters and files since most hosts below were checked. In short:
+
+| SPEC | A host |
+|---|---|
+| 2.3, 2.4 | finds a renamed plug-in file again by its id, and may rank a file it knows was replaced after the others |
+| 2.8, 2.9 | keeps `Samples/` for the player's files; its installer removes a replaced plug-in file only when it knows the exact file, and keeps a copy |
+| 4.5, 4.7 | ends every note it started, also when the step, its length or its track's settings change while the note sounds; places an off no later than the next note's on where the two meet |
+| 4.10 | may support `org.sixteen.transpose/1`: leaves its track transpose out of the keys for plug-ins that offer it and passes the value with `set_transpose`, on the audio thread while the plug-in is active. Without support nothing changes: the transpose stays part of the key |
+| 4.11 | reads `clap.note-name` and puts the first sixteen names on its pads, instead of knowing drum plug-ins by their ids |
+| 6.2 | follows `suggest_page` each time, also when the plug-in names the page it already suggested |
+| 6.7 | records the values a plug-in reports, except `CLAP_EVENT_DONT_RECORD`, if it records motion; keeps its automation, locks and modulation off a parameter between the plug-in's `BEGIN` and `END`, and ends such a gesture itself when it closes the plug-in's screen |
+| 6.8 | sends the parameter's own value when automation or a lock ends, and saves that value and not the automated one |
+| 7.5 | saves and restores a state whose files are missing like any other |
+| 11.5 | wakes a sleeping plug-in for a value sent by automation or a step lock, as for an edit |
+| 12.3 to 12.5 | mutes a track at its output, before the sends, keeps the plug-in running, and tells it nothing |
+
+The conformance plug-in reports a host that breaks the note, thread and event rules among these. Two short sessions
+look for stuck notes: [rolls](../conformance/README.md#testing-a-host-that-generates-rolls) and
+[a step that is switched off while it plays](../conformance/README.md#testing-that-a-hosts-steps-end). What a host
+records, saves or puts on its pads, and what a mute silences, only the host's own tests can show.
+
 ## DriftOS
 
 At [`b7a419b8`](https://github.com/hdslave/DriftOS/commit/b7a419b8b5700136f8aabdd84d8534d232e061ae), the
@@ -42,6 +65,24 @@ each held SCALE pad on a plug-in track repeats its own note on a shared grid. Th
 or lift one pad while the others keep rolling. DriftOS handles the
 [rate zones, targets and HOLD](https://github.com/hdslave/DriftOS/blob/b7a419b8b5700136f8aabdd84d8534d232e061ae/README.md#L449-L457).
 The instrument receives [ordinary timed notes](notes.md#host-generated-rolls) on its existing note port (SPEC 4).
+
+**Notes, mutes and motion.** At [`0afac681`](https://github.com/hdslave/DriftOS/commit/0afac6818aab5be2aeeb3b83c8e6f2d3c6a2d07f)
+(December 22, 2026), the revision this paragraph describes:
+
+- The track's TRANSPOSE is added to the key of sequencer steps and retriggers. Keys from pads and MIDI arrive without
+  it. The host does not look for `org.sixteen.transpose/1`.
+  [Note router](https://github.com/hdslave/DriftOS/blob/0afac6818aab5be2aeeb3b83c8e6f2d3c6a2d07f/src/engine/notes/NoteRouter.cpp#L719-L724)
+- It does not read `clap.note-name`. It sets a drum map from key 36 for one drum plug-in that it knows by its id, when
+  the player chooses it on a track without a plug-in and with an untouched scale.
+  [Drum map](https://github.com/hdslave/DriftOS/blob/0afac6818aab5be2aeeb3b83c8e6f2d3c6a2d07f/src/domain/PluginState.cpp#L175-L189)
+- A track switched to a plug-in while the sequencer plays gives its steps note-offs from the next step on.
+  [Fix](https://github.com/hdslave/DriftOS/commit/a99bbc5fbaab200a0f9d4759a2998826e30f26b7)
+- MUTE MODE chooses between STOP SOUND, which silences the track's output, and STOP STEPS, which withholds only the
+  sequencer's steps, so a drone or a plug-in's own sequence goes on. The transport the plug-in sees runs on in both.
+  [Mute gates](https://github.com/hdslave/DriftOS/blob/0afac6818aab5be2aeeb3b83c8e6f2d3c6a2d07f/src/engine/mix/Mixer.cpp#L287-L316)
+- MOTION RECORD covers the host's own track and insert FX controls. Parameters of a plug-in are not recorded, whether
+  they move from the encoders or from the plug-in's screen.
+  [What records](https://github.com/hdslave/DriftOS/blob/0afac6818aab5be2aeeb3b83c8e6f2d3c6a2d07f/src/domain/Recorder.cpp#L391-L430)
 
 ## EMBER16
 

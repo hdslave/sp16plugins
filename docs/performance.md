@@ -122,6 +122,16 @@ Use a small host to time `process()` with a fixed preset, event stream and block
 note starts or steals, dense parameter events, and a release into silence. Keep the input and reference
 render so the next build can repeat the comparison.
 
+Measure every bundled preset, not only the default (SPEC 10.8): one with long releases, unison or a second oscillator
+can cost several times as much. Hold or retrigger enough notes to reach the voice limit, wait for the release tails to
+overlap, then strike a full chord in one block.
+Record the mean, the 99.9th percentile and the worst callback for each preset: the mean decides how much room is left
+for the other tracks, the worst one whether the chord crackles. Publish the heaviest preset's cost with the release.
+
+If a preset is too heavy, make the code cheaper without changing its sound, or lower that preset's voices before its
+first release. A lower-cost mode added later stays off by default and in every state and preset saved without it, so
+that existing work sounds the same.
+
 A desktop run can expose regressions on that desktop. Cortex-A9 QEMU can exercise the ARM binary and count
 guest instructions, as in [Reverie's callback benchmark](https://github.com/hdslave/hdslave-Reverie-Synth/blob/003f9ee/docs/sp16-software-map.md#reproduce-the-comparison).
 Measure elapsed time on the physical SP-16 for hardware headroom.

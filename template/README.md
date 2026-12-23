@@ -36,7 +36,7 @@ cmake -S . -B build-unit -DCMAKE_TOOLCHAIN_FILE=cmake/sp16plugins-unit.cmake && 
 ```
 
 ```sh
-./package.sh build-unit/template-plugins.clap release-docs template-plugins-0.1.0.zip
+./package.sh build-unit/template-plugins.clap release-docs template-plugins-0.1.0-SP-16.zip
 ```
 
 The unit build runs with the cross toolchain of `toolchain/` in the sp16plugins repository. A copy of the template

@@ -76,6 +76,38 @@ refused: an older plug-in cannot know what the newer one meant.
 Keep a few states from each release (save a preset, copy the file) and load them in every new build before you
 publish it.
 
+## States that name files
+
+A sampler or a wavetable synth can let the player load audio files. The player's own files live in `<shared>/Samples/`,
+which every app and plug-in on the stick can read (SPEC 2.8). Open your file list there, offer only reading, and never
+write, rename or delete anything in it. To find `<shared>`, take the parent of the `Plugins` folder in the path that
+`clap_entry.init` receives; where that path has no such folder, use the rule of SPEC 2.1.
+
+Save where the file is, relative to `<shared>`, not its absolute path (SPEC 7.5):
+
+```
+Samples/Breaks/loop 01.wav
+```
+
+Write the path in UTF-8, with `/` between the parts and no empty, `.` or `..` part. The project then opens on another
+stick, in another app and on a desktop with a copy of the folder. Check the path the same way when you load it: a
+state is data from outside, and `..` would lead out of the folder.
+
+- **A missing file is not an error.** `state.load` still succeeds. Keep the path and save it again, go on without the
+  file, and show its name on your page, so that the player knows what to copy back. A plug-in that refuses the state or
+  clears the path turns a missing file into lost work.
+- **Read files on the main thread or a thread of your own**, never on an audio thread, and no earlier than `activate`:
+  a host may create an instance only to read a state (SPEC 3.7).
+- **Have them ready when `activate` returns** if the state was loaded before it, or know by then that they are missing.
+  An offline render starts at once and would otherwise begin without them.
+- When the player picks another file while you are active, read it beside the audio and hand the finished data over as
+  [performance.md](performance.md#rules-for-process) says. Free the old data on the thread that made it, after the
+  audio thread has let go.
+- Decide what you save. A path keeps projects small and follows the player's edits to the file; the samples themselves,
+  inside your state, survive a lost file. Small data such as a single wave cycle can go in the state.
+
+Data files of your own do not belong in `Samples/`. Ship them beside the plug-in (SPEC 2.5).
+
 ## Without `clap.state`
 
 A plug-in that has `clap.params` but not `clap.state` is saved by a sp16plugins host as text: `params-v1:` and a JSON

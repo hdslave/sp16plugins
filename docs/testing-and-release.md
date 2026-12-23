@@ -55,8 +55,10 @@ pull requests. The full ARM conformance suite runs on version tags (`v*`) and ma
 ### On the unit
 
 Finally, play it on the unit ([getting-started.md](getting-started.md#8-put-it-on-the-stick-and-open-it)): the
-worst case for CPU, every page of encoders, your page's touch controls, saving and reopening a project, a user preset,
-and the plug-in next to the other tracks of a full project.
+worst case for CPU ([every bundled preset at full polyphony](performance.md#isolate-the-plug-in)), every page of
+encoders against the order of your screen, your page's touch controls with a finger, fast moves of every continuous
+control while notes sound, saving and reopening a project, a user preset, and the plug-in next to the other tracks of
+a full project.
 
 ## The release ZIP
 
@@ -69,16 +71,21 @@ PluginDocs/template-plugins-docs/       readme and licences
 
 The ZIP uses the two shared folders above. User presets live under `Presets/`. A manually packaged `.clap` can also
 sit in `Plugins/<Folder>/<File>.clap`, with runtime data beside it. The checker also accepts existing packages that
-keep their documentation in the single support folder under `Plugins/`. Use the template for the shared layout:
+keep their documentation in the single support folder under `Plugins/`. Nothing goes in `Presets/` or `Samples/`, which
+belong to the player. Use the template for the shared layout:
 
 ```sh
-./package.sh build-unit/template-plugins.clap release-docs template-plugins-0.1.0.zip
+./package.sh build-unit/template-plugins.clap release-docs template-plugins-0.1.0-SP-16.zip
 ```
+
+Name the ZIP `<File>-<version>-SP-16.zip`, after the `.clap` it holds. A plug-in released for several devices then has
+one clearly named download for each. Leave the other devices' screens, data, pictures and instructions out of this ZIP
+and out of the binary: they cost memory on the unit and describe controls the player does not have.
 
 The docs folder is named after the plug-in as users see it, which may differ from the file name: pass that name with
 `--name` (`./package.sh --name "Template Synth" ...` makes `PluginDocs/Template Synth-docs/`); without it, the file's
 name is used. The script rejects desktop binaries, path components the stick cannot store, and ASCII case collisions.
-Check the finished ZIP against SPEC 2.5 with `sp16plugins-check --zip template-plugins-0.1.0.zip`.
+Check the finished ZIP against SPEC 2.5 with `sp16plugins-check --zip template-plugins-0.1.0-SP-16.zip`.
 
 Put the README, your licence, and notices for everything you ship in the docs folder. Use `--data <folder>` for
 files the plug-in reads or for file-backed factory presets. The script installs that folder's contents under
@@ -98,6 +105,12 @@ README. Between versions, keep what projects and presets store:
 | your state format, or a version byte with an upgrade | projects and user presets store your state ([state-and-presets.md](state-and-presets.md)) |
 | bundled preset load keys | hosts may store them |
 
+**Renaming.** If the plug-in's public name has changed, one release may rename the `.clap` to match (SPEC 1.5). The id
+stays the same, so hosts still find the plug-in for old projects. The old file does not go away by itself, though: a
+stick that holds both has two files with one id, and the host uses only the first one it finds, which may be the old
+one. Name the file that is replaced in the release notes and the install text, and tell the player to delete it. Do not
+rename again after that.
+
 To change what a parameter's values mean, add a parameter with a new id and drop the old one, or raise your state's
 version and convert old values; keep in mind that recorded automation of the old parameter is not converted.
 
@@ -106,5 +119,9 @@ version and convert old values; keep in mind that recorded automation of the old
 - [ ] `sp16plugins-check` passes on the desktop build, and under qemu on the unit build with `--unit`.
 - [ ] States and user presets saved with your previous release load and sound the same.
 - [ ] Played on the unit, in the worst case, next to other tracks.
+- [ ] The heaviest bundled preset was measured at full polyphony at 44.1 kHz with 64-frame blocks, and its cost is in
+      the release notes.
 - [ ] The ZIP's `Plugins/` entries contain the binary and its runtime files, and `PluginDocs/` has the README, licence and notices.
-- [ ] Ids, file name, parameter ids and preset keys are the same as in your previous release.
+- [ ] The ZIP is named `<File>-<version>-SP-16.zip` and holds nothing that only another device uses.
+- [ ] Ids, file name, parameter ids and preset keys are the same as in your previous release. If the file was renamed to
+      match a new public name, the release notes and the install text name the file it replaces.
