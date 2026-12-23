@@ -81,10 +81,8 @@ publish it.
 A sampler or a wavetable synth can let the player load audio files. The player's own files live in `<shared>/Samples/`,
 which every app and plug-in on the stick can read (SPEC 2.8). Let the host's menu choose them
 ([below](#let-the-host-choose-the-file)), and open a file list of your own there on hosts without one. Offer only
-reading, and never write, rename or delete anything in it. To find `<shared>`, use
-`BOOTMENU_STICK` when it is set. Otherwise take the parent of the `Plugins` folder in the path that `clap_entry.init`
-receives, and one folder further up when that parent's name ends in `-system`, a program's bundled files. Where the path
-has no such folder, use the rule of SPEC 2.1.
+reading, and never write, rename or delete anything in it. To find `<shared>`, take the parent of the `Plugins` folder
+in the path that `clap_entry.init` receives; where that path has no such folder, use the rule of SPEC 2.1.
 
 Save where the file is, relative to `<shared>`, not its absolute path (SPEC 7.5). Only a file kept outside `<shared>`,
 such as one on the unit's own storage, keeps its absolute path:

@@ -20,13 +20,13 @@ stick.
 autoexec.bin              boot menu, from the program copied last
 bootmenu.conf             the player's boot menu choices
 <id>                      a program: one executable file
-<id>-system/              everything that ships with that program
+<id>-system/              what comes with that program: manuals, licences, tables, factory files
 apps/<id>/                or: a program in a folder of its own
-<id>-data/  <id>.conf     a program's settings and working files
+<id>-data/  <id>.conf     its settings, recovery copies and older projects
 
 Projects/                 the player's projects
 Samples/                  the player's audio files
-Plugins/                  plug-ins the player added
+Plugins/                  all plug-ins, for every program
 Presets/                  the player's presets (Presets/Plugins/ for plug-ins)
 
 PIONEER DJ SAMPLER/       the unit's own software: its Projects, Samples, Scenes, RenderedAudio
@@ -35,11 +35,11 @@ PIONEER DJ SAMPLER/       the unit's own software: its Projects, Samples, Scenes
 | Place | Whose | Who writes there | In a program's release ZIP |
 |---|---|---|---|
 | `autoexec.bin` | the boot menu | whoever copies a release | yes |
-| `<id>`, `<id>-system/` | the program | only a new release. The program itself only reads it | yes |
+| `<id>`, `<id>-system/` | the program | only a new release. The program itself only reads it, apart from 7.2 | yes |
 | `apps/<id>/` | the program | only a new release | only as the folder `<id>/`, see 2.3 |
-| `<id>-data/`, `<id>.conf`, `<id>-gui/` | the program's settings | that program and the boot menu | **never** |
-| `bootmenu.conf` | the player | the boot menu | **never** |
-| `Projects/`, `Samples/`, `Plugins/`, `Presets/` | the player | the player; a program when the player saves, records or imports | **never** |
+| `<id>-data/`, `<id>.conf`, `<id>-gui/` | the player: settings, recovery copies, older projects | that program and the boot menu | **never** |
+| `bootmenu.conf`, `bootmenu.last`, `bootmenu.log` | the boot menu | the boot menu | **never** |
+| `Projects/`, `Samples/`, `Plugins/`, `Presets/` | the player | the player; a program when the player saves, records or imports, and as 7.2 allows | **never** |
 | `PluginDocs/` | documents of plug-in releases made before SPEC 0.2 | nobody any more | **never** |
 | `PIONEER DJ SAMPLER/`, older `TORAIZ/` | the unit's own software, and the player | that software; a program when the player saves a project or sample in that format | **never** |
 | any other folder | the player | the player | **never** |
@@ -57,15 +57,14 @@ unless the player asks for exactly that.
    computer may be created empty.
 4. A program does not create a second copy of a shared folder in its `<id>-data/`, even an empty one: the player cannot
    tell which of two `Projects/` is the right one. Where an older version used one, it keeps being read (8.1).
-5. When a short list and the safety of the player's files disagree, safety wins. That is why `<id>-data/` is not a part
-   of `<id>-system/`: Replace would delete the settings with it.
+5. `<id>-data/` stays outside `<id>-system/`, because Finder's Replace would delete the settings with it.
 
 ## 2. Release ZIPs
 
 1. A program's stick ZIP holds, at its top level, only `autoexec.bin`, `<id>` and `<id>-system/`. The player copies all
    of them to the root of the stick, and answers **Replace** or **Merge** as they like: nothing of theirs is inside.
-2. `<id>-system/` holds the bundled plug-ins (`<id>-system/Plugins/`), factory presets and samples, manuals, licences
-   and anything else that ships. A bundled plug-in's documents go in `<id>-system/docs/plug-ins/<plug-in>/`, without its
+2. `<id>-system/` holds whatever else ships: factory presets and samples, manuals, licences, and the bundled plug-ins on
+   their way to `Plugins/` (7.2). A bundled plug-in's documents go in `<id>-system/docs/plug-ins/<plug-in>/`, without its
    steps for installing by hand. `<id>-system/` SHOULD hold a file whose name says not to keep files there, such as
    `DO-NOT-PUT-YOUR-FILES-HERE.txt`. A program that lets the player edit a shipped file saves the edited copy elsewhere.
 3. A program that lives in `apps/<id>/` ships a ZIP whose top level is the one folder `<id>/`, for the player to drag
@@ -74,6 +73,8 @@ unless the player asks for exactly that.
    MUST NOT treat that as a reason to reset settings or projects. Copying the ZIP again repairs it.
 5. A plug-in's release ZIP follows SPEC 2.5: its contents are dragged into `Plugins/`.
 6. A release SHOULD be checked against 1 to 3 by a script before it is published.
+7. Install instructions SHOULD ask for a backup first and for the stick to be ejected. No layout protects a player from
+   formatting the wrong drive, or from a stick that fails.
 
 ## 3. Boot files
 
@@ -130,9 +131,16 @@ An import keeps what both programs have. It does not promise that the project so
 
 ## 7. Plug-ins and presets
 
-1. Plug-ins that the player adds go in `Plugins/`. A program's bundled ones stay in `<id>-system/Plugins/`.
-2. A program that hosts plug-ins searches both, and every other program's `-system/Plugins/`, as SPEC 2.2 and 2.3 say:
-   when a plug-in is there more than once, the newest version is used.
+1. `Plugins/` holds every plug-in, the player's and those that came with a program. A program loads plug-ins from there
+   and not from an `<id>-system/` folder (SPEC 2.1), so each program on the stick has the same ones, once.
+2. A stick ZIP cannot hold `Plugins/`: Replace would delete the player's plug-ins. A program that comes with plug-ins
+   ships them in `<id>-system/plug-ins-to-install/` and moves them to `Plugins/` when it starts. It goes by content,
+   never by name or version alone:
+   - it replaces a file in `Plugins/` only when that is an unchanged copy of a version it shipped, and keeps the old one
+     in `<id>-data/` (SPEC 2.9). Any other file with the plug-in's name is the player's: it stays, and the bundled one is
+     left out;
+   - a plug-in that the player deleted stays away until they copy a release onto the stick again;
+   - each file arrives whole or not at all, and an interrupted move goes on at the next start.
 3. The player's plug-in presets go in `Presets/Plugins/` (SPEC 8.3), shared by every host.
 
 ## 8. Older sticks
@@ -150,13 +158,7 @@ A desktop build has no stick root. It chooses its own `<shared>` folder, uses th
 let the player point it at a stick or at a copy of one. Paths inside projects are relative to `<shared>` (5.5), with `/`
 between the parts, so a copied folder works on another system.
 
-## 10. What this cannot prevent
-
-Formatting the wrong drive, pulling the stick out while something writes to it, a stick that fails, and files that the
-player keeps inside an `-system` folder. Install instructions SHOULD ask for a backup before formatting and for the
-stick to be ejected.
-
-## 11. The programs today
+## 10. The programs today
 
 Read from public source code and Pioneer DJ's public documents, on December 23, 2026. Nothing in this section has been
 tried on a unit yet. Corrections are welcome by pull request.
@@ -168,18 +170,20 @@ keeps `Projects/`, `Samples/`, `Scenes/` and `RenderedAudio/` in it. BROWSE read
 Earlier firmware named the folder `TORAIZ/`. Inferred, and not stated there: it leaves the other folders at the root
 alone. Nothing in this layout asks it to behave differently.
 
-**The boot menu.** The [community boot menu](https://github.com/freesp16/bootmenu) writes `bootmenu.log` at the root, one
-file more than this layout asks for. It is what a player attaches to a bug report.
+**The boot menu.** The [community boot menu](https://github.com/freesp16/bootmenu) writes `bootmenu.last` (the program
+started last) and `bootmenu.log` at the root. A player attaches the log to a bug report.
 
-**DriftOS.** The release after 0.0.7 follows this layout, except that it does not yet say when its `driftos-system/` is
-incomplete (2.4). At the root it adds `driftos`, `driftos-system/` and `driftos-data/`, and `driftos.conf` if the player
-makes one. BROWSE shows both sample folders, and OPEN lists projects in `PIONEER DJ SAMPLER/` to import. Up to
-0.0.7 its ZIP held `Plugins/`, `PluginDocs/` and `driftos-data/`, so those ZIPs MUST NOT be copied with Finder's
-Replace.
+**DriftOS.** The release after 0.0.7 follows this layout. At the root it adds `driftos`, `driftos-system/` and
+`driftos-data/`, and `driftos.conf` if the player makes one. BROWSE shows both sample folders, and OPEN lists projects
+in `PIONEER DJ SAMPLER/` to import. It keeps the scene packs, chords and MIDI tables that the player saves or edits in
+`driftos-data/driftos/`, because no other program reads its versions of them. When its files are incomplete it says so
+for plug-ins, not yet for the tables. Up to 0.0.7 its ZIP held `Plugins/`, `PluginDocs/` and `driftos-data/`, so those
+ZIPs MUST NOT be copied with Finder's Replace.
 
 **EMBER16 1.1.3** ([source](https://github.com/spember16/ember16)). It keeps projects and samples in
 `PIONEER DJ SAMPLER/` and its settings in `sp16app-data/`, so it shares no project or sample folder with a program that
-uses the root folders. It differs from this layout as follows:
+uses the root folders. It loads the plug-ins in `Plugins/`, those that DriftOS put there included. It differs from this
+layout as follows:
 
 | Section | EMBER16 1.1.3 | To follow it |
 |---|---|---|
@@ -189,13 +193,12 @@ uses the root folders. It differs from this layout as follows:
 | 3.2 | the ZIP ships `bootmenu.conf`, which makes EMBER16 the default | leave it out |
 | 4.1, 1 | its file manager protects `*-data`, `*-gui` and the boot files | protect `*-system` too |
 | 6.3 | browses `PIONEER DJ SAMPLER/Samples/` | browse `Samples/` too |
-| 7.2 | reads `*.clap` directly in `Plugins/` | search four folder levels deep and in `*-system/Plugins/`, and use the newest copy |
+| 7.1 | reads `*.clap` directly in `Plugins/`, not in folders inside it | search four folder levels deep (SPEC 2.2) |
 
-Until its boot menu lists programs at the root, a stick with both EMBER16 and DriftOS needs the `autoexec.bin` from
-DriftOS, whose menu lists both. With the other one DriftOS is missing from the menu, though its files are all still
-there. Copying DriftOS's `autoexec.bin` back brings it back.
+Until its boot menu lists programs at the root, a stick with both needs the `autoexec.bin` from DriftOS, whose menu lists
+both. With the other one DriftOS is missing from the menu, though none of its files is.
 
-## 12. Changing this layout
+## 11. Changing this layout
 
 By pull request, as [SPEC.md section 13](SPEC.md#13-versions-of-this-standard) says. A place in section 1 keeps its
 meaning. A new kind of file gets a new place instead of a second meaning for an old one.

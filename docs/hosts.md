@@ -9,7 +9,6 @@ SPEC 0.2 has gained rules about notes, pitch, parameters and files since most ho
 
 | SPEC | A host |
 |---|---|
-| 2.1 to 2.3 | searches `*-system/Plugins/` after `Plugins/`, uses the newest copy of a plug-in, and ignores hidden files such as macOS's `._Synth.clap` |
 | 2.3, 2.4 | finds a renamed plug-in file again by its id, and may rank a file it knows was replaced after the others |
 | 2.8, 2.9 | keeps `Samples/` for the player's files; its installer removes a replaced plug-in file only when it knows the exact file, and keeps a copy |
 | 4.3 | replays a recorded step at the pitch that was heard: a host that leaves the track transpose out of live keys takes it off the key it stores, because playback adds it again |
