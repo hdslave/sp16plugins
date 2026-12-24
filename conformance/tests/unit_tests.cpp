@@ -205,6 +205,7 @@ int main(int, char** argv)
         {"dragged: macOS's archive folder", {{"Synth.clap"}, {"Synth/a"}, {"__MACOSX/._Synth.clap"}}, false},
         {"dragged: the user's samples", {{"Synth.clap"}, {"SAMPLES/kick.wav"}}, false, "the user's audio files"},
         {"dragged: a program's folder", {{"Synth.clap"}, {"other-system/x"}}, false, "a folder of the stick"},
+        {"dragged: a program on its way to apps", {{"Synth.clap"}, {"other-app/x"}}, false, "a folder of the stick"},
         {"dragged: a macOS bundle", {{"Synth.clap/Contents/MacOS/Synth"}}, false, "macOS bundle"},
         {"dragged: an empty macOS bundle", {{"Synth.clap/", 040755}}, false, "macOS bundle"},
         {"dragged: names that differ only in ASCII case", {{"Synth.clap"}, {"Synth/a"}, {"synth/b"}}, false},

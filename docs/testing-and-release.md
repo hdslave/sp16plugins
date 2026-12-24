@@ -62,7 +62,8 @@ a full project.
 
 ## The release ZIP
 
-A release for the unit is one ZIP. The player drags what is in it into the `Plugins/` folder of the stick (SPEC 2.5):
+A release for the unit is one ZIP. The player drags what is in it into the `Plugins/` folder of the stick, or to the top
+of a stick with DriftOS's launcher, which files it at the next start (SPEC 2.5):
 
 ```
 template-plugins.clap                   exactly one .clap

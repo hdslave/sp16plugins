@@ -45,7 +45,8 @@ bool isStickFolder(const std::string& name) // the places of STICK.md 1
         return n.size() > with.size() && n.compare(n.size() - with.size(), with.size(), with) == 0;
     };
     return n == "projects" || n == "samples" || n == "presets" || n == "apps" || n == "pioneer dj sampler" ||
-           n == "toraiz" || ends("-system") || ends("-data") || ends("-gui");
+           n == "toraiz" || ends("-app") || ends("-old") || ends("-system") || ends("-data") ||
+           ends("-gui");
 }
 
 bool endsWithClap(const std::string& name)

@@ -4,13 +4,14 @@
 
 - Added [STICK.md](STICK.md), the stick layout, version 0.1 (draft): one place each for programs, projects, samples,
   plug-ins, presets, settings and boot files, what a release ZIP may contain, and how programs share a stick with the
-  unit's own software.
-- Files: the contents of a plug-in's release ZIP are dragged into `Plugins/` (SPEC 2.5), because Finder's Replace with
-  the older form deletes the player's other plug-ins. Plug-ins that are already on a stick need no change. The template
-  makes the new ZIP; the checker accepts the older form with a warning.
+  unit's own software. Every program lives in `apps/`. The player drags a download to the top of the stick, and the
+  launcher moves a program to `apps/` and a plug-in to `Plugins/` (STICK.md 3).
+- Files: the contents of a plug-in's release ZIP are dragged to the top of the stick or into `Plugins/` (SPEC 2.5),
+  because Finder's Replace with the older form deletes the player's other plug-ins. Plug-ins that are already on a stick
+  need no change. The template makes the new ZIP; the checker accepts the older form with a warning.
 - Files: a host ignores hidden files, such as macOS's `._Synth.clap` (SPEC 2.2).
-- Files: a program may keep a bundled plug-in in a folder of its own until it moves it to `Plugins/`, and a kept copy of a
-  replaced plug-in until the next update of it. No host loads either (SPEC 2.1, 2.9; STICK.md 7.2).
+- Files: a program may keep a bundled plug-in in a folder of its own until it moves it to `Plugins/`, and a kept copy of
+  a replaced plug-in until the next update of it. No host loads either (SPEC 2.1, 2.9; STICK.md 7.2).
 - Added optional `org.sixteen.transpose/1` (SPEC 4.10, `include/sixteen/transpose.h`): a host passes its track
   transpose to an instrument whose keys pick a chord, a step or a sound, or that plays a sequence of its own, instead of
   adding it to the keys. No key carries it then, live keys included, and a recorded key is stored as it was sent. The
