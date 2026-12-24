@@ -25,7 +25,8 @@ Both sleep when there is nothing to do and keep the audio thread free of allocat
 | `src/canvas.h`, `.cpp` | drawing and the template's own 5 x 7 font |
 | `cmake/sp16plugins.cmake` | `sp16plugins_add_plugin(<target> <sources>)` |
 | `cmake/sp16plugins-unit.cmake` | the toolchain file for the unit |
-| `package.sh`, `release-docs/` | the release ZIP and what goes in its docs folder |
+| `package.sh` | makes the release ZIP |
+| `release-docs/` | `LICENSES.txt` for that ZIP, and the manual, which is a separate download |
 
 ```sh
 cmake -S . -B build && cmake --build build
@@ -36,7 +37,7 @@ cmake -S . -B build-unit -DCMAKE_TOOLCHAIN_FILE=cmake/sp16plugins-unit.cmake && 
 ```
 
 ```sh
-./package.sh build-unit/template-plugins.clap release-docs template-plugins-0.1.0-SP-16.zip
+./package.sh build-unit/template-plugins.clap release-docs/LICENSES.txt template-plugins-0.1.0-SP-16.zip
 ```
 
 The unit build runs with the cross toolchain of `toolchain/` in the sp16plugins repository. A copy of the template

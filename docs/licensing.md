@@ -17,19 +17,22 @@ nothing of its licence, and hosts load plug-ins whatever their licence.
 | libstdc++ and libgcc, linked into your `.clap` | GPL version 3 with the GCC Runtime Library Exception | nothing, for a plug-in compiled with GCC in the ordinary way |
 | glibc, libm and the other C libraries | LGPL, already on the unit | link them dynamically, as the toolchain does; never link glibc statically |
 
-MIT lets you use these files in a closed plug-in too. Put the notices in your release's docs folder, as the
+MIT lets you use these files in a closed plug-in too. Put the notices in your release ZIP's `LICENSES.txt`, as the
 template's `release-docs/LICENSES.txt` does for the template, CLAP and the two screen headers. `screen-v1.h` is under
 this repository's notice, the same as the template's: keep that notice as long as you compile `screen-v1.h` in, even
 if you replace all of the template's code. The CLAP and `screen.h` notices stay as long as you compile with those
 headers. The few glibc objects linked into the `.clap` itself (`crti.o`, `crtn.o` and what it needs of
 `libc_nonshared.a`) carry glibc's exception for linking them into other programs: nothing to ship for them.
 
+Notices go with each copy that is handed out, so they belong in the download, not necessarily on the stick. Whoever passes
+your plug-in on, such as a program that bundles it, puts them in its own download too.
+
 ## Fonts and art
 
 - **Your own** drawings, icons and fonts are simplest. The template's 5 x 7 font was drawn for it and is MIT like the
   rest.
 - **Fonts under the SIL Open Font License (OFL)** may be embedded in a plug-in, closed or open. Ship the OFL text and
-  the font's copyright notice in your docs folder. If you modify the font (subsetting can count as modifying), check
+  the font's copyright notice in `LICENSES.txt`. If you modify the font (subsetting can count as modifying), check
   whether it has Reserved Font Names: a modified font may not use them.
 - **Other art** only when its licence allows shipping it in software, and with whatever notice it asks for.
 - **No brand names or logos** of other companies on your page or in plug-in and preset names, and do not copy the
@@ -47,7 +50,7 @@ headers. The few glibc objects linked into the `.clap` itself (`crti.o`, `crtn.o
 
 ## Checklist
 
-- [ ] A licence file for your plug-in in the docs folder.
+- [ ] `LICENSES.txt` in every download that holds the binary, with your plug-in's own licence first.
 - [ ] The notices of CLAP and `screen.h`, this repository's notice if you kept template code or compile `screen-v1.h`
   in, and the notices of every font, library and piece of art.
 - [ ] No code from projects whose licence does not allow your plug-in's licence.
