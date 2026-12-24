@@ -43,7 +43,7 @@ player's work is in one place whichever program made it.
 | `apps/<id>/` | the program | the launcher, or a player who copies a program there. The program itself only reads it | as `app/` |
 | `data/<id>/`, `<id>.conf` | the player: settings, recovery copies, tables of the program's own | that program. The launcher keeps its own files in `data/bootmenu/` | **never** |
 | `data/presets/` | the player | a program when the player saves a preset | **never** |
-| `kernel/` | the launcher | the launcher | **never**, until its rules are written |
+| `kernel/` | the launcher | the launcher | as `kernel/`, all of it or none (2.6) |
 | `Plugins/` | the player | the player; the launcher, as 7.2 allows | as `plugins/` |
 | `updates/` | the player | the player; the launcher takes away what it installed | **never** |
 | `bootmenu.conf` | the player | the player, by hand or in the launcher's settings | **never** |
@@ -79,8 +79,11 @@ script that writes it.
 package.txt               what this is, its version, and a list of its files
 autoexec.bin              the launcher. Optional
 app/                      goes to apps/<id>/, with the licences of everything in the ZIP in app/LICENSES.txt
+kernel/                   Linux 6.12, if the program needs it. Goes to kernel/. Optional
 plugins/                  bundled plug-ins, only .clap files. Go to Plugins/. Optional
 ```
+
+A ZIP with several programs has `apps/<id>/` for each of them instead of `app/`.
 
 1. **A new, empty stick:** the player unpacks the ZIP on the computer and drags what is in it to the root of the stick.
    The launcher sorts it into the places of section 1 at the first start.
@@ -90,10 +93,11 @@ plugins/                  bundled plug-ins, only .clap files. Go to Plugins/. Op
 3. `package.txt` MUST list every other file with its size and SHA-256, so that the launcher can tell a whole copy from a
    damaged one. A program that brings plug-ins SHOULD also list the ones its earlier releases brought (`old` lines).
    Without those the launcher has to take a plug-in from an earlier release for the player's own.
-4. A ZIP MUST NOT hold `data/`, `updates/`, `kernel/` or `PIONEER DJ SAMPLER/`, a path that leaves its folder, or a
-   link.
+4. A ZIP MUST NOT hold `data/`, `updates/` or `PIONEER DJ SAMPLER/`, a path that leaves its folder, or a link.
 5. Texts at the top of the ZIP are for the computer and are not installed. A program's manuals are a ZIP of their own.
-6. A plug-in's release ZIP follows SPEC 2.5. A sample pack has `package.txt` and `samples/`.
+6. A plug-in's release ZIP follows SPEC 2.5. A sample pack has `package.txt` and `samples/`. The kernel that
+   programs share can be a ZIP of its own too. Its files are one set: the image and the module that starts it, each with
+   its `.sha256`. A ZIP brings all of them or none, and a launcher installs them only when both sums fit.
 7. A program MUST start when files it comes with are missing, and MUST NOT treat that as a reason to reset settings or
    projects. A program that lets the player edit a shipped file saves the edited copy in `data/<id>/`.
 8. A release SHOULD be checked against this section by a script before it is published. Install instructions SHOULD ask
@@ -111,7 +115,11 @@ plugins/                  bundled plug-ins, only .clap files. Go to Plugins/. Op
      and the menu says why;
    - it unpacks beside the old version and swaps by renaming. A stick that is pulled at any moment has the old version
      or the new one at the next start, never none. The ZIP is deleted last;
-   - it replaces `apps/<id>/` as a whole. Files that the player added there move along;
+   - it replaces `apps/<id>/` as a whole. Files that the player added or changed there are not lost: they move along, or
+     stay with what was replaced when the new version has that file too;
+   - it keeps what it replaced until the next update;
+   - it installs nothing on a stick with an error, which Linux makes read-only by itself, and says so. A stick that a
+     program made read-only, so that it could be pulled out, is not one of these;
    - it never writes in `data/<id>/`, and takes a folder that a computer made of the ZIP like the ZIP itself.
 3. **Any launcher installs any program.** The ZIP of one program works on a stick with another program's launcher.
 4. **`app.ini`** in `apps/<id>/` is optional. It has `key=value` lines, such as `name`, `description`, `exe` and `data`.
@@ -196,7 +204,7 @@ An import keeps what both programs have. It does not promise that the project so
 2. The launcher moves the plug-ins of a program's ZIP to `Plugins/`. It goes by content, never by name or version alone:
    - it replaces a file only when an earlier release of that program brought it, and keeps the old one until the next
      update (SPEC 2.9). Any other file or folder with the plug-in's name is the player's: it stays, and the bundled one
-     is left out;
+     is left out. A copy that was cut off (SPEC 2.9) is replaced too;
    - a bundled plug-in that the player deleted stays away after an update;
    - a plug-in's own ZIP replaces the plug-in, because the player asked for exactly that.
 3. The player's plug-in presets go in `data/presets/Plugins/` (SPEC 8.3), shared by every host.
@@ -254,7 +262,7 @@ Linux 6.12, for which there is no public EMBER16 yet. It differs from this layou
 |---|---|---|
 | 1 | settings in `sp16app-data/`, where its launcher looks for them, and always a log there | `data/sp16app/`, which its boot notes plan. Until then other launchers leave the folder where it is (8.2) |
 | 1 | its file manager protects `apps/`, `*-data`, `*-gui`, `*.conf` and the boot files | protect `data/`, `kernel/`, `updates/` and `Plugins/` too |
-| 2 | the ZIP has `apps/sp16app/`, `README-STICK.txt` and no `package.txt`. DriftOS's launcher installs it from `updates/` as it is | `app/` and `package.txt`. Until then nobody should copy its `apps/` onto a stick with other programs: Replace deletes them |
+| 2 | the ZIP has `apps/sp16app/`, `README-STICK.txt` and no `package.txt`. DriftOS's launcher installs it from `updates/` as it is | a `package.txt`, with `apps/sp16app/` as it is. Until then nobody should copy its `apps/` onto a stick with other programs: Replace deletes them |
 | 3.1, 3.2 | its launcher lists the folders in `apps/`, and installs nothing | take `boot/src/install` from DriftOS, which has the same licence |
 | 3.6 | the program draws a start animation of its own, and brings no picture for the launcher | ship a `splash.png` or an `animation.gif`. Until then it gets its icon or first letter, its name and the bar |
 | 3.7 | the ZIP ships `bootmenu.conf`, which makes EMBER16 the default | leave it out |
