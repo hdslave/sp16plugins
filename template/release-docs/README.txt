@@ -10,8 +10,12 @@ Two CLAP plug-ins in one file, made from the sp16plugins template:
 
 Installing
 ----------
-Unzip this file on your computer. On the USB stick you start your host app from, open the Plugins folder (make it at the
-root of the stick if it is missing) and drag these two into it:
+Do not unzip the file you downloaded. Put it in the folder "updates" on the USB stick you start your host app from. The
+start menu installs it at the next start.
+
+Is there no "updates" folder, and does making one not help? Then the stick has an older start menu. Unzip the file on
+your computer, open the Plugins folder of the stick (make it at the root of the stick if it is missing) and drag these
+two into it:
 
   template-plugins.clap
   template-plugins   (a folder: this file is in its docs folder)

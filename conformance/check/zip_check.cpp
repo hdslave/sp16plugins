@@ -44,8 +44,8 @@ bool isStickFolder(const std::string& name) // the places of STICK.md 1
     const auto ends = [&](const std::string& with) {
         return n.size() > with.size() && n.compare(n.size() - with.size(), with.size(), with) == 0;
     };
-    return n == "projects" || n == "samples" || n == "presets" || n == "apps" || n == "pioneer dj sampler" ||
-           n == "toraiz" || ends("-app") || ends("-old") || ends("-system") || ends("-data") ||
+    return n == "projects" || n == "samples" || n == "presets" || n == "apps" || n == "data" ||
+           n == "kernel" || n == "updates" || n == "pioneer dj sampler" || n == "toraiz" || ends("-app") || ends("-old") || ends("-system") || ends("-data") ||
            ends("-gui");
 }
 
@@ -229,8 +229,8 @@ std::vector<Finding> checkReleaseZip(const std::string& path)
         members.push_back({name, std::move(parts), folder});
     }
 
-    // The older form unzips at the root of the stick and has a Plugins/ folder. The contents of the current form are
-    // dragged into the stick's Plugins/ folder.
+    // The older form unzips at the root of the stick and has a Plugins/ folder. The launcher installs the
+    // current form from updates/, and its contents can be dragged into the stick's Plugins/ folder.
     const bool older = std::any_of(members.begin(), members.end(), [](const Member& m) {
         const auto top = lower(m.parts.front());
         return top == "plugins" || top == "plugindocs";
@@ -258,7 +258,10 @@ std::vector<Finding> checkReleaseZip(const std::string& path)
                     fail("\"" + name + "\" is in a folder (the .clap is at the top of the ZIP)");
             }
             else if (parts.size() == 1 && ! folder)
-                fail("\"" + name + "\" is beside the .clap (other files go in one <Folder>/)");
+            {
+                if (name != "package.txt" && name != "LICENSES.txt")
+                    fail("\"" + name + "\" is beside the .clap (other files go in one <Folder>/)");
+            }
             else if (isStickFolder(parts.front()))
                 fail("\"" + parts.front() + "/\" is a folder of the stick, " +
                      (lower(parts.front()) == "samples"   ? "the user's audio files"

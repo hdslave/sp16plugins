@@ -26,7 +26,7 @@ for the unit, check it, package it, and play it on the unit.
   - [licensing.md](docs/licensing.md): what you may ship, and under which terms.
 
 In short, a plug-in for the unit is a CLAP 1.2 plug-in built for 32-bit ARM (`softfp`, glibc 2.13 or older, static C++
-runtime, `clap_entry` its only export), shipped as one ZIP whose contents are dragged into the stick's `Plugins/`
+runtime, `clap_entry` its only export), shipped as one ZIP that the stick's launcher installs in `Plugins/`
 folder: the binary, and one folder with its runtime data and documentation. It offers `clap.audio-ports`,
 `clap.note-ports` for an instrument, `clap.params` with `clap.remote-controls` pages for the six encoders, `clap.state`,
 bundled presets through the preset-discovery factory if it has any, and its own page through `org.sixteen.screen/2` (and

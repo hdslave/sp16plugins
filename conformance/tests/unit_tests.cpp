@@ -192,10 +192,13 @@ int main(int, char** argv)
         const char* says = ""; // what a finding must contain
     };
     const ZipCase zips[] = {
-        // The contents are dragged into the stick's Plugins/ folder.
+        // For updates/, or dragged into the stick's Plugins/ folder.
         {"dragged: a .clap alone", {{"Synth.clap"}}, true},
         {"dragged: a .clap, its data and its documentation",
          {{"Synth.clap"}, {"Synth/", 040755}, {"Synth/docs/README.txt"}, {"Synth/waves/saw.bin"}}, true, "support in Synth/"},
+        {"a release for updates/: the list and the licences",
+         {{"package.txt"}, {"Synth.clap"}, {"LICENSES.txt"}, {"Synth/waves/saw.bin"}}, true},
+        {"dragged: the stick's settings", {{"Synth.clap"}, {"data/synth.conf"}}, false, "a folder of the stick"},
         {"dragged: no .clap", {{"Synth/docs/README.txt"}}, false, "at the top of the ZIP"},
         {"dragged: two .clap files", {{"A.clap"}, {"B.clap"}}, false},
         {"dragged: a .clap in the folder", {{"Synth/Synth.clap"}}, false, "is in a folder"},

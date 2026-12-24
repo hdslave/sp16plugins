@@ -4,11 +4,13 @@
 
 - Added [STICK.md](STICK.md), the stick layout, version 0.1 (draft): one place each for programs, projects, samples,
   plug-ins, presets, settings and boot files, what a release ZIP may contain, and how programs share a stick with the
-  unit's own software. Every program lives in `apps/`. The player drags a download to the top of the stick, and the
-  launcher moves a program to `apps/` and a plug-in to `Plugins/` (STICK.md 3).
-- Files: the contents of a plug-in's release ZIP are dragged to the top of the stick or into `Plugins/` (SPEC 2.5),
-  because Finder's Replace with the older form deletes the player's other plug-ins. Plug-ins that are already on a stick
-  need no change. The template makes the new ZIP; the checker accepts the older form with a warning.
+  unit's own software. Every program lives in `apps/` and keeps its settings in `data/`, and the player's work
+  is in `PIONEER DJ SAMPLER/`, the folder of the unit's own software. The player puts a download, unopened, in
+  `updates/`, and the launcher installs it (STICK.md 2, 3).
+- Files: user presets are in `data/presets/Plugins/`. Hosts still read `Presets/Plugins/` (SPEC 2.6, 8.3).
+- Files: a plug-in's release ZIP goes into `updates/`, or its contents into `Plugins/` (SPEC 2.5), because Finder's
+  Replace with the older form deletes the player's other plug-ins. Plug-ins that are already on a stick need no change.
+  The template makes the new ZIP with its `package.txt`; the checker accepts the older form with a warning.
 - Files: a host ignores hidden files, such as macOS's `._Synth.clap` (SPEC 2.2).
 - Files: a program may keep a bundled plug-in in a folder of its own until it moves it to `Plugins/`, and a kept copy of
   a replaced plug-in until the next update of it. No host loads either (SPEC 2.1, 2.9; STICK.md 7.2).
@@ -28,9 +30,9 @@
   time the screen opens or a tab is tapped (SPEC 6.2). Recording and playing motion, a gesture around every edit the
   player makes on the plug-in's screen, a tap included, and no echo of host values (6.7). Automation is temporary: the
   parameter's own value comes back and is the one saved (6.8). Continuous parameters move without clicks (6.9).
-- Files: `Samples/` holds the player's audio files, a plug-in's file may be renamed once to match a new public name,
-  installers may remove replaced files, and the release ZIP is named `<File>-<version>-SP-16.zip` (SPEC 1.5, 2.3 to 2.5,
-  2.8, 2.9). States that name a file load without it (7.5).
+- Files: `PIONEER DJ SAMPLER/Samples/` holds the player's audio files, a plug-in's file may be renamed once to match a
+  new public name, installers may remove replaced files, and the release ZIP is named `<File>-<version>-SP-16.zip` (SPEC
+  1.5, 2.3 to 2.5, 2.8, 2.9). States that name a file load without it (7.5).
 - Screen and cost: a tap tolerates about 25 pixels of drift (SPEC 9.9). A plug-in should fit the audio period with
   every bundled preset at full polyphony, and a lower-cost mode is off by default (10.8).
 - Track mute is told apart from BYPASS: the host silences the output and sends no event (SPEC 12.3 to 12.5). A host may

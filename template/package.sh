@@ -5,7 +5,9 @@
 #
 #   ./package.sh [--data <folder>] <unit .clap> <docs folder> <out.zip>
 #
-# The player drags what is in the ZIP into the stick's Plugins folder. It holds exactly
+# The player puts the ZIP, unopened, in the stick's updates folder, where the launcher installs it. It holds exactly
+#   package.txt        what this is, and a list of its files for the launcher (STICK.md 2). The version comes from the
+#                      ZIP's name, <file>-<version>-SP-16.zip
 #   <file>.clap        the plug-in, built with cmake/sp16plugins-unit.cmake
 #   <file>/docs/...    manuals and licences from <docs folder>
 #   <file>/...         optional runtime files supplied with --data
@@ -61,7 +63,9 @@ fi
 
 file=$(basename "$clap" .clap)
 python3 - "$clap" "$docs" "$data" "$out" "$file" <<'PY'
+import hashlib
 import os
+import re
 import stat
 import sys
 import zipfile
@@ -78,7 +82,8 @@ def stick_component(value):
 if file.startswith(".") or not stick_component(file) or file.lower().endswith(".clap"):
     sys.exit("rename the plug-in file: the stick cannot hold a folder named %r" % file)
 # Folders of the stick itself (STICK.md 1): in the ZIP they could be dragged to the wrong place.
-if file.lower() in ("plugins", "plugindocs", "presets", "projects", "samples", "apps", "pioneer dj sampler", "toraiz"):
+if file.lower() in ("plugins", "plugindocs", "presets", "projects", "samples", "apps", "data", "kernel", "updates",
+                    "pioneer dj sampler", "toraiz"):
     sys.exit("rename the plug-in file: %r is a folder of the stick" % file)
 if os.path.realpath(out) == os.path.realpath(clap) or (os.path.exists(out) and os.path.samefile(clap, out)):
     sys.exit("the output ZIP would overwrite the plug-in binary")
@@ -128,14 +133,19 @@ for _, arc in entries:
         if other != member:
             sys.exit("%s and %s differ only in case: they would be one name on the stick" % (other, member))
 
+version = re.fullmatch(re.escape(file) + r"-(.{1,24})-SP-16\.zip", os.path.basename(out))
+lines = ["type=plugin", "name=" + file] + (["version=" + version[1]] if version else [])
+members = [(arc, open(path, "rb").read()) for path, arc in entries]
+lines += ["file %s %d %s" % (hashlib.sha256(content).hexdigest(), len(content), arc) for arc, content in members]
+members.insert(0, ("package.txt", ("\n".join(lines + ["end"]) + "\n").encode()))
+
 with zipfile.ZipFile(out, "w") as z:
-    for path, arc in entries:
+    for arc, content in members:
         info = zipfile.ZipInfo(arc, date_time=(1980, 1, 1, 0, 0, 0))  # a fixed date: the same files, the same ZIP
         info.compress_type = zipfile.ZIP_DEFLATED
         info.external_attr = (stat.S_IFREG | 0o644) << 16
-        with open(path, "rb") as fh:
-            z.writestr(info, fh.read())
+        z.writestr(info, content)
 print("wrote %s:" % out)
-for _, arc in entries:
+for arc, _ in members:
     print("  " + arc)
 PY

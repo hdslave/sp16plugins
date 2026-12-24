@@ -199,9 +199,9 @@ Keep load keys stable across releases, as hosts may store them; rename a preset'
 ## User presets
 
 User presets belong to the host. When the user saves one, the host takes your state (or the `params-v1:` text) and
-writes it as a file under `Presets/Plugins/` in the shared folder, one folder per plug-in id, readable by every host
+writes it as a file under `data/presets/Plugins/` in the shared folder, one folder per plug-in id, readable by every host
 app on the stick (SPEC 8, Presets). Loading one is loading that state. So you write no preset files yourself, and a
-release ZIP never touches `Presets/` (SPEC 2, Files and folders). If you add `clap.state` to a plug-in that shipped
+release ZIP never touches them (SPEC 2, Files and folders). If you add `clap.state` to a plug-in that shipped
 without it, hosts can still apply existing `params-v1:` user presets. Keep the parameter IDs and the meaning of their
 values stable so those presets still sound the same.
 
