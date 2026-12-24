@@ -9,8 +9,9 @@
 - Files: a plug-in's release ZIP holds the `.clap`, one `LICENSES.txt` and, only for data the plug-in reads, one folder.
   The player drags the `.clap` to the top of the stick or into `Plugins/` (SPEC 2.5), because Finder's Replace with the
   older form deletes the player's other plug-ins. Manuals are a separate download and no longer go on the stick, for
-  plug-ins and programs alike (SPEC 2.5, 2.7; STICK.md 1.1, 2.2). Plug-ins and documents that are already on a stick
-  need no change. The template makes the new ZIP; the checker accepts the older forms with a warning.
+  plug-ins and programs alike (SPEC 2.5, 2.7; STICK.md 1.1, 2.2). An updater deletes the manuals of older releases that
+  it recognises by their content, and leaves licences and every other file (SPEC 2.9). Plug-ins that are already on a
+  stick need no change. The template makes the new ZIP; the checker accepts the older forms with a warning.
 - Files: a host ignores hidden files, such as macOS's `._Synth.clap` (SPEC 2.2).
 - Files: a program may keep a bundled plug-in in a folder of its own until it moves it to `Plugins/`, and a kept copy of
   a replaced plug-in until the next update of it. No host loads either (SPEC 2.1, 2.9; STICK.md 7.2).

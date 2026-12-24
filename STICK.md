@@ -45,12 +45,12 @@ PIONEER DJ SAMPLER/       the unit's own software: its Projects, Samples, Scenes
 | `<id>-data/`, `<id>.conf`, `<id>-gui/` | the player: settings, recovery copies, older projects | that program and the launcher | **never** |
 | `bootmenu.conf`, `bootmenu.last`, `bootmenu.log` | the launcher | the launcher; the player edits `bootmenu.conf` | **never** |
 | `Projects/`, `Samples/`, `Plugins/`, `Presets/` | the player | the player; a program when the player saves, records or imports, and as 7.2 allows | **never** |
-| `PluginDocs/` | documents of older plug-in releases (SPEC 2.7) | nobody any more | **never** |
+| `PluginDocs/` | documents of older plug-in releases (SPEC 2.7) | nobody any more; the launcher deletes old manuals | **never** |
 | `PIONEER DJ SAMPLER/`, older `TORAIZ/` | the unit's own software, and the player | that software; a program when the player saves a project or sample in that format | **never** |
 | any other folder | the player | the player | **never** |
 
 A program MAY create an empty shared folder that is missing. It MUST NOT delete, rename or move a file it did not make
-unless the player asks for exactly that.
+unless the player asks for exactly that, or it is the launcher clearing old manuals (3.3).
 
 **Keep it short.** The player sees the top of the stick each time they plug it into a computer.
 
@@ -98,7 +98,8 @@ unless the player asks for exactly that.
    - a stick that is pulled at any moment has the old version or the new one at the next start, never none.
 3. **Plug-ins.** It moves a whole `<File>.clap` at the root that is built for the unit, and the folder with a `docs/`
    that came with an older release of it (SPEC 2.5), to `Plugins/`. A file that this replaces is kept, one version back,
-   where no host loads it, such as `Plugins/.replaced/`. It leaves every other file at the root alone.
+   where no host loads it, such as `Plugins/.replaced/`. It leaves every other file at the root alone. It deletes
+   manuals of older releases and installs none, as SPEC 2.9 says.
 4. **`app.ini`** in `apps/<id>/` is optional. It has `key=value` lines: `name`, `description`, `exe`, `data`, and
    `animation`, what the launcher shows while the program starts. `icon`, the default, is the program's icon with a
    loading bar. `none` is nothing. `<file>.png` is a picture in the program's folder. Other words name an animation that

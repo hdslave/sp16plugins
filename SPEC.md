@@ -76,11 +76,12 @@ How the hosts that exist today measure up is in [docs/hosts.md](docs/hosts.md).
    list of its own, for hosts without that menu, MAY show files below `<shared>` and SHOULD open in `Samples/`. It MUST
    NOT write, rename or delete anything there. A plug-in finds `<shared>` from the path given to `clap_entry.init`: it
    is the parent of the `Plugins` folder that holds the plug-in, else the rule of 2.1.
-9. **Replaced files.** An installer that updates a stick MAY remove a plug-in file or document that a newer release
-   replaced or no longer installs, only when its content is identical to a released version. It MUST keep a copy, at
-   least until a later update replaces that plug-in again, and MUST NOT remove anything under `Presets/` or `Samples/`.
-   A file that is empty, or holds only the beginning of the file being installed, is an interrupted copy of it and needs
-   no copy.
+9. **Replaced files.** An installer that updates a stick MAY remove a plug-in file that a newer release replaced, only
+   when its content is identical to a released version. It MUST keep a copy, at least until a later update replaces that
+   plug-in again. A file that is empty, or holds only the beginning of the file being installed, is an interrupted copy
+   of it and needs no copy. It SHOULD delete old manuals (2.7), without a copy, and the folders this leaves empty, and
+   SHOULD skip the manuals of an older ZIP that it installs. It MUST NOT delete a manual whose content is not that of a
+   released one, a licence or notice, or anything under `Presets/` or `Samples/`.
 
 ## 3. Audio
 
