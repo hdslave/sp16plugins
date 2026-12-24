@@ -229,8 +229,9 @@ std::vector<Finding> checkReleaseZip(const std::string& path)
         members.push_back({name, std::move(parts), folder});
     }
 
-    // The older form unzips at the root of the stick and has a Plugins/ folder. The contents of the current form are
-    // dragged into the stick's Plugins/ folder.
+    // The oldest form unzips at the root of the stick and has a Plugins/ folder. From the current form the player drags
+    // the .clap, and its data folder if any, into the stick's Plugins/ folder.
+    bool licences = false, docs = false; // LICENSES.txt at the top; documents in <Folder>/docs/, as older releases had
     const bool older = std::any_of(members.begin(), members.end(), [](const Member& m) {
         const auto top = lower(m.parts.front());
         return top == "plugins" || top == "plugindocs";
@@ -258,14 +259,23 @@ std::vector<Finding> checkReleaseZip(const std::string& path)
                     fail("\"" + name + "\" is in a folder (the .clap is at the top of the ZIP)");
             }
             else if (parts.size() == 1 && ! folder)
-                fail("\"" + name + "\" is beside the .clap (other files go in one <Folder>/)");
+            {
+                if (name == "LICENSES.txt")
+                    licences = true;
+                else
+                    fail("\"" + name + "\" is beside the .clap (only LICENSES.txt goes there; data goes in one "
+                         "<Folder>/, and the manual is a separate download)");
+            }
             else if (isStickFolder(parts.front()))
                 fail("\"" + parts.front() + "/\" is a folder of the stick, " +
                      (lower(parts.front()) == "samples"   ? "the user's audio files"
                       : lower(parts.front()) == "presets" ? "the user's presets"
                                                           : "not the plug-in's own"));
             else
+            {
                 otherFolders.emplace(lower(parts.front()), parts.front());
+                docs = docs || (parts.size() > (folder ? 1u : 2u) && lower(parts[1]) == "docs");
+            }
             continue;
         }
         const bool documentation = parts.front() == "PluginDocs";
@@ -336,12 +346,19 @@ std::vector<Finding> checkReleaseZip(const std::string& path)
         fail("other files in " + std::to_string(otherFolders.size()) + " folders" + (older ? " under Plugins/" : "") + " (" +
              list + "): one folder of its own");
     }
+    if (! older && ! licences && ! docs)
+        fail("no LICENSES.txt at the top of the ZIP (the plug-in's licence and the notices of what is in it)");
     if (! out.empty())
         return out;
+    if (docs)
+        out.push_back({"WARN", "2.5",
+                       "an older form, with documents in " + otherFolders.begin()->second +
+                           "/docs/, which end up in the stick's Plugins/ folder. Make the manual a separate download and "
+                           "put the licences in LICENSES.txt at the top of the ZIP"});
     if (older)
         out.push_back({"WARN", "2.5",
                        "the older form, with a Plugins/ folder: a player who drags it onto the stick on a Mac and chooses "
-                       "Replace loses every other plug-in. Put the .clap and its folder at the top of the ZIP"});
+                       "Replace loses every other plug-in. Put the .clap and LICENSES.txt at the top of the ZIP"});
     out.push_back({"PASS", "2.5",
                    "one .clap, \"" + claps[0] + "\", and " + std::to_string(files - 1) + " other file(s)" +
                        (otherFolders.empty() ? std::string()

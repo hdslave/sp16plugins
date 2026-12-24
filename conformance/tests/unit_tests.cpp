@@ -189,27 +189,44 @@ int main(int, char** argv)
         const char* what;
         std::vector<Member> members;
         bool ok;
-        const char* says = ""; // what a finding must contain
+        const char* says = "";    // what a finding must contain
+        const char* without = ""; // a status that no finding may have
     };
     const ZipCase zips[] = {
-        // The contents are dragged into the stick's Plugins/ folder.
-        {"dragged: a .clap alone", {{"Synth.clap"}}, true},
-        {"dragged: a .clap, its data and its documentation",
-         {{"Synth.clap"}, {"Synth/", 040755}, {"Synth/docs/README.txt"}, {"Synth/waves/saw.bin"}}, true, "support in Synth/"},
-        {"dragged: no .clap", {{"Synth/docs/README.txt"}}, false, "at the top of the ZIP"},
-        {"dragged: two .clap files", {{"A.clap"}, {"B.clap"}}, false},
-        {"dragged: a .clap in the folder", {{"Synth/Synth.clap"}}, false, "is in a folder"},
-        {"dragged: a second .clap in the folder", {{"Synth.clap"}, {"Synth/docs/Other.CLAP"}}, false, "is in a folder"},
-        {"dragged: two folders", {{"Synth.clap"}, {"Synth/a"}, {"Synth-docs/b"}}, false, "one folder of its own"},
-        {"dragged: a file beside the .clap", {{"Synth.clap"}, {"README.txt"}}, false, "beside the .clap"},
-        {"dragged: macOS's archive folder", {{"Synth.clap"}, {"Synth/a"}, {"__MACOSX/._Synth.clap"}}, false},
-        {"dragged: the user's samples", {{"Synth.clap"}, {"SAMPLES/kick.wav"}}, false, "the user's audio files"},
-        {"dragged: a program's folder", {{"Synth.clap"}, {"other-system/x"}}, false, "a folder of the stick"},
-        {"dragged: a program on its way to apps", {{"Synth.clap"}, {"other-app/x"}}, false, "a folder of the stick"},
-        {"dragged: a macOS bundle", {{"Synth.clap/Contents/MacOS/Synth"}}, false, "macOS bundle"},
-        {"dragged: an empty macOS bundle", {{"Synth.clap/", 040755}}, false, "macOS bundle"},
-        {"dragged: names that differ only in ASCII case", {{"Synth.clap"}, {"Synth/a"}, {"synth/b"}}, false},
-        // The older form, which unzips at the root of the stick.
+        // The .clap, and its data folder if any, are dragged into the stick's Plugins/ folder.
+        {"dragged: a .clap and its licences", {{"Synth.clap"}, {"LICENSES.txt"}}, true, "1 other file(s)", "WARN"},
+        {"dragged: a .clap, its licences and its data",
+         {{"Synth.clap"}, {"LICENSES.txt"}, {"Synth/", 040755}, {"Synth/waves/saw.bin"}}, true, "support in Synth/", "WARN"},
+        {"dragged: a data file named docs", {{"Synth.clap"}, {"LICENSES.txt"}, {"Synth/docs"}}, true, "", "WARN"},
+        {"dragged: no licences", {{"Synth.clap"}}, false, "no LICENSES.txt"},
+        {"dragged: data and no licences", {{"Synth.clap"}, {"Synth/waves/saw.bin"}}, false, "no LICENSES.txt"},
+        {"dragged: licences under another name", {{"Synth.clap"}, {"LICENSE"}}, false, "beside the .clap"},
+        {"dragged: an older release with its documents",
+         {{"Synth.clap"}, {"Synth/", 040755}, {"Synth/docs/README.txt"}, {"Synth/waves/saw.bin"}}, true, "a separate download"},
+        {"dragged: licences and a manual in the folder",
+         {{"Synth.clap"}, {"LICENSES.txt"}, {"Synth/Docs/README.txt"}}, true, "a separate download"},
+        {"dragged: no .clap", {{"LICENSES.txt"}, {"Synth/a"}}, false, "no .clap file at the top of the ZIP"},
+        {"dragged: two .clap files", {{"A.clap"}, {"B.clap"}, {"LICENSES.txt"}}, false, "2 .clap files"},
+        {"dragged: a .clap in the folder", {{"Synth/Synth.clap"}, {"LICENSES.txt"}}, false, "is in a folder"},
+        {"dragged: a second .clap in the folder",
+         {{"Synth.clap"}, {"Synth/docs/Other.CLAP"}, {"LICENSES.txt"}}, false, "is in a folder"},
+        {"dragged: two folders",
+         {{"Synth.clap"}, {"Synth/a"}, {"Synth-docs/b"}, {"LICENSES.txt"}}, false, "one folder of its own"},
+        {"dragged: a manual beside the .clap", {{"Synth.clap"}, {"LICENSES.txt"}, {"README.txt"}}, false,
+         "the manual is a separate download"},
+        {"dragged: macOS's archive folder",
+         {{"Synth.clap"}, {"Synth/a"}, {"__MACOSX/._Synth.clap"}, {"LICENSES.txt"}}, false, "is in a folder"},
+        {"dragged: the user's samples",
+         {{"Synth.clap"}, {"SAMPLES/kick.wav"}, {"LICENSES.txt"}}, false, "the user's audio files"},
+        {"dragged: a program's folder",
+         {{"Synth.clap"}, {"other-system/x"}, {"LICENSES.txt"}}, false, "a folder of the stick"},
+        {"dragged: a program on its way to apps",
+         {{"Synth.clap"}, {"other-app/x"}, {"LICENSES.txt"}}, false, "a folder of the stick"},
+        {"dragged: a macOS bundle", {{"Synth.clap/Contents/MacOS/Synth"}, {"LICENSES.txt"}}, false, "macOS bundle"},
+        {"dragged: an empty macOS bundle", {{"Synth.clap/", 040755}, {"LICENSES.txt"}}, false, "macOS bundle"},
+        {"dragged: names that differ only in ASCII case",
+         {{"Synth.clap"}, {"Synth/a"}, {"synth/b"}, {"LICENSES.txt"}}, false, "differ only in ASCII case"},
+        // The oldest form, which unzips at the root of the stick.
         {"a .clap and its documentation folder",
          {{"Plugins/", 040755}, {"Plugins/Synth.clap"}, {"Plugins/Synth-docs/", 040755}, {"Plugins/Synth-docs/README.txt"}},
          true, "loses every other plug-in"},
@@ -270,13 +287,14 @@ int main(int, char** argv)
     {
         std::ofstream(zipPath, std::ios::binary) << zipOf(c.members);
         const auto findings = check::checkReleaseZip(zipPath);
-        bool failed = false, said = false;
+        bool failed = false, said = false, unwanted = false;
         for (const auto& f : findings)
         {
             failed = failed || f.status == "FAIL";
             said = said || f.message.find(c.says) != std::string::npos;
+            unwanted = unwanted || f.status == c.without;
         }
-        expect(failed != c.ok && said, std::string("release ZIP, ") + c.what + ": " +
+        expect(failed != c.ok && said && ! unwanted, std::string("release ZIP, ") + c.what + ": " +
                                            (findings.empty() ? "" : findings[0].message));
     }
     auto undersized = zipOf({{"Plugins/Synth.clap"}, {"PluginDocs/Synth-docs/README.txt"}});

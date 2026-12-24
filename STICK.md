@@ -24,7 +24,7 @@ autoexec.bin              the launcher, from the program copied last
 bootmenu.conf             the player's choices for it, if any
 
 apps/                     every program, each in a folder of its own
-  <id>/                   the program and what comes with it: manuals, licences, tables, factory files
+  <id>/                   the program and what comes with it: licences, tables, factory files
 
 Projects/                 the player's projects
 Samples/                  the player's audio files
@@ -45,7 +45,7 @@ PIONEER DJ SAMPLER/       the unit's own software: its Projects, Samples, Scenes
 | `<id>-data/`, `<id>.conf`, `<id>-gui/` | the player: settings, recovery copies, older projects | that program and the launcher | **never** |
 | `bootmenu.conf`, `bootmenu.last`, `bootmenu.log` | the launcher | the launcher; the player edits `bootmenu.conf` | **never** |
 | `Projects/`, `Samples/`, `Plugins/`, `Presets/` | the player | the player; a program when the player saves, records or imports, and as 7.2 allows | **never** |
-| `PluginDocs/` | documents of plug-in releases made before SPEC 0.2 | nobody any more | **never** |
+| `PluginDocs/` | documents of older plug-in releases (SPEC 2.7) | nobody any more | **never** |
 | `PIONEER DJ SAMPLER/`, older `TORAIZ/` | the unit's own software, and the player | that software; a program when the player saves a project or sample in that format | **never** |
 | any other folder | the player | the player | **never** |
 
@@ -55,7 +55,7 @@ unless the player asks for exactly that.
 **Keep it short.** The player sees the top of the stick each time they plug it into a computer.
 
 1. A program adds at most two names of its own there: `<id>-data/` and `<id>.conf`. Everything it ships is in
-   `apps/<id>/`: manuals, licences and plug-in documents in `apps/<id>/docs/`.
+   `apps/<id>/`, with one `LICENSES.txt`. Its manual is a separate download.
 2. A program leaves no loose files there. Logs, caches, crash reports and recovery copies go in `<id>-data/`, exports in
    the shared folder for their kind.
 3. A program creates a folder when it has something to put in it. Only the shared folders that the player fills from a
@@ -70,18 +70,17 @@ unless the player asks for exactly that.
    root of the stick, and answers **Replace** or **Merge** as they like: nothing of theirs is inside. The launcher moves
    `<id>-app/` to `apps/<id>/` at the next start. A ZIP MUST NOT have `apps/` at its top level: Replace would delete
    every other program in there. It MAY leave out `autoexec.bin`, for a stick that has a launcher.
-2. `<id>-app/` holds the program, `app.ini` (3.4) and whatever else ships: factory presets and samples, manuals,
-   licences, and the bundled plug-ins on their way to `Plugins/` (7.2). A bundled plug-in's documents go in
-   `<id>-app/docs/plug-ins/<plug-in>/`, without its steps for installing by hand. A program that lets the player edit a
-   shipped file saves the edited copy elsewhere.
+2. `<id>-app/` holds the program, `app.ini` (3.4) and whatever else ships: factory presets and samples, and the bundled
+   plug-ins on their way to `Plugins/` (7.2). `LICENSES.txt` has the notices of all of it, bundled plug-ins included. A
+   program that lets the player edit a shipped file saves the edited copy elsewhere.
 3. `<id>-app/package.txt` lists every other file of the folder, so that the launcher can tell a whole copy from an
    interrupted one, and its own files from the player's. One line for each file: `file`, the CRC-32 as 8 hexadecimal
    digits, the size in bytes and the path in the folder, with a tab between them. `work` in place of `file` names a file
    that the program itself moves or changes. The last line is `end`.
 4. A program MUST start when files it comes with are missing, SHOULD say that the copy is incomplete, and MUST NOT treat
    that as a reason to reset settings or projects. Copying the ZIP again repairs it.
-5. A plug-in's release ZIP follows SPEC 2.5: its contents are dragged to the root of the stick, where the launcher takes
-   them to `Plugins/` (3.3), or straight into `Plugins/`.
+5. A plug-in's release ZIP follows SPEC 2.5: the player drags the `.clap` to the root of the stick, where the launcher
+   takes it to `Plugins/` (3.3). One with a data folder goes straight into `Plugins/`.
 6. A release SHOULD be checked against 1 to 3 by a script before it is published.
 7. Install instructions SHOULD ask for a backup first and for the stick to be ejected. No layout protects a player from
    formatting the wrong drive, or from a stick that fails.
@@ -98,8 +97,8 @@ unless the player asks for exactly that.
      the player's and are kept in `apps/<id>-old/`;
    - a stick that is pulled at any moment has the old version or the new one at the next start, never none.
 3. **Plug-ins.** It moves a whole `<File>.clap` at the root that is built for the unit, and the folder with a `docs/`
-   that came with it, to `Plugins/`. A file that this replaces is kept, one version back, where no host loads it, such
-   as `Plugins/.replaced/`. It leaves every other file at the root alone.
+   that came with an older release of it (SPEC 2.5), to `Plugins/`. A file that this replaces is kept, one version back,
+   where no host loads it, such as `Plugins/.replaced/`. It leaves every other file at the root alone.
 4. **`app.ini`** in `apps/<id>/` is optional. It has `key=value` lines: `name`, `description`, `exe`, `data`, and
    `animation`, what the launcher shows while the program starts. `icon`, the default, is the program's icon with a
    loading bar. `none` is nothing. `<file>.png` is a picture in the program's folder. Other words name an animation that

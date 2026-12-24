@@ -3,20 +3,21 @@
 #
 # Makes the release ZIP of a plug-in for the unit (SPEC 2.5):
 #
-#   ./package.sh [--data <folder>] <unit .clap> <docs folder> <out.zip>
+#   ./package.sh [--data <folder>] <unit .clap> <licences file> <out.zip>
 #
-# The player drags what is in the ZIP into the stick's Plugins folder. It holds exactly
+# The ZIP holds exactly
 #   <file>.clap        the plug-in, built with cmake/sp16plugins-unit.cmake
-#   <file>/docs/...    manuals and licences from <docs folder>
+#   LICENSES.txt       its licence and notices, from <licences file>
 #   <file>/...         optional runtime files supplied with --data
-# and nothing else. There is no Plugins/ folder in it: on a Mac, replacing that folder deletes every other plug-in. It
-# refuses a .clap that is not a 32-bit ARM ELF file (a desktop build), a docs folder with a .clap in it, and two names
-# in the ZIP that differ only in ASCII case (FAT32 takes them for one). Needs python3 for the ZIP (its zipfile
-# module), which writes the same ZIP for the same files.
+# and nothing else. The player drags the .clap, and the folder if there is one, into the stick's Plugins folder. The
+# manual is a separate download. There is no Plugins/ folder in the ZIP: on a Mac, replacing that folder deletes every
+# other plug-in. It refuses a .clap that is not a 32-bit ARM ELF file (a desktop build), a data folder with a .clap or a
+# docs folder in it, and two names in the ZIP that differ only in ASCII case (FAT32 takes them for one). Needs python3
+# for the ZIP (its zipfile module), which writes the same ZIP for the same files.
 set -eu
 
 usage() {
-  echo "usage: $0 [--data <folder>] <unit .clap> <docs folder> <out.zip>" >&2
+  echo "usage: $0 [--data <folder>] <unit .clap> <licences file> <out.zip>" >&2
   exit 2
 }
 data=
@@ -28,7 +29,7 @@ while [ $# -gt 0 ]; do
 done
 [ $# -eq 3 ] || usage
 clap=$1
-docs=$2
+licences=$2
 out=$3
 
 case "$clap" in
@@ -39,8 +40,8 @@ if [ ! -f "$clap" ]; then
   echo "no such file: $clap (a macOS bundle is a desktop build)" >&2
   exit 1
 fi
-if [ ! -d "$docs" ]; then
-  echo "no such folder: $docs" >&2
+if [ ! -f "$licences" ] || [ ! -s "$licences" ]; then
+  echo "not a file with the plug-in's licence and notices: $licences" >&2
   exit 1
 fi
 if [ -n "$data" ] && [ ! -d "$data" ]; then
@@ -60,13 +61,13 @@ if [ "$(printf '%s' "$header" | cut -c37-40)" != "2800" ]; then
 fi
 
 file=$(basename "$clap" .clap)
-python3 - "$clap" "$docs" "$data" "$out" "$file" <<'PY'
+python3 - "$clap" "$licences" "$data" "$out" "$file" <<'PY'
 import os
 import stat
 import sys
 import zipfile
 
-clap, docs, data, out, file = sys.argv[1:]
+clap, licences, data, out, file = sys.argv[1:]
 
 
 def stick_component(value):
@@ -80,9 +81,10 @@ if file.startswith(".") or not stick_component(file) or file.lower().endswith(".
 # Folders of the stick itself (STICK.md 1): in the ZIP they could be dragged to the wrong place.
 if file.lower() in ("plugins", "plugindocs", "presets", "projects", "samples", "apps", "pioneer dj sampler", "toraiz"):
     sys.exit("rename the plug-in file: %r is a folder of the stick" % file)
-if os.path.realpath(out) == os.path.realpath(clap) or (os.path.exists(out) and os.path.samefile(clap, out)):
-    sys.exit("the output ZIP would overwrite the plug-in binary")
-entries = [(clap, "%s.clap" % file)]
+for source in (clap, licences):
+    if os.path.realpath(out) == os.path.realpath(source) or (os.path.exists(out) and os.path.samefile(source, out)):
+        sys.exit("the output ZIP would overwrite %s" % source)
+entries = [(clap, "%s.clap" % file), (licences, "LICENSES.txt")]
 
 def add_folder(source, target):
     source = os.path.realpath(source)
@@ -111,8 +113,7 @@ def add_folder(source, target):
             entries.append((path, target + "/" + rel))
 
 if data and any(n.lower() == "docs" for n in os.listdir(data)):
-    sys.exit("the runtime data folder has a docs of its own, where the ZIP puts the manuals")
-add_folder(docs, "%s/docs" % file)
+    sys.exit("the runtime data folder has a docs folder: the manual is a separate download")
 if data:
     add_folder(data, file)
 

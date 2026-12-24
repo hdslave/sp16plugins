@@ -56,7 +56,7 @@ domain you own, and it never changes once released: projects and presets store i
 | `src/presets.cpp` | the preset provider's id and name, and the presets themselves |
 | `CMakeLists.txt` | `project(...)` and the target `template-plugins`, which is the `.clap` file's name |
 | `cmake/sp16plugins.cmake` | the macOS bundle id prefix (`org.example.`) |
-| `release-docs/` | the README and the licences that ship with your plug-in |
+| `release-docs/` | the licences that ship with your plug-in, and its manual, a separate download |
 
 Choose names of your own for the plug-ins, the presets and everything on screen
 ([licensing.md](licensing.md#fonts-and-art)).
@@ -134,7 +134,7 @@ It checks the unit's binary rule on your desktop. To also play the unit build un
 ## 7. Package it
 
 ```sh
-cd my-synth && ./package.sh build-unit/template-plugins.clap release-docs template-plugins-0.1.0-SP-16.zip
+cd my-synth && ./package.sh build-unit/template-plugins.clap release-docs/LICENSES.txt template-plugins-0.1.0-SP-16.zip
 ```
 
 What the ZIP holds:
@@ -142,8 +142,8 @@ What the ZIP holds:
 
 ## 8. Put it on the stick and open it
 
-1. Unzip the ZIP on your computer. Open the stick's `Plugins/` folder (make it if it is missing) and drag what was in
-   the ZIP into it: the `.clap` and the folder beside it. The host looks there when the boot menu starts it.
+1. Unzip the ZIP on your computer. Open the stick's `Plugins/` folder (make it if it is missing) and drag the `.clap`
+   into it, with the data folder if your plug-in has one. The host looks there when the boot menu starts it.
    [Host support](hosts.md)
 2. Start the host app from the boot menu.
 3. Put the instrument on a track and the effect in an effect slot, as the host app's own instructions say.
