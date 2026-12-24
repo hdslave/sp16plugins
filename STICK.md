@@ -52,7 +52,7 @@ player's work is in one place whichever program made it.
 | any other folder | the player | the player | **never** |
 
 A program MAY create an empty shared folder that is missing. It MUST NOT delete, rename or move a file it did not make
-unless the player asks for exactly that, or it is the launcher clearing old manuals (3.3).
+unless the player asks for exactly that, or it is the launcher clearing old manuals (8.4).
 
 **Keep it short.** The player sees the top of the stick each time they plug it into a computer.
 
