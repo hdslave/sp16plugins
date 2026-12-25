@@ -7,6 +7,11 @@
   unit's own software. Every program lives in `apps/` and keeps its settings in `data/`, and the player's work
   is in `PIONEER DJ SAMPLER/`, the folder of the unit's own software. The player puts a download, unopened, in
   `updates/`, and the launcher installs it (STICK.md 2, 3).
+- STICK.md also covers the start menu that EMBER16 offers to every program: what an `app.ini` and a start screen need to
+  work with every launcher, programs on Linux 6.12, a program on the unit's internal storage, the files that launchers
+  leave for each other, and where that menu differs from this layout (3.4, 3.6, 3.8 to 3.13, 10).
+- Binary: one build of a plug-in serves the unit's own Linux and Linux 6.12, so a host for 6.12 that loads plug-ins is a
+  soft-float build as well (SPEC 1.6).
 - Files: user presets are in `data/presets/Plugins/`. Hosts still read `Presets/Plugins/` (SPEC 2.6, 8.3).
 - Files: a plug-in's release ZIP holds the `.clap`, one `LICENSES.txt`, the launcher's `package.txt` and, only for data
   the plug-in reads, one folder. It goes into `updates/`, or its `.clap` into `Plugins/` (SPEC 2.5), because Finder's

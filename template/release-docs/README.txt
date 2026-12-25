@@ -13,7 +13,7 @@ Installing
 Do not unzip the file you downloaded. Put it in the folder "updates" on the USB stick you start your host app from. The
 start menu installs it at the next start.
 
-Is there no "updates" folder, and does making one not help? Then the stick has an older start menu. Unzip the file on
+Is there no "updates" folder, and does making one not help? Then the stick has another start menu. Unzip the file on
 your computer, open the Plugins folder of the stick (make it at the root of the stick if it is missing) and drag
 template-plugins.clap into it. Nothing else has to go on the stick.
 

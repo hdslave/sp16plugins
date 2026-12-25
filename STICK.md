@@ -15,13 +15,15 @@ in RFC 2119. "Launcher" is what `autoexec.bin` starts: it shows the menu, and it
 places. "Program" is an app that it starts, `<id>` is the program's id (4), and `<shared>` is the root of the stick.
 
 **In short, for the player:** put every download, unopened, in `updates/`. The launcher installs it at the next start.
-Your own projects, samples, plug-ins, presets and settings are never in a download.
+Your own projects, samples, plug-ins, presets and settings are never in a download. Some launchers do not install from
+`updates/` yet (10): with those, follow the steps that the download's page gives.
 
 ## 1. The places
 
 ```
 autoexec.bin              the launcher
 bootmenu.conf             the player's choices for it, if any
+bootmenu.*, k612.boots    small files that launchers leave for themselves and for each other (3.13)
 
 apps/                     every program, each in a folder of its own
   <id>/                   the program and what comes with it. An update replaces this folder
@@ -47,6 +49,7 @@ player's work is in one place whichever program made it.
 | `Plugins/` | the player | the player; the launcher, as 7.2 allows | as `plugins/` |
 | `updates/` | the player | the player; the launcher takes away what it installed | **never** |
 | `bootmenu.conf` | the player | the player, by hand or in the launcher's settings | **never** |
+| `bootmenu.last`, `.log`, `.next`, `.stay`, `.version`, `k612.boots` | the launcher | launchers and Linux 6.12. A program writes `bootmenu.next` only (3.13) | **never** |
 | `PIONEER DJ SAMPLER/`, older `TORAIZ/` | the unit's own software, and the player | that software; a program when the player saves, records, renders or imports; the launcher, for a sample pack that the player agreed to (6.4) | **never** |
 | `PluginDocs/` | documents of older plug-in releases (SPEC 2.7) | nobody any more; the launcher deletes old manuals (8.4) | **never** |
 | any other folder | the player | the player | **never** |
@@ -123,22 +126,36 @@ A ZIP with several programs has `apps/<id>/` for each of them instead of `app/`.
      program made read-only, so that it could be pulled out, is not one of these;
    - it never writes in `data/<id>/`, and takes a folder that a computer made of the ZIP like the ZIP itself.
 3. **Any launcher installs any program.** The ZIP of one program works on a stick with another program's launcher.
-4. **`app.ini`** in `apps/<id>/` is optional. It has `key=value` lines, such as `name`, `description`, `exe` and `data`.
-   A launcher ignores keys that it does not know. DriftOS's [launcher
-   notes](https://github.com/hdslave/DriftOS/blob/main/boot/README.md) have all of them.
+4. **`app.ini`** in `apps/<id>/` has `key=value` lines, such as `name`, `description`, `exe` and `data`. A launcher
+   ignores keys that it does not know. DriftOS's [launcher
+   notes](https://github.com/hdslave/DriftOS/blob/main/boot/README.md) and the boot contract (3.11) explain them. For a
+   program that every launcher can start:
+   - it SHOULD have the file, with `name`, `version` and `exe`. On Linux 6.12 nothing starts without `name`, `exe` and
+     `kernel=6.12`, and the shared start menu shows `version` when it offers an update;
+   - `exe` is a path inside the program's folder, of letters, digits and `. _ - + /`, without `..`;
+   - no value is longer than 255 bytes. A launcher leaves out the whole program otherwise, and does not cut the value.
 5. **The player keeps their launcher.** `launcher=<name> <number>` in `package.txt` says whose `autoexec.bin` a ZIP
    brings. A launcher replaces itself only with one of the same name and the same or a higher number.
 6. **Every program has a start screen of its own**, from its folder `apps/<id>/`: an `animation.gif`, or the picture that
    `splash=` in its `app.ini` names, else `splash.bmp` or `splash.png`, each of at most 800 x 480 pixels. Without one, or
    when it cannot be read, a launcher shows the program's icon and name. Two builds of one program can so be told apart
    while they start. A loading bar shows only what was measured.
+   - The shared start menu draws only what `splash=` names, and only at exactly 800 x 480 pixels: a PNG, or an
+     uncompressed BMP of 24 or 32 bits.
+   - Linux 6.12 shows the same file again until the program draws, and reads only the BMP.
+   - So one file works everywhere: a `splash.bmp` of 800 x 480 pixels, 24 bits, uncompressed, with `splash=splash.bmp`.
+     A program with `kernel=6.12` SHOULD use that. For the unit's own Linux a PNG of that size does too, and an
+     `animation.gif` can be beside either.
 7. A launcher MUST work without `bootmenu.conf`. A release MUST NOT ship one, because it would change which program the
    player starts by default.
-8. The launcher tells a program where the stick is in `BOOTMENU_STICK`. A program on the unit uses that folder as
-   `<shared>` when it is set and not empty, else `/root/data`.
+8. The launcher tells a program where the stick is in `BOOTMENU_STICK`, or, for a program that was started from the
+   internal storage, where its folder there is (3.12). A program on the unit uses that folder as `<shared>` when it is
+   set and not empty, else `/root/data`. `HOME` is the program's data folder. On the unit's own Linux `/root/data` is
+   that folder too. On Linux 6.12 there is only `HOME`.
 9. **The menu comes first**, with the stick in at power-on as well as when it is plugged in later. A launcher MAY start
-   the last program, or one that the player chose, after a countdown that any control stops. It MUST NOT write to the
-   unit's own flash, and when the stick is pulled the unit's own software runs again, once.
+   the last program, or one that the player chose, after a countdown that any control stops. When the stick is pulled
+   the unit's own software runs again, once. Neither a launcher nor a program ever writes to the unit's system memory
+   (its NAND) or to a raw drive. On the internal storage a launcher writes files only, and only as 3.12 allows.
 10. **POWER always switches the unit off**, as with its own software: in the menu, during an update, and in every
     program, also in one that hangs or crashes. Nothing refuses and nothing asks. The picture, the lamps and the sound
     stay as they are until the power goes. A write that fails is logged. Only POWER switched back on in time keeps the
@@ -148,11 +165,46 @@ A ZIP with several programs has `apps/<id>/` for each of them instead of `app/`.
     - The launcher then ends what still uses the stick, writes everything out, unmounts the stick, looks at the switch
       again and asks the panel to cut the power. When a step fails it goes on with the next one.
     - When a program has ended in any other way, the launcher reads the switch itself.
+    - The file is empty, unless the launcher has said that it takes more. The shared start menu takes an empty one only.
+    - Without `BOOTMENU_STANDBY_READY` nobody switches the unit off for the program: with an older launcher, and on
+      Linux 6.12. There the program does it all itself: it saves, closes its files, writes everything out, unmounts the
+      drives or makes them read-only, mutes the outputs, and only then asks the panel.
 11. **Linux 6.12.** A program with `kernel=6.12` in its `app.ini` runs on a Linux of its own, which the launcher loads
     from the stick into RAM. Launcher and program follow EMBER16's [boot
     contract](https://github.com/spember16/ember16/blob/main/boot/BOOT-CONTRACT.md) for that. A launcher that cannot do it
     lists the program and says so (3.1). Two builds of one program, for the unit's own Linux and for 6.12, are two
-    programs with an id each. They MAY share settings: `data=data/<id of the other>`.
+    programs with an id each. They MAY share settings: `data=data/<id of the other>`. What differs for the program, as
+    newkernel's start-up has it (commit `52a0e55`):
+    - `BOOTMENU_KERNEL` is `6.12`, and the program runs from its folder. `run_from`, `preload`, `conf` and `prefix` do
+      nothing there. `args`, `env` and `data` work as always.
+    - Nothing of the unit's own system is there. The program brings its C library and every other library it needs. One
+      that loads plug-ins is a soft-float build (SPEC 1.6).
+    - When it ends, the unit restarts, and the start menu comes back. Into `/run/sp16-next` it MAY write one line first:
+      `menu`, or the id of the program to start next.
+    - A program that is still running after 10 seconds counts as well started. After three automatic starts in a row
+      that did not get so far, the menu waits for the player. A program does not touch that count, `k612.boots`.
+12. **The internal storage.** A launcher MAY put itself and a program on the unit's internal storage, when the player
+    chooses that on the screen. The place is `/mnt/emmc/sp16boot/`, with `apps/`, `data/` and `kernel/` as on a stick.
+    - Only `apps/<id>/` and `kernel/` are copied. The player's settings, presets, plug-ins and projects stay where they
+      are, so a program that was just installed there starts with none of them.
+    - `BOOTMENU_STICK` names that folder then. A program MUST NOT take it for a stick, and MUST start without
+      `Plugins/`.
+    - The player's work is not in that folder. It is in `PIONEER DJ SAMPLER/` at the top of the internal storage
+      (`/mnt/emmc/` on the unit's own Linux), as the unit's own software has it, and at the top of a stick. A program
+      SHOULD offer both.
+    - A host there SHOULD also search `Plugins/` on a stick that is in, as one of its further folders (SPEC 2.3).
+13. **Between launchers.** There are several, and one stick meets more than one of them.
+    - Only one runs at a time. A launcher that finds another one's session running, by the number of its process in
+      `/tmp/bootmenu/runner.pid`, leaves that session alone.
+    - `bootmenu.last` is what was started last, as `<id>@<source>`.
+    - `bootmenu.next` is one line, `menu` or an id. It is for the next time that a launcher starts, not for the next
+      time that its menu shows. The launcher reads it once and deletes it. A program MAY write it before it ends.
+    - `bootmenu.version` is the number of the shared start menu's `autoexec.bin`. That menu goes by it when it copies
+      the `autoexec.bin` of a stick into the unit. So whoever puts another launcher's `autoexec.bin` on a stick deletes
+      it.
+    - **SHIFT + BACK, held for 2 seconds, SHOULD go back to the menu** in every program. A program that ends on purpose
+      ends with status 0. Any other status within 10 seconds of the start can count as a crash, and after three in a row
+      a launcher MAY start the unit's own software instead.
 
 ## 4. Names
 
@@ -234,8 +286,9 @@ between the parts, so a copied folder works on another system.
 
 ## 10. The programs today
 
-Read from public source code and Pioneer DJ's public documents, on December 23, 2026. Nothing in this section has been
-tried on a unit yet. Corrections are welcome by pull request.
+Read from public source code and Pioneer DJ's public documents, on December 23, 2026, and for the shared start menu on
+December 25. Nothing in this section has been tried on a unit for this document. Corrections are welcome by pull
+request.
 
 **The unit's own software.** From Pioneer DJ's documents: it creates `PIONEER DJ SAMPLER/` when a stick is inserted, and
 keeps `Projects/`, `Samples/`, `Scenes/` and `RenderedAudio/` in it. BROWSE reads only `Samples/` in that folder
@@ -248,11 +301,29 @@ alone. Nothing in this layout asks it to behave differently.
 program started last) and `bootmenu.log` at the root. A player attaches the log to a bug report. It lists programs at
 the root and in `apps/`. It installs nothing: a ZIP in `updates/` stays there.
 
-**DriftOS.** The release after 0.0.7 follows this layout, with the first launcher that does what section 3 says. BROWSE
-and OPEN show `PIONEER DJ SAMPLER/` first, and `Projects/`, `Samples/` and `Presets/` at the root where an older stick
-has them. It keeps the scene packs, chords and MIDI tables that the player saves or edits in `data/driftos/`, because no
-other program reads its versions of them. Up to 0.0.7 its ZIP held `Plugins/`, `PluginDocs/` and `driftos-data/`, so
-those ZIPs MUST NOT be copied with Finder's Replace.
+**The shared start menu.** EMBER16's start menu, offered to every program in the
+[newkernel](https://github.com/labestiaroot/newkernel/tree/tristan/bootloader/bootmenu) project. Read at commit
+`8a6311e`, a branch that is not merged yet. It starts programs from `apps/` on the unit's own Linux and on 6.12, shows
+their start screens, switches the unit off for a program that hands that over, and can install itself and a program
+inside the unit, with an update and a way back. 3.4, 3.6 and 3.10 to 3.13 say what a program does to work with it. It
+differs from this layout as follows:
+
+| Section | The shared start menu | What that means |
+|---|---|---|
+| 2, 3.2 | installs nothing from `updates/`: a ZIP stays there | unpack the ZIP on the computer. A program goes to `apps/<id>/`, a `.clap` into `Plugins/`, one by one and never with Replace on a whole folder |
+| 3.1 | leaves out a program that it cannot start, and says why only in `bootmenu.log` | look there when a program is missing |
+| 3.9 | when it is installed inside a unit and starts from there, that one comes up at power-on even with a stick in. It lists the programs of the stick, to install them, and does not start them from there | this holds for a stick with the shared start menu. DriftOS's launcher on a stick comes up before the one inside |
+| 3.10 | keeps the unit on, with a message, when a program ends with 76 but without its file, or when a drive cannot be closed. Its boot contract also asks a program to stay on when a write failed. After a program that ended in any other way it does not read the switch | a program creates the file even when a write failed, and logs that |
+| 5, 6 | its boot contract says that no program writes in `PIONEER DJ SAMPLER/` (1.3, 6.5) | that cannot mean the player's own saves, which EMBER16 makes there as well. This layout allows those and nothing else |
+| 8.2 | takes `data/<id>/` as soon as it exists, and `<id>-data/` only without it | a program whose settings are in an older folder names it with `data=` |
+
+**DriftOS.** The release after 0.0.7 follows this layout, with the first launcher that does what section 3 says. It
+starts from the shared start menu too, which was tested on a computer. Its `app.ini` has no `version` yet. Started from
+the internal storage it finds no plug-ins, because it does not search a stick for them (3.12). BROWSE and OPEN show
+`PIONEER DJ SAMPLER/` first, and `Projects/`, `Samples/` and `Presets/` at the root where an older stick has them. It
+keeps the scene packs, chords and MIDI tables that the player saves or edits in `data/driftos/`, because no other
+program reads its versions of them. Up to 0.0.7 its ZIP held `Plugins/`, `PluginDocs/` and `driftos-data/`, so those
+ZIPs MUST NOT be copied with Finder's Replace.
 
 **EMBER16 1.1.3** ([source](https://github.com/spember16/ember16)). It began this layout: `apps/`, `kernel/`, `data/` in
 its newer boot notes, and the player's work in `PIONEER DJ SAMPLER/`. It loads the plug-ins in `Plugins/`, those that
@@ -264,8 +335,8 @@ Linux 6.12, for which there is no public EMBER16 yet. It differs from this layou
 | 1 | settings in `sp16app-data/`, where its launcher looks for them, and always a log there | `data/sp16app/`, which its boot notes plan. Until then other launchers leave the folder where it is (8.2) |
 | 1 | its file manager protects `apps/`, `*-data`, `*-gui`, `*.conf` and the boot files | protect `data/`, `kernel/`, `updates/` and `Plugins/` too |
 | 2 | the ZIP has `apps/sp16app/`, `README-STICK.txt` and no `package.txt`. DriftOS's launcher installs it from `updates/` as it is | a `package.txt`, with `apps/sp16app/` as it is. Until then nobody should copy its `apps/` onto a stick with other programs: Replace deletes them |
-| 3.1, 3.2 | its launcher lists the folders in `apps/`, and installs nothing | take `boot/src/install` from DriftOS, which has the same licence |
-| 3.6 | the program draws a start animation of its own, and brings no picture for the launcher | ship a `splash.png` or an `animation.gif`. Until then it gets its icon or first letter, its name and the bar |
+| 3.1, 3.2 | its launcher, the shared start menu in an earlier state, lists the folders in `apps/`, and installs nothing | take `boot/src/install` from DriftOS, which has the same licence |
+| 3.6 | the program draws a start animation of its own, and brings no picture for the launcher | ship a picture and name it with `splash=`, as 3.6 says. Until then it gets its icon or first letter, its name and the bar |
 | 3.7 | the ZIP ships `bootmenu.conf`, which makes EMBER16 the default | leave it out |
 | 5.2, 6 | its list of unused samples looks at `.prj` projects only, so a sample that only a DriftOS project uses is on it and can be deleted | look into `.sixteen/` projects too, or say so before it deletes |
 | 7.1 | reads `*.clap` directly in `Plugins/`, not in folders inside it, and finds a project's plug-in by its file name | search four folder levels deep (SPEC 2.2), and by id (SPEC 2.4) |
