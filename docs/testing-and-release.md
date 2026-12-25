@@ -63,8 +63,8 @@ a full project.
 ## The release ZIP
 
 A release for the unit is one ZIP. The player puts it, unopened, in the folder `updates/` of the stick, and the launcher
-installs it at the next start (SPEC 2.5). With an older launcher they unpack it and drag the `.clap` and its folder into
-`Plugins/`:
+installs it at the next start (SPEC 2.5). With a launcher that does not do that they unpack it and drag the `.clap` and
+its folder into `Plugins/`:
 
 ```
 package.txt                             what this is, and a list of the files for the launcher

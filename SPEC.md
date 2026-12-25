@@ -32,11 +32,17 @@ How the hosts that exist today measure up is in [docs/hosts.md](docs/hosts.md).
    change between versions: projects may store it (2.4). When a plug-in's public name has changed, one release MAY
    rename the file to match. The id stays the same, and the release notes and install text MUST name the file it
    replaces, so that the old one can be removed (2.9).
+6. **Hosts on Linux 6.12.** A program can bring a Linux 6.12 of its own (STICK.md 3.11). The plug-ins stay the ones of
+   3: there is one build of a plug-in for the unit, for both systems. A host for 6.12 that loads plug-ins is therefore a
+   soft-float (`softfp`) build too, and brings a glibc of 2.13 or newer with the libraries that 3 names. A hard-float
+   host cannot use them, because it passes numbers in other registers. It MUST NOT load them, and SHOULD say why.
 
 ## 2. Files and folders
 
 1. **The shared root.** On the unit, `<shared>` is the stick's root folder when the app was started by the launcher
-   (its `BOOTMENU_STICK` environment variable, when set and not empty), else `/root/data`. A host on the unit MUST
+   (its `BOOTMENU_STICK` environment variable, when set and not empty), else `/root/data`. For an app that was started
+   from the unit's internal storage the variable names a folder there, and nobody copies the player's plug-ins to it
+   (STICK.md 3.12). A host then SHOULD also search `Plugins/` on a stick that is in (2.3). A host on the unit MUST
    NOT keep plug-ins or their presets in a folder named after itself. Two kinds of file that no host loads are not meant
    by this: a plug-in on its way to `Plugins/` (STICK.md 7.2), and the copy that 2.9 asks for. A desktop build
    chooses its own `<shared>`.
@@ -53,8 +59,9 @@ How the hosts that exist today measure up is in [docs/hosts.md](docs/hosts.md).
    `<shared>/Plugins/` as a hint, and MUST fall back to the id when the hinted file is gone or offers another id. A
    renamed file is therefore found again by its id.
 5. **Release ZIPs.** The player puts a plug-in's SP-16 release ZIP, unopened, in the stick's folder `updates/`, and the
-   launcher installs it at the next start (STICK.md 3.2). With an older launcher they unpack it and drag the `.clap`,
-   and the folder beside it if there is one, into `Plugins/`. The install text SHOULD name both. At its top level the
+   launcher installs it at the next start (STICK.md 3.2). With a launcher that does not do that, an older one or the
+   shared start menu (STICK.md 10), they unpack it and drag the `.clap`, and the folder beside it if there is one, into
+   `Plugins/`. The install text SHOULD name both. At its top level the
    ZIP holds exactly one `<File>.clap`, a `package.txt` with `type=plugin` (STICK.md 2), so that the launcher can check
    it, and at most one `<Folder>/`, named after the plug-in, for data the plug-in reads and presets of a FILE location.
    Licences go in `LICENSES.txt` at the top or in `<Folder>/docs/`. A ZIP without `package.txt` stays valid. Neither the
