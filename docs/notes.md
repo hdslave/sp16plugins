@@ -56,6 +56,38 @@ at a stored target pitch. Keep the routing decision out of saved state so two in
 preset while listening to different sources. Keep ordinary CLAP operation available to hosts that never
 call `set_source`.
 
+## The sound of other tracks
+
+A vocoder on one track can take its voice from another. Declare a second audio input beside the main one, without the
+main flag, and return the following extension for `SIXTEEN_EXT_TRACK_INPUT` (SPEC 3.10). `voiceTrack` is the player's
+choice: a parameter of the plug-in, from 0 (none) up, saved in its state.
+
+```cpp
+#include <sixteen/track-input.h>
+
+static void CLAP_ABI setTracks(const clap_plugin_t* p, uint32_t count, uint32_t own)
+{
+    auto& plugin = *static_cast<MyPlugin*>(p->plugin_data); // main thread, inactive; never saved
+    plugin.trackCount = count;
+    plugin.ownTrack = own;
+}
+
+static uint32_t CLAP_ABI wanted(const clap_plugin_t* p, uint32_t inputPort)
+{
+    const auto& plugin = *static_cast<const MyPlugin*>(p->plugin_data); // audio thread
+    return inputPort == kVoicePort && plugin.voiceTrack <= plugin.trackCount ? plugin.voiceTrack : 0;
+}
+
+static const sixteen_plugin_track_input_t trackInput = {
+    sizeof(sixteen_plugin_track_input_t), SIXTEEN_TRACK_INPUT_VERSION, setTracks, wanted
+};
+```
+
+Read the port in `process` like any other input. It is silent until the host has the track's sound, for the plug-in's
+own track and for a track that makes no sound, so never wait for it. The sound comes before the track's fader: the
+player turns the fader down to hear the track through the plug-in alone. Show `ownTrack` and tracks above `trackCount`
+as unavailable, and say so when `setTracks` was never called: that host offers no tracks.
+
 ## Track transpose
 
 A host's track transpose is part of the key of its steps: with the track at +2, a step at pitch 0 arrives as key 62.

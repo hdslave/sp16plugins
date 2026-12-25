@@ -229,6 +229,7 @@ std::unique_ptr<Instance> Instance::create(Session& s, const std::string& id, ki
         in->role = Role::Effect;
     in->configureInput();
     in->configureTranspose();
+    in->configureTracks();
     in->checkSampleMenu();
     return in;
 }
@@ -264,6 +265,33 @@ void Instance::configureTranspose()
         s_.out.result(Status::Fail, "4.10", id, "invalid transpose extension size, version or callback");
     else if (role == Role::Instrument)
         transpose = t;
+}
+
+void Instance::configureTracks()
+{
+    tracks_ = nullptr;
+    const auto* t = ext<sixteen_plugin_track_input_t>(SIXTEEN_EXT_TRACK_INPUT);
+    if (! t)
+        return;
+    if (t->struct_size < sizeof(*t) || t->version != SIXTEEN_TRACK_INPUT_VERSION || ! t->set_tracks || ! t->wanted)
+        s_.out.result(Status::Fail, "3.10", id, "invalid track-input extension size, version or callback");
+    else
+        tracks_ = t;
+}
+
+uint32_t Instance::wantedTrack(std::size_t port)
+{
+    if (! tracks_ || static_cast<int>(port) == mainIn || ports.in[port].channels < 1 || ports.in[port].channels > 2)
+        return 0;
+    const auto track = tracks_->wanted(p_, static_cast<uint32_t>(port));
+    if (track <= kTracks)
+        return track;
+    if (! badTrack_)
+    {
+        badTrack_ = track;
+        badTrackPort_ = static_cast<uint32_t>(port);
+    }
+    return 0;
 }
 
 // SPEC 9.10. The checker's host has no sample menu, so load() is never called.
@@ -375,6 +403,7 @@ void Instance::pump()
         readNotePorts();
         configureInput();
         configureTranspose();
+        configureTracks();
         readInfos();
         if (was)
             activate();
@@ -439,6 +468,10 @@ Instance::~Instance()
         if (seen.insert(e).second)
             s_.out.result(Status::Fail, "10", id, "the plug-in broke a host thread rule: " + e);
     // SPEC 6.7: edits from the plug-in name its parameters, in range; CLAP pairs the gestures around them.
+    if (badTrack_)
+        s_.out.result(Status::Fail, "3.10", id,
+                      fmt("wanted returned track %u for input port %u; this host has %u tracks", badTrack_, badTrackPort_,
+                          kTracks));
     for (const auto& e : outFails_)
         s_.out.result(Status::Fail, "6.7", id, e);
     for (const auto& e : outWarns_)
@@ -451,6 +484,8 @@ bool Instance::activate()
 {
     if (active_)
         return true;
+    if (tracks_) // SPEC 3.10: before every activation
+        tracks_->set_tracks(p_, kTracks, kOwnTrack);
     if (! p_->activate(p_, kRate, 1, kMaxBlock))
     {
         s_.out.result(Status::Fail, "3.2", id, "activate(44100, 1, 64) returned false");
@@ -858,7 +893,10 @@ void Renderer::block(uint64_t until)
     bool inputSounds = false;
     for (std::size_t p = 0; p < in_.ports.in.size(); ++p)
     {
-        const bool signal = (in_.role == Role::Effect || in_.liveInput) && static_cast<int>(p) == in_.mainIn;
+        const auto track = in_.wantedTrack(p); // SPEC 3.10: asked while it sleeps too; its own track is silent
+        const bool heard = track != 0 && track != Instance::kOwnTrack;
+        const bool signal = heard || ((in_.role == Role::Effect || in_.liveInput) && static_cast<int>(p) == in_.mainIn);
+        const bool always = sc_.input.empty() && (in_.liveInput || (heard && in_.role == Role::Instrument));
         const uint32_t channels = in_.ports.in[p].channels;
         uint64_t mask = 0;
         for (uint32_t c = 0; c < channels; ++c)
@@ -869,7 +907,7 @@ void Renderer::block(uint64_t until)
             {
                 float v = 0;
                 const uint64_t f = pos_ + i;
-                if (signal && ((in_.liveInput && sc_.input.empty()) || inSpan(sc_.input, f)))
+                if (signal && (always ? ! heard || f >= kMaxBlock : inSpan(sc_.input, f))) // a track comes a block late
                     v = channels == 1 ? 0.5f * (testSignal(f, 0) + testSignal(f, 1)) // SPEC 3.5
                                       : testSignal(f, c);
                 d[i] = v;

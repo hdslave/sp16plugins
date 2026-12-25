@@ -88,11 +88,11 @@ How the hosts that exist today measure up is in [docs/hosts.md](docs/hosts.md).
    splits blocks (within floating-point rounding).
 3. **Audio ports.** A plug-in MUST implement `clap.audio-ports` (CLAP: without it a plug-in has no audio ports). A
    host MAY keep a fallback for older plug-ins without it: a stereo output and a silent stereo input. The main port of
-   each direction is the one flagged `CLAP_AUDIO_PORT_IS_MAIN`, else port 0. Other ports get silence (inputs) or are
-   not heard (outputs).
+   each direction is the one flagged `CLAP_AUDIO_PORT_IS_MAIN`, else port 0. Other ports get silence (inputs, except
+   as 3.10 allows) or are not heard (outputs).
 4. **Instruments.** One main output of 1 or 2 channels; a host copies a mono output to both sides. A host feeds
    silence to every declared input with every channel's bit of `constant_mask` set, except for a main input
-   explicitly connected under 3.9.
+   explicitly connected under 3.9 and an auxiliary input that asks for a track under 3.10.
 5. **Effects.** One main input and one main output, each of 1 or 2 channels. A mono input gets (L + R) / 2.
 6. **Latency and restart.** A host honours `clap_host.request_restart`. Within about a second of the request, it chokes
    what the plug-in holds (4.6), stops processing, deactivates, reads the audio ports, note ports and parameters again,
@@ -133,10 +133,36 @@ How the hosts that exist today measure up is in [docs/hosts.md](docs/hosts.md).
      Its main input carries the chain's audio. No pad or MIDI events are required in this role.
    - `SIXTEEN_INPUT_NONE` leaves an instrument disconnected. A host without this extension follows 3.4 and
      never calls the callback. A plug-in MUST still accept the ordinary buffers and events without a call.
-     Unsupported layouts, invalid extensions and all auxiliary inputs retain the silence rule of 3.3–3.4.
+     Unsupported layouts, invalid extensions and all auxiliary inputs retain the silence rule of 3.3–3.4 (3.10 is
+     the one other way to connect an auxiliary input).
    - The host SHOULD identify a live route to the player. A plug-in MAY select a channel, gate the sound with
      notes or listen continuously. Live input participates in sleep and wake (11). A host stops supplying new
      capture to a bypassed or retired instance, including one rendering a release tail.
+
+10. **Optional track inputs.** A plug-in that listens to other tracks (a vocoder, a sidechain) MAY offer
+    [`org.sixteen.track-input/1`](include/sixteen/track-input.h) through `clap_plugin.get_extension`. It declares an
+    auxiliary mono or stereo input for each track it listens to at once, beside its main input. The player picks the
+    track in the plug-in, by its number. An audio port by itself never opts in.
+    - A supporting host checks the extension's size, version and both callbacks. It calls `set_tracks` on the main
+      thread after init and before every activation, including on restart. `count` is the number of the host's tracks,
+      numbered from 1 (0: it offers none). `own` is the track this instance is on, 0 in a send or master slot. Calls
+      may repeat. They do not change the plug-in's port layout. Neither value is saved as part of its patch. An
+      instance that moves to another track learns of it with the next activation.
+    - The host reads `wanted` on the audio thread before each `process`, for each input port of 1 or 2 channels that is
+      not the main one (3.3). It is never asked for the main input. The answer is a track, 1 to `count`, or 0 for none.
+      It may change from block to block, and a plug-in MUST be able to give it without having been processed: a host
+      also reads it while the plug-in sleeps, so that a track that starts wakes it (11.5).
+    - The host supplies that track after the track's own effects and pan and before its fader, so that the player can
+      turn the track down in the mix and still use it. It comes a fixed short delay late (tracks may render at the
+      same time, on several cores). The delay is the same for every track and does not depend on the order or the core
+      they render on. A mono port gets (L + R) / 2. Split calls get the corresponding slice.
+    - The port is silent, with `constant_mask` set, for 0, for a number out of range, for the instance's own track, for
+      a track that makes no sound (a muted one may be such a track) and where the host has no other tracks to give,
+      as in the offline print of a single track. A plug-in MUST accept silence at any time.
+    - A plug-in saves the player's choice in its own state, as the track's number. Where the number is above `count`
+      or equal to `own`, it SHOULD keep it and show the player that the track cannot be heard.
+    - A host without this extension never calls either function and follows 3.3–3.4. A plug-in MUST still work then,
+      and SHOULD show the player that the host offers no tracks.
 
 ## 4. Notes
 
@@ -498,7 +524,7 @@ of the block is at most 1e-6 in magnitude.
    from costing CPU on the unit: a host MAY stop after 3450 quiet blocks of 64 frames (about 5 s) with no note held
    and silent input. A plug-in that must keep running without notes or input calls `request_process`.
 5. A host wakes a sleeping plug-in for a note, a parameter value (an edit, automation or a step lock), a state or
-   preset load, `request_process`, the transport starting, or non-silent input (3.5, 3.9). It calls
+   preset load, `request_process`, the transport starting, or non-silent input (3.5, 3.9, 3.10). It calls
    `start_processing` and then `process`. A queued note or parameter event that woke the plug-in is included in that
    block.
 6. Sleeping MUST NOT change what is heard: a plug-in returns a sleeping status only when its output would stay quiet

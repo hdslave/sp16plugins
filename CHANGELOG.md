@@ -45,6 +45,9 @@
 
 - Added optional `org.sixteen.audio-input/1` (SPEC 3.9) for live audio and notes on the same instrument.
   Existing instruments retain silent inputs. The checker exercises live audio with note events and split blocks.
+- Added optional `org.sixteen.track-input/1` (SPEC 3.10): a plug-in names the track it wants on an auxiliary input, and
+  the host supplies that track's sound. Other auxiliary inputs stay silent. The checker answers the request and the
+  conformance plug-in's `track-input` variant checks a host's calls.
 
 - Clarified multi-core audio thread scheduling (SPEC 10.2, 14.1), parameter `cookie` delivery and restart extension
   re-querying (SPEC 3.6, 6.1), host-side gesture pairing under queue pressure (SPEC 6.4), and non-finite output

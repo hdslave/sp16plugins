@@ -26,6 +26,7 @@
 #include <sixteen/screen-v1.h>
 #include <sixteen/screen.h>
 #include <sixteen/audio-input.h>
+#include <sixteen/track-input.h>
 #include <sixteen/sample-menu.h>
 #include <sixteen/transpose.h>
 
@@ -106,6 +107,11 @@
 #define CONF_GOOD_SAMPLE_MENU 52              // the instrument takes files from the host's sample menu (9.10)
 #define CONF_BROKEN_SAMPLE_MENU 53            // undersized extension
 
+// The instrument has a second input that listens to a track (3.10), and its notes sound only through it.
+#define CONF_GOOD_TRACK_INPUT 54         // asks for track 2
+#define CONF_BROKEN_TRACK_INPUT 55       // undersized extension
+#define CONF_BROKEN_TRACK_INPUT_RANGE 56 // asks for the track after the host's last
+
 #ifndef CONF_BROKEN
 #define CONF_BROKEN CONF_BROKEN_NONE
 #endif
@@ -113,6 +119,9 @@
 namespace
 {
 constexpr int kBroken = CONF_BROKEN;
+constexpr bool kTrackInput = kBroken == CONF_GOOD_TRACK_INPUT || kBroken == CONF_BROKEN_TRACK_INPUT ||
+                             kBroken == CONF_BROKEN_TRACK_INPUT_RANGE;
+constexpr uint32_t kVoiceTrack = 2; // the track it asks for
 // CONF_GOOD_ALLOWED: the note id sets a voice's start phase (4.4), the instrument's note port is MIDI only for a host
 // without clap.note-ports (14.2), a MIDI note-off ends the oldest note of its key (4.4), state.load finishes on a
 // worker thread 10 ms later (7.1), the audio thread gets per-thread data with a destructor (a host ends its threads
@@ -490,6 +499,8 @@ struct Inst
     // judge (SPEC 4.10, for a host without clap.thread-check).
     std::atomic<bool> processOnMain{false}, processOffMain{false}, transposeOnMain{false};
     bool externalInput = false;
+    uint32_t tracks = 0, ownTrack = 0; // org.sixteen.track-input/1 (3.10)
+    bool tracksTold = false;           // set_tracks came since the last activation ended
     bool midiOnly = false; // CONF_GOOD_ALLOWED with a host without clap.note-ports
 
     bool active = false;
@@ -1044,7 +1055,7 @@ bool checkBuffers(Inst& in, const clap_process_t* pr)
 {
     const Kind kind = in.desc->kind;
     const uint32_t outChannels = kind == Kind::Instrument || kind == Kind::StereoFx ? 2u : 1u;
-    const uint32_t inPorts = kind == Kind::ParamsOnly ? 0u : 1u;
+    const uint32_t inPorts = kind == Kind::ParamsOnly ? 0u : kTrackInput && kind == Kind::Instrument ? 2u : 1u;
     const uint32_t inChannels = kind == Kind::MonoFx ? 1u : 2u;
     if (pr->audio_outputs_count != 1 || ! pr->audio_outputs)
     {
@@ -1084,6 +1095,16 @@ bool checkBuffers(Inst& in, const clap_process_t* pr)
         AUDIO_V(in, inSection, "input-channels", "input buffer with %u channels (or a null channel) for a %u-channel port",
                 inb.channel_count, inChannels);
         return ! needsInput;
+    }
+    if (inPorts > 1)
+    {
+        const auto& track = pr->audio_inputs[1];
+        if (track.channel_count != 2 || ! track.data32 || ! track.data32[0] || ! track.data32[1])
+        {
+            AUDIO_V(in, "3.10", "track-channels", "track input buffer with %u channels (or a null channel) for a stereo port",
+                    track.channel_count);
+            return false;
+        }
     }
     if (kind == Kind::Instrument && ! in.externalInput)
     {
@@ -1500,6 +1521,11 @@ clap_process_status process(const clap_plugin_t* p, const clap_process_t* pr)
                 l *= in.externalInput ? pr->audio_inputs[0].data32[0][i] : 0;
                 r *= in.externalInput ? pr->audio_inputs[0].data32[1][i] : 0;
             }
+            if (kTrackInput)
+            {
+                l *= pr->audio_inputs[1].data32[0][i];
+                r *= pr->audio_inputs[1].data32[1][i];
+            }
             out.data32[0][i] = l * blockGain;
             out.data32[1][i] = r * blockGain;
             peak = std::max(peak, static_cast<double>(std::max(std::fabs(l), std::fabs(r))));
@@ -1771,6 +1797,7 @@ void pluginDeactivate(const clap_plugin_t* p)
         MAIN_V(in, "4.6", "held-at-deactivate", "deactivated with %d note(s) held (no choke in its last block)",
                in.heldCount);
     clearHeld(in);
+    in.tracksTold = false;
     in.stoppedHolding = false;
     in.active = false;
     rec.deactivations.fetch_add(1);
@@ -2159,7 +2186,9 @@ uint32_t audioPortsCount(const clap_plugin_t* p, bool input)
 {
     auto& in = inst(p);
     mainCall(in, "audio-ports.count", "10");
-    return input && in.desc->kind == Kind::ParamsOnly ? 0u : 1u;
+    if (input && in.desc->kind == Kind::ParamsOnly)
+        return 0;
+    return input && kTrackInput && in.desc->kind == Kind::Instrument ? 2u : 1u;
 }
 
 bool audioPortsGet(const clap_plugin_t* p, uint32_t index, bool input, clap_audio_port_info_t* info)
@@ -2167,17 +2196,18 @@ bool audioPortsGet(const clap_plugin_t* p, uint32_t index, bool input, clap_audi
     auto& in = inst(p);
     mainCall(in, "audio-ports.get", "10");
     const Kind kind = in.desc->kind;
-    if (index != 0 || ! info || (input && kind == Kind::ParamsOnly))
+    const bool track = kTrackInput && input && kind == Kind::Instrument && index == 1;
+    if ((index != 0 && ! track) || ! info || (input && kind == Kind::ParamsOnly))
         return false;
     *info = {};
-    info->id = input ? 1 : 0;
+    info->id = input ? 1 + index : 0;
     const bool mono = kind == Kind::MonoFx || (! input && kind == Kind::ParamsOnly);
     info->channel_count = mono ? 1 : 2;
     info->port_type = mono ? CLAP_PORT_MONO : CLAP_PORT_STEREO;
     info->in_place_pair = CLAP_INVALID_ID;
     const bool side = input && kind == Kind::Instrument && kBroken != CONF_GOOD_AUDIO_INPUT;
     info->flags = side ? 0u : static_cast<uint32_t>(CLAP_AUDIO_PORT_IS_MAIN);
-    copyText(info->name, sizeof info->name, input ? (side ? "Side in" : "In") : "Out");
+    copyText(info->name, sizeof info->name, track ? "Track in" : input ? (side ? "Side in" : "In") : "Out");
     return true;
 }
 
@@ -2837,6 +2867,42 @@ const void* pluginExtension(const clap_plugin_t* p, const char* id)
                 instance.externalInput = source == SIXTEEN_INPUT_EXTERNAL;
             }};
         return &route;
+    }
+    if (kTrackInput && kind == Kind::Instrument && ! std::strcmp(id, SIXTEEN_EXT_TRACK_INPUT))
+    {
+        static const sixteen_plugin_track_input_t tracks = {
+            kBroken == CONF_BROKEN_TRACK_INPUT ? 0u : uint32_t(sizeof(sixteen_plugin_track_input_t)),
+            SIXTEEN_TRACK_INPUT_VERSION,
+            [](const clap_plugin_t* plugin, uint32_t count, uint32_t own) {
+                auto& instance = inst(plugin);
+                mainCall(instance, "track-input.set_tracks", "3.10");
+                if (instance.active)
+                    MAIN_V(instance, "3.10", "tracks-while-active", "set_tracks on an active instance");
+                if (own > count)
+                    MAIN_V(instance, "3.10", "own-track", "set_tracks(%u, %u): its own track is not one of the host's",
+                           count, own);
+                instance.tracks = count;
+                instance.ownTrack = own;
+                instance.tracksTold = true;
+            },
+            [](const clap_plugin_t* plugin, uint32_t port) -> uint32_t {
+                auto& instance = inst(plugin);
+                AudioCall call(instance, "track-input.wanted", "3.10");
+                if (! instance.active)
+                    AUDIO_V(instance, "3.10", "wanted-inactive", "wanted on an instance that is not active");
+                else if (! instance.tracksTold)
+                    AUDIO_V(instance, "3.10", "tracks-not-told", "wanted without set_tracks before this activation");
+                if (port != 1)
+                {
+                    AUDIO_V(instance, "3.10", "wanted-port", "wanted for input port %u, which is %s", port,
+                            port == 0 ? "the main input" : "not there");
+                    return 0;
+                }
+                if (kBroken == CONF_BROKEN_TRACK_INPUT_RANGE)
+                    return instance.tracks + 1;
+                return kVoiceTrack <= instance.tracks ? kVoiceTrack : 0;
+            }};
+        return &tracks;
     }
     if (kind == Kind::Instrument && ! std::strcmp(id, SIXTEEN_EXT_SAMPLE_MENU) &&
         (kBroken == CONF_GOOD_SAMPLE_MENU || kBroken == CONF_BROKEN_SAMPLE_MENU))

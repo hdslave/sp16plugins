@@ -8,6 +8,7 @@
 // Mode "good" breaks nothing and expects an empty report: it shows the rest of this host is clean.
 #include "kit_host.h"
 
+#include <sixteen/track-input.h>
 #include <sixteen/transpose.h>
 
 #include <cmath>
@@ -176,6 +177,12 @@ void setTranspose(Rig::Plugin& pl, int32_t semitones)
     const auto* t = static_cast<const sixteen_plugin_transpose_t*>(pl.p->get_extension(pl.p, SIXTEEN_EXT_TRANSPOSE));
     if (t)
         t->set_transpose(pl.p, semitones);
+}
+
+// SPEC 3.10: only the conformance plug-in's track-input variant offers it.
+const sixteen_plugin_track_input_t* trackInput(Rig::Plugin& pl)
+{
+    return static_cast<const sixteen_plugin_track_input_t*>(pl.p->get_extension(pl.p, SIXTEEN_EXT_TRACK_INPUT));
 }
 
 struct Mode
@@ -496,6 +503,48 @@ std::vector<Mode> modes()
                      EventList e;
                      e.param(0, 1, 0.5, cookieOf(pl, 1));
                      params->flush(pl.p, e.clap(), r.out.clap());
+                     pl.p->deactivate(pl.p);
+                 }});
+    m.push_back({"tracks-good", nullptr, nullptr, "set_tracks and wanted as SPEC 3.10 asks (the track-input variant)",
+                 [](Rig& r) {
+                     auto& pl = r.create(kInstrument);
+                     for (int i = 0; i < 2; ++i)
+                     {
+                         trackInput(pl)->set_tracks(pl.p, 16, 3);
+                         pl.p->activate(pl.p, 44100, 1, 64);
+                         r.audio.run([&] { trackInput(pl)->wanted(pl.p, 1); });
+                         r.play(pl, {EventList{}});
+                         pl.p->deactivate(pl.p);
+                     }
+                 }});
+    m.push_back({"tracks-not-told", "3.10", "tracks-not-told", "no set_tracks before a second activation", [](Rig& r) {
+                     auto& pl = r.create(kInstrument);
+                     trackInput(pl)->set_tracks(pl.p, 16, 3);
+                     for (int i = 0; i < 2; ++i)
+                     {
+                         pl.p->activate(pl.p, 44100, 1, 64);
+                         r.audio.run([&] { trackInput(pl)->wanted(pl.p, 1); });
+                         pl.p->deactivate(pl.p);
+                     }
+                 }});
+    m.push_back({"tracks-active", "3.10", "tracks-while-active", "set_tracks on an active instance", [](Rig& r) {
+                     auto& pl = r.create(kInstrument);
+                     pl.p->activate(pl.p, 44100, 1, 64);
+                     trackInput(pl)->set_tracks(pl.p, 16, 3);
+                     pl.p->deactivate(pl.p);
+                 }});
+    m.push_back({"tracks-main-input", "3.10", "wanted-port", "wanted for the main input", [](Rig& r) {
+                     auto& pl = r.create(kInstrument);
+                     trackInput(pl)->set_tracks(pl.p, 16, 3);
+                     pl.p->activate(pl.p, 44100, 1, 64);
+                     r.audio.run([&] { trackInput(pl)->wanted(pl.p, 0); });
+                     pl.p->deactivate(pl.p);
+                 }});
+    m.push_back({"tracks-wanted-main", "10", "thread-check-audio", "wanted on the main thread", [](Rig& r) {
+                     auto& pl = r.create(kInstrument);
+                     trackInput(pl)->set_tracks(pl.p, 16, 3);
+                     pl.p->activate(pl.p, 44100, 1, 64);
+                     trackInput(pl)->wanted(pl.p, 1);
                      pl.p->deactivate(pl.p);
                  }});
     m.push_back({"transpose-good", nullptr, nullptr, "set_transpose as SPEC 4.10 asks (the transpose variant)",

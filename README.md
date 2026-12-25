@@ -42,6 +42,8 @@ bundled presets through the preset-discovery factory if it has any, and its own 
   versions of the standard, and the host extensions a plug-in may rely on.
 - [include/sixteen/audio-input.h](include/sixteen/audio-input.h) lets an instrument receive a live main
   input and CLAP or MIDI notes together. See [the routing example](docs/notes.md#live-audio-and-notes).
+- [include/sixteen/track-input.h](include/sixteen/track-input.h) lets a plug-in listen to other tracks, on inputs
+  beside its main one. See [the example](docs/notes.md#the-sound-of-other-tracks).
 - [include/sixteen/transpose.h](include/sixteen/transpose.h) passes the host's track transpose to an instrument whose
   keys pick a chord, a step or a sound, or that plays a sequence of its own. See
   [the example](docs/notes.md#track-transpose).

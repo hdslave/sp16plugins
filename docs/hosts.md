@@ -122,8 +122,8 @@ yet. The host's Mac tests drive the conformance plug-in through its real plug-in
 back zero violations. Its Linux 6.12 hard-float build refuses softfp plug-ins and says why.
 
 The check predates later SPEC 0.2 changes, so it does not cover parameter cookies (6.1), non-finite and
-`CLAP_EVENT_DONT_RECORD` values (6.7), live audio input (3.9) or multiple audio threads (10.2). The conformance
-plug-in has since gained a cookie check as well.
+`CLAP_EVENT_DONT_RECORD` values (6.7), live audio input (3.9), track inputs (3.10) or multiple audio threads (10.2).
+The conformance plug-in has since gained a cookie check as well.
 
 ## Other hosts awaiting a conformance review
 
