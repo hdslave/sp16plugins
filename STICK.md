@@ -189,9 +189,11 @@ A ZIP with several programs has `apps/<id>/` for each of them instead of `app/`.
       are, so a program that was just installed there starts with none of them.
     - `BOOTMENU_STICK` names that folder then. A program MUST NOT take it for a stick, and MUST start without
       `Plugins/`.
-    - The player's work is not in that folder. It is in `PIONEER DJ SAMPLER/` at the top of the internal storage
-      (`/mnt/emmc/` on the unit's own Linux), as the unit's own software has it, and at the top of a stick. A program
-      SHOULD offer both.
+    - A program there saves the player's work on the stick. When the player chooses the internal storage for it, it goes
+      to `PIONEER DJ SAMPLER/` in that folder, `/mnt/emmc/sp16boot/`. A program SHOULD let the player choose, and SHOULD
+      NOT change to the other place without saying so.
+    - The unit's own software has its work in `PIONEER DJ SAMPLER/` at the top of the internal storage (`/mnt/emmc/` on
+      the unit's own Linux). A program SHOULD offer to open what is there, and MUST NOT save there.
     - A host there SHOULD also search `Plugins/` on a stick that is in, as one of its further folders (SPEC 2.3).
 13. **Between launchers.** There are several, and one stick meets more than one of them.
     - Only one runs at a time. A launcher that finds another one's session running, by the number of its process in
@@ -319,11 +321,11 @@ differs from this layout as follows:
 
 **DriftOS.** The release after 0.0.7 follows this layout, with the first launcher that does what section 3 says. It
 starts from the shared start menu too, which was tested on a computer. Its `app.ini` has no `version` yet. Started from
-the internal storage it finds no plug-ins, because it does not search a stick for them (3.12). BROWSE and OPEN show
-`PIONEER DJ SAMPLER/` first, and `Projects/`, `Samples/` and `Presets/` at the root where an older stick has them. It
-keeps the scene packs, chords and MIDI tables that the player saves or edits in `data/driftos/`, because no other
-program reads its versions of them. Up to 0.0.7 its ZIP held `Plugins/`, `PluginDocs/` and `driftos-data/`, so those
-ZIPs MUST NOT be copied with Finder's Replace.
+the internal storage it also finds the plug-ins on the stick (3.12), and new work goes to the stick until the player
+sets UTILITY › SYSTEM › SAVE TO to INTERNAL. BROWSE and OPEN show `PIONEER DJ SAMPLER/` first, and `Projects/`,
+`Samples/` and `Presets/` at the root where an older stick has them. It keeps the scene packs, chords and MIDI tables
+that the player saves or edits in `data/driftos/`, because no other program reads its versions of them. Up to 0.0.7 its
+ZIP held `Plugins/`, `PluginDocs/` and `driftos-data/`, so those ZIPs MUST NOT be copied with Finder's Replace.
 
 **EMBER16 1.1.3** ([source](https://github.com/spember16/ember16)). It began this layout: `apps/`, `kernel/`, `data/` in
 its newer boot notes, and the player's work in `PIONEER DJ SAMPLER/`. It loads the plug-ins in `Plugins/`, those that
