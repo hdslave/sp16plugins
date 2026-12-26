@@ -51,10 +51,11 @@ player's work is in one place whichever program made it.
 | `bootmenu.conf` | the player | the player, by hand or in the launcher's settings | **never** |
 | `bootmenu.last`, `.log`, `.next`, `.stay`, `.version`, `k612.boots` | the launcher | launchers and Linux 6.12. A program writes `bootmenu.next` only (3.13) | **never** |
 | `PIONEER DJ SAMPLER/`, older `TORAIZ/` | the unit's own software, and the player | that software; a program when the player saves, records, renders or imports; the launcher, for a sample pack that the player agreed to (6.4) | **never** |
+| `PluginDocs/` | documents of older plug-in releases (SPEC 2.7) | nobody any more; the launcher deletes old manuals (8.4) | **never** |
 | any other folder | the player | the player | **never** |
 
 A program MAY create an empty shared folder that is missing. It MUST NOT delete, rename or move a file it did not make
-unless the player asks for exactly that.
+unless the player asks for exactly that, or it is the launcher clearing old manuals (8.4).
 
 **Keep it short.** The player sees the top of the stick each time they plug it into a computer.
 

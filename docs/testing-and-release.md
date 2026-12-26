@@ -62,43 +62,48 @@ a full project.
 
 ## The release ZIP
 
-A release for the unit is one ZIP. The player puts it, unopened, in the folder `updates/` of the stick, and the launcher
-installs it at the next start (SPEC 2.5). With a launcher that does not do that they unpack it and drag the `.clap` and
-its folder into `Plugins/`:
+A release for the unit is one ZIP (SPEC 2.5). The player puts it, unopened, in the folder `updates/` of the stick, and
+the launcher installs it at the next start:
 
 ```
 package.txt                             what this is, and a list of the files for the launcher
 template-plugins.clap                   exactly one .clap
-template-plugins/docs/                  readme and licences
-template-plugins/...                    runtime data, if any
+LICENSES.txt                            your licence and all notices
+template-plugins/...                    runtime data, only if the plug-in needs it
 ```
 
+With an older launcher the player unpacks the ZIP and drags the `.clap` into the `Plugins/` folder of the stick, with the
+data folder if there is one. `package.txt` and `LICENSES.txt` then stay on the computer.
+
+Publish the manual beside the ZIP, as a web page or as `<File>-<version>-docs.zip`, and put the install steps on the
+download page.
+
 There is no `Plugins/` folder in the ZIP, on purpose. A player who drags such a folder onto the stick on a Mac and
-chooses **Replace** loses every other plug-in in it. The checker still accepts ZIPs of that older form, with a warning.
-Nothing goes in the player's folders for presets, samples and settings ([the stick layout](../STICK.md)). Use the
-template:
+chooses **Replace** loses every other plug-in in it. The checker still accepts that older form, and the one with a
+`docs/` folder, with a warning. Nothing goes in the player's folders for presets, samples and settings ([the stick
+layout](../STICK.md)). Use the template:
 
 ```sh
-./package.sh build-unit/template-plugins.clap release-docs template-plugins-0.1.0-SP-16.zip
+./package.sh build-unit/template-plugins.clap release-docs/LICENSES.txt template-plugins-0.1.0-SP-16.zip
 ```
 
 Name the ZIP `<File>-<version>-SP-16.zip`, after the `.clap` it holds. A plug-in released for several devices then has
-one clearly named download for each. Leave the other devices' screens, data, pictures and instructions out of this ZIP
-and out of the binary: they cost memory on the unit and describe controls the player does not have.
+one clearly named download for each. Leave the other devices' screens, data and pictures out of this ZIP and out of the
+binary: they cost memory on the unit.
 
-The folder has the file's name, so that the two stay together in the list. The script rejects desktop binaries, path
+A data folder has the file's name, so that the two stay together in the list. The script rejects desktop binaries, path
 components the stick cannot store, and ASCII case collisions. Check the finished ZIP against SPEC 2.5 with
 `sp16plugins-check --zip template-plugins-0.1.0-SP-16.zip`.
 
-Put the README, your licence, and notices for everything you ship in the docs folder. Use `--data <folder>` for files
-the plug-in reads or for file-backed factory presets. The script puts that folder's contents in `<File>/`, using the
-binary's filename stem, which becomes `Plugins/<File>/` on the stick. The data folder cannot have a `docs` of its own.
-Keep the runtime paths your plug-in expects when upgrading an existing release. [Licensing guide](licensing.md)
+`LICENSES.txt` has your licence and the notices for everything you ship ([licensing guide](licensing.md)). Use
+`--data <folder>` for files the plug-in reads or for file-backed factory presets. The script puts that folder's contents
+in `<File>/`, using the binary's filename stem, which becomes `Plugins/<File>/` on the stick. The data folder cannot have
+a `docs` folder. Keep the runtime paths your plug-in expects when upgrading an existing release.
 
 ## Versions
 
 Your plug-in's version is the `version` string of its descriptors; use the same number in the ZIP's name and the
-README. Between versions, keep what projects and presets store:
+manual. Between versions, keep what projects and presets store:
 
 | Keep | Why |
 |---|---|
@@ -124,8 +129,8 @@ version and convert old values; keep in mind that recorded automation of the old
 - [ ] Played on the unit, in the worst case, next to other tracks.
 - [ ] The heaviest bundled preset was measured at full polyphony at 44.1 kHz with 64-frame blocks, and its cost is in
       the release notes.
-- [ ] The ZIP holds the binary and one folder with its runtime files, and `docs/` in it has the README, licence and
-  notices.
+- [ ] The ZIP holds the binary, `LICENSES.txt` with your licence and every notice, and a folder only for runtime files.
+- [ ] The manual is a separate download. The install steps are on the download page.
 - [ ] The ZIP is named `<File>-<version>-SP-16.zip` and holds nothing that only another device uses.
 - [ ] Ids, file name, parameter ids and preset keys are the same as in your previous release. If the file was renamed to
       match a new public name, the release notes and the install text name the file it replaces.

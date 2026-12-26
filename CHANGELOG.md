@@ -13,9 +13,12 @@
 - Binary: one build of a plug-in serves the unit's own Linux and Linux 6.12, so a host for 6.12 that loads plug-ins is a
   soft-float build as well (SPEC 1.6).
 - Files: user presets are in `data/presets/Plugins/`. Hosts still read `Presets/Plugins/` (SPEC 2.6, 8.3).
-- Files: a plug-in's release ZIP goes into `updates/`, or its contents into `Plugins/` (SPEC 2.5), because Finder's
-  Replace with the older form deletes the player's other plug-ins. Plug-ins that are already on a stick need no change.
-  The template makes the new ZIP with its `package.txt`; the checker accepts the older form with a warning.
+- Files: a plug-in's release ZIP holds the `.clap`, one `LICENSES.txt`, the launcher's `package.txt` and, only for data
+  the plug-in reads, one folder. It goes into `updates/`, or its `.clap` into `Plugins/` (SPEC 2.5), because Finder's
+  Replace with the older form deletes the player's other plug-ins. Manuals are a separate download and no longer go on
+  the stick, for plug-ins and programs alike (SPEC 2.5, 2.7; STICK.md 1.1, 2). An installer deletes the manuals of older
+  releases that it recognises by their content, and leaves licences and every other file (SPEC 2.9). Plug-ins that are
+  already on a stick need no change. The template makes the new ZIP; the checker accepts the older forms with a warning.
 - Files: a host ignores hidden files, such as macOS's `._Synth.clap` (SPEC 2.2).
 - Files: a program may keep a bundled plug-in in a folder of its own until it moves it to `Plugins/`, and a kept copy of
   a replaced plug-in until the next update of it. No host loads either (SPEC 2.1, 2.9; STICK.md 7.2).
@@ -70,8 +73,7 @@
 
 - Clarified how host-generated rolls use ordinary notes (SPEC 4.7). The host owns touchstrip mapping.
   The checker now exercises same-frame retriggers and the release of a two-key roll. The plug-in API is unchanged.
-- Shared `PluginDocs/` keeps manuals and licences outside plug-in discovery. The template uses it for new packages.
-  The ZIP checker accepts it alongside existing `Plugins/`-only layouts.
+- Shared `PluginDocs/` keeps the manuals and licences of older packages outside plug-in discovery (SPEC 2.7).
 - The template and ZIP checker validate path components throughout the archive. The checker accepts bare `.clap`
   filenames on Linux and skips fractional `params-v1:` ids even when they round to a whole number.
 - For plug-in authors: [docs/getting-started.md](docs/getting-started.md) (from a copy of the template to a plug-in

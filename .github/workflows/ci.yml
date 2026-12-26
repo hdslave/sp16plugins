@@ -67,19 +67,19 @@ jobs:
             mkdir -p /tmp/template-data
             printf "%s\n" "sample runtime file" > /tmp/template-data/wave.bin
             ./template/package.sh --data /tmp/template-data \
-              build-unit/template/template-plugins.clap template/release-docs /tmp/template-plugins.zip
+              build-unit/template/template-plugins.clap template/release-docs/LICENSES.txt /tmp/template-plugins.zip
             qemu-arm -L /opt/sp16/sysroot build-unit/conformance/sp16plugins-check --zip /tmp/template-plugins.zip
-            python3 -c "from zipfile import ZipFile; z = ZipFile(\"/tmp/template-plugins.zip\"); names = z.namelist(); assert \"template-plugins/docs/README.txt\" in names; assert \"template-plugins/wave.bin\" in names"
+            python3 -c "from zipfile import ZipFile; z = ZipFile(\"/tmp/template-plugins.zip\"); assert sorted(z.namelist()) == [\"LICENSES.txt\", \"package.txt\", \"template-plugins.clap\", \"template-plugins/wave.bin\"]"
             cp build-unit/template/template-plugins.clap /tmp/template.CLAP.clap
             if ./template/package.sh --data /tmp/template-data \
-              /tmp/template.CLAP.clap template/release-docs /tmp/invalid-template.zip; then
+              /tmp/template.CLAP.clap template/release-docs/LICENSES.txt /tmp/invalid-template.zip; then
               echo "packager accepted a runtime data folder ending in .CLAP" >&2
               exit 1
             fi
             test ! -e /tmp/invalid-template.zip
             printf "%s\n" "invalid runtime filename" > /tmp/template-data/wave:rev.bin
             if ./template/package.sh --data /tmp/template-data \
-              build-unit/template/template-plugins.clap template/release-docs /tmp/invalid-template.zip; then
+              build-unit/template/template-plugins.clap template/release-docs/LICENSES.txt /tmp/invalid-template.zip; then
               echo "packager accepted a runtime filename containing a colon" >&2
               exit 1
             fi

@@ -14,18 +14,15 @@ Do not unzip the file you downloaded. Put it in the folder "updates" on the USB 
 start menu installs it at the next start.
 
 Is there no "updates" folder, and does making one not help? Then the stick has another start menu. Unzip the file on
-your computer, open the Plugins folder of the stick (make it at the root of the stick if it is missing) and drag these
-two into it:
+your computer, open the Plugins folder of the stick (make it at the root of the stick if it is missing) and drag
+template-plugins.clap into it. Nothing else has to go on the stick.
 
-  template-plugins.clap
-  template-plugins   (a folder: this file is in its docs folder)
-
-If the computer asks, replace the older copies of these two. To remove the plug-ins, delete them. Eject the stick before
-you pull it out.
+If the computer asks, replace the older copy. To remove the plug-ins, delete that file. Eject the stick before you pull
+it out.
 
 Then, in the host app, put the instrument on a track and the effect in an effect slot, as the host's own
 documentation says.
 
 Licence
 -------
-See LICENSES.txt in this folder.
+See LICENSES.txt in that ZIP.

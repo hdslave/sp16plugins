@@ -29,8 +29,9 @@ struct ElfReport
 // knows whether the file is the conformance plug-in.
 ElfReport checkUnitBinary(const std::string& path);
 
-// SPEC 2.5: one .clap at the top and one optional folder beside it. In the older form, which gets a WARN: one .clap under
-// Plugins/, one optional support folder there and one optional PluginDocs/<Name>-docs/.
+// SPEC 2.5: one .clap and LICENSES.txt at the top, and one optional folder for data. Two older forms get a WARN: documents
+// in <Folder>/docs/, or one .clap under Plugins/, one optional support folder there and one optional
+// PluginDocs/<Name>-docs/.
 // Regular files with clean relative paths and no names that differ only in ASCII case.
 std::vector<Finding> checkReleaseZip(const std::string& path);
 
