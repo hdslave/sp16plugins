@@ -62,9 +62,12 @@ a full project.
 
 ## The release ZIP
 
-A release for the unit is one ZIP. The player drags what is in it into the `Plugins/` folder of the stick (SPEC 2.5):
+A release for the unit is one ZIP. The player puts it, unopened, in the folder `updates/` of the stick, and the launcher
+installs it at the next start (SPEC 2.5). With a launcher that does not do that they unpack it and drag the `.clap` and
+its folder into `Plugins/`:
 
 ```
+package.txt                             what this is, and a list of the files for the launcher
 template-plugins.clap                   exactly one .clap
 template-plugins/docs/                  readme and licences
 template-plugins/...                    runtime data, if any
@@ -72,7 +75,7 @@ template-plugins/...                    runtime data, if any
 
 There is no `Plugins/` folder in the ZIP, on purpose. A player who drags such a folder onto the stick on a Mac and
 chooses **Replace** loses every other plug-in in it. The checker still accepts ZIPs of that older form, with a warning.
-Nothing goes in `Presets/` or `Samples/`, which belong to the player ([the stick layout](../STICK.md)). Use the
+Nothing goes in the player's folders for presets, samples and settings ([the stick layout](../STICK.md)). Use the
 template:
 
 ```sh

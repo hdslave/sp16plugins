@@ -142,9 +142,9 @@ What the ZIP holds:
 
 ## 8. Put it on the stick and open it
 
-1. Unzip the ZIP on your computer. Open the stick's `Plugins/` folder (make it if it is missing) and drag what was in
-   the ZIP into it: the `.clap` and the folder beside it. The host looks there when the boot menu starts it.
-   [Host support](hosts.md)
+1. Put the ZIP, unopened, in the stick's folder `updates/`. DriftOS's launcher installs it at the next start. With another
+   boot menu, unzip it on your computer and drag the `.clap` and the folder beside it into the stick's `Plugins/` folder
+   (make it if it is missing). [Host support](hosts.md)
 2. Start the host app from the boot menu.
 3. Put the instrument on a track and the effect in an effect slot, as the host app's own instructions say.
 4. Play. In hosts that support them ([hosts.md](hosts.md)), the six encoders follow the plug-in's remote-controls

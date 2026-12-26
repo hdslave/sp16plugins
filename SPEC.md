@@ -32,13 +32,19 @@ How the hosts that exist today measure up is in [docs/hosts.md](docs/hosts.md).
    change between versions: projects may store it (2.4). When a plug-in's public name has changed, one release MAY
    rename the file to match. The id stays the same, and the release notes and install text MUST name the file it
    replaces, so that the old one can be removed (2.9).
+6. **Hosts on Linux 6.12.** A program can bring a Linux 6.12 of its own (STICK.md 3.11). The plug-ins stay the ones of
+   3: there is one build of a plug-in for the unit, for both systems. A host for 6.12 that loads plug-ins is therefore a
+   soft-float (`softfp`) build too, and brings a glibc of 2.13 or newer with the libraries that 3 names. A hard-float
+   host cannot use them, because it passes numbers in other registers. It MUST NOT load them, and SHOULD say why.
 
 ## 2. Files and folders
 
-1. **The shared root.** On the unit, `<shared>` is the stick's root folder when the app was started by the boot menu
-   (its `BOOTMENU_STICK` environment variable, when set and not empty), else `/root/data`. A host on the unit MUST
+1. **The shared root.** On the unit, `<shared>` is the stick's root folder when the app was started by the launcher
+   (its `BOOTMENU_STICK` environment variable, when set and not empty), else `/root/data`. For an app that was started
+   from the unit's internal storage the variable names a folder there, and nobody copies the player's plug-ins to it
+   (STICK.md 3.12). A host then SHOULD also search `Plugins/` on a stick that is in (2.3). A host on the unit MUST
    NOT keep plug-ins or their presets in a folder named after itself. Two kinds of file that no host loads are not meant
-   by this: a bundled plug-in on its way to `Plugins/` (STICK.md 7.2), and the copy that 2.9 asks for. A desktop build
+   by this: a plug-in on its way to `Plugins/` (STICK.md 7.2), and the copy that 2.9 asks for. A desktop build
    chooses its own `<shared>`.
 2. **Plug-ins.** `<shared>/Plugins/`. A host MUST scan it recursively, at least four folder levels deep, and SHOULD
    NOT go inside a `.clap` bundle except to find a macOS bundle's binary. It MUST ignore files and folders whose name
@@ -52,32 +58,37 @@ How the hosts that exist today measure up is in [docs/hosts.md](docs/hosts.md).
 4. **A project's reference.** A host identifies a plug-in by its id. It MAY also store the file's path relative to
    `<shared>/Plugins/` as a hint, and MUST fall back to the id when the hinted file is gone or offers another id. A
    renamed file is therefore found again by its id.
-5. **Release ZIPs.** The contents of a plug-in's SP-16 release ZIP are dragged into the stick's `Plugins/` folder. At
-   its top level it holds exactly one `<File>.clap` and at most one `<Folder>/`, named after the plug-in. Documentation
-   and licences go in `<Folder>/docs/`. Data the plug-in reads and presets of a FILE location go in the rest of
-   `<Folder>/`. Neither the plug-in nor a host writes in `<Folder>/`: an update replaces it whole. Entries for folders
-   are allowed. Members use relative paths of regular files and directories without links. A path component MUST NOT be
-   empty, `.` or `..`, end in a space or `.`, or contain `\ : * ? " < > |` or control characters below U+0020 or at
-   U+007F. Use `/` as the separator. Names that differ only in ASCII case refer to the same entry on the stick.
-   `<Folder>` is not the name of a folder of the stick itself (STICK.md 1), such as `Plugins`, `Samples` or `Presets`.
-   The older form, which unzips at the stick's root, holds `Plugins/<File>.clap` or `Plugins/<Folder>/<File>.clap`, one
-   `Plugins/<Folder>/` for data and one `PluginDocs/<Name>-docs/`. Installed files of that form stay valid, but a new
-   release SHOULD NOT use it: Finder's **Replace** on a Mac swaps the whole `Plugins/` folder for the one in the ZIP and
-   deletes every other plug-in. The ZIP SHOULD be named `<File>-<version>-SP-16.zip`. The ZIP and its binary SHOULD NOT
-   carry screens, data, pictures or instructions that only another device uses.
-6. **User presets.** `<shared>/Presets/Plugins/` (section 8.3).
+5. **Release ZIPs.** The player puts a plug-in's SP-16 release ZIP, unopened, in the stick's folder `updates/`, and the
+   launcher installs it at the next start (STICK.md 3.2). With a launcher that does not do that, an older one or the
+   shared start menu (STICK.md 10), they unpack it and drag the `.clap`, and the folder beside it if there is one, into
+   `Plugins/`. The install text SHOULD name both. At its top level the
+   ZIP holds exactly one `<File>.clap`, a `package.txt` with `type=plugin` (STICK.md 2), so that the launcher can check
+   it, and at most one `<Folder>/`, named after the plug-in, for data the plug-in reads and presets of a FILE location.
+   Licences go in `LICENSES.txt` at the top or in `<Folder>/docs/`. A ZIP without `package.txt` stays valid. Neither the
+   plug-in nor a host writes in `<Folder>/`: an update replaces it whole. Entries for folders are allowed. Members use
+   relative paths of regular files and directories without links. A path component MUST NOT be empty, `.` or `..`, end
+   in a space or `.`, or contain `\ : * ? " < > |` or control characters below U+0020 or at U+007F. Use `/` as the
+   separator. Names that differ only in ASCII case refer to the same entry on the stick. `<Folder>` is not the name of a
+   folder of the stick itself (STICK.md 1), such as `Plugins`, `Samples` or `Presets`. The older form, which unzips at
+   the stick's root, holds `Plugins/<File>.clap` or `Plugins/<Folder>/<File>.clap`, one `Plugins/<Folder>/` for data and
+   one `PluginDocs/<Name>-docs/`. Installed files of that form stay valid, but a new release SHOULD NOT use it: Finder's
+   **Replace** on a Mac swaps the whole `Plugins/` folder for the one in the ZIP and deletes every other plug-in. The
+   ZIP SHOULD be named `<File>-<version>-SP-16.zip`. The ZIP and its binary SHOULD NOT carry screens, data, pictures or
+   instructions that only another device uses.
+6. **User presets.** `<shared>/data/presets/Plugins/` (section 8.3).
 7. **Shared documentation.** `<shared>/PluginDocs/` is common to all hosts and holds the documents of ZIPs in the older
    form (2.5). A host MUST keep it outside its default plug-in discovery paths so the pickers can discover plug-ins
    without walking the documentation tree.
-8. **User audio files.** `<shared>/Samples/` is the player's folder for audio files, common to every app and plug-in on
-   the stick. A plug-in that plays the player's files SHOULD let the host's own sample menu choose them (9.10). A file
-   list of its own, for hosts without that menu, MAY show files below `<shared>` and SHOULD open in `Samples/`. It MUST
-   NOT write, rename or delete anything there. A plug-in finds `<shared>` from the path given to `clap_entry.init`: it
-   is the parent of the `Plugins` folder that holds the plug-in, else the rule of 2.1.
+8. **User audio files.** `<shared>/PIONEER DJ SAMPLER/Samples/` is the player's folder for audio files, common to every
+   app and plug-in on the stick. A plug-in that plays the player's files SHOULD let the host's own sample menu choose
+   them (9.10). A file list of its own, for hosts without that menu, MAY show files below `<shared>` and SHOULD open in
+   that folder. It MUST NOT write, rename or delete anything there. A plug-in finds `<shared>` from the path given to
+   `clap_entry.init`: it is the parent of the `Plugins` folder that holds the plug-in, else the rule of 2.1.
 9. **Replaced files.** An installer that updates a stick MAY remove a plug-in file or document that a newer release
-   replaced, only when its content is identical to a released version. It MUST keep a copy, at least until a later update
-   replaces that plug-in again, and MUST NOT remove anything under `Presets/` or `Samples/`. A file that is empty, or holds
-   only the beginning of the file being installed, is an interrupted copy of it and needs no copy.
+   replaced, only when its content is identical to a released version. It MUST keep a copy, at least until a later
+   update replaces that plug-in again, and MUST NOT remove anything under `data/`, `Presets/`, `Samples/` or `PIONEER DJ
+   SAMPLER/`. A file that is empty, or holds only the beginning of the file being installed, is an interrupted copy of it
+   and needs no copy.
 
 ## 3. Audio
 
@@ -386,8 +397,9 @@ moves, instead of counting from the moment it started to play, so that it stays 
    `CLAP_PRESET_DISCOVERY_LOCATION_FILE`, with the files in the plug-in's folder (2.5).
 2. **INIT.** A host MAY offer a preset that sets every parameter to its default.
 3. **User presets.** One library per plug-in id, shared by every app on the stick and by every project:
-   - folder: `<shared>/Presets/Plugins/<id-hash>/`, where `<id-hash>` is the SHA-256 of the plug-in id's UTF-8 bytes
-     in lowercase hexadecimal (64 characters);
+   - folder: `<shared>/data/presets/Plugins/<id-hash>/`. A host also reads `<shared>/Presets/Plugins/<id-hash>/`, where
+     presets were before version 0.2 of this standard, and does not move them. `<id-hash>` is the SHA-256 of the plug-in
+     id's UTF-8 bytes in lowercase hexadecimal (64 characters);
    - file: `p-<name>.preset`;
    - content: UTF-8 JSON without a byte-order mark, an object with the members `"version"` (the JSON integer literal
      `1`), `"pluginId"` (the id) and `"state"`: the `clap.state` bytes in canonical base64 (RFC 4648 section 4: the
