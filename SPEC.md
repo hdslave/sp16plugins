@@ -381,8 +381,8 @@ moves, instead of counting from the moment it started to play, so that it stays 
 6. **Changes on the plug-in's screen.** When the player changes something on the plug-in's screen that `state.save`
    writes, the plug-in SHOULD call `clap_host_state.mark_dirty` on the main thread: after a tap or a step of the
    selector, once at the end of a drag, and when the screen closes during a drag. A parameter reported as in 6.7 makes
-   the state unsaved by itself, but no host can know of a pattern, a name or anything else that is not a parameter, and
-   may then never save it. An input that changed nothing, a value from the host and a load by the host need no call.
+   the state unsaved by itself, but a host may not know of a pattern, a name or anything else that is not a parameter,
+   and then never save it. An input that changed nothing, a value from the host and a load by the host need no call.
 
 ## 8. Presets
 

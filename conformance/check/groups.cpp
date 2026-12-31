@@ -2137,6 +2137,7 @@ struct Page
     std::function<bool(int32_t delta)> turn;
     std::function<bool()> push;
     std::function<void()> draw;
+    std::function<void()> reopen; // closes the page, also under a finger, and opens it again
 };
 
 // 7.6: a host saves what the player changed on the page only if it knows of it. Taps, drags and selector steps all over
@@ -2148,6 +2149,7 @@ void pageEdits(Session& s, const std::string& id, Instance& in, const Page& page
     std::vector<uint8_t> before, after;
     if (! saveState(in, before)) // without clap.state the host saves the parameters itself (7.2)
         return;
+    in.settle(); // a thread of the plug-in's own may still be loading
     // Two blocks after each input: a plug-in may take an edit over on the audio thread.
     Scenario blocks;
     blocks.length = 2 * kMaxBlock;
@@ -2160,22 +2162,25 @@ void pageEdits(Session& s, const std::string& id, Instance& in, const Page& page
         if (in.host().redrawPending.exchange(false) || consumed)
             page.draw();
     };
-    for (int i = 0; i < 8; ++i)
+    int inputs = 0, edits = 0, unmarked = 0, silent = 0;
+    std::string what, first;
+    bool saves = true;
+    // Whether the state is another one now, which becomes the one to compare with. False too when it cannot be saved.
+    const auto changed = [&] {
+        saves = saveState(in, after);
+        if (! saves || after == before)
+            return false;
+        before.swap(after);
+        return true;
+    };
+    bool runs = false; // the state changes without an input
+    for (int i = 0; i < 8 && saves && ! runs; ++i)
     {
         rest(false);
-        if (! saveState(in, after))
-            return;
-        if (i > 0 && after != before) // the first blocks may settle what the state holds
-        {
-            add(s, Status::Skip, "7.6", id, "its saved state changes by itself, so edits on the page cannot be told apart");
-            return;
-        }
-        before.swap(after);
+        runs = changed() && i > 0; // the first blocks may settle what the state holds
     }
     constexpr int kInputs = 160;
-    int edits = 0, unmarked = 0, silent = 0;
-    std::string first;
-    for (int i = 0; i < kInputs; ++i)
+    for (int i = 0; i < kInputs && saves && ! runs; ++i)
     {
         // Points spread evenly over the page (steps of the plastic number), the same in every run.
         const auto at = [&](double step, int size) {
@@ -2186,7 +2191,6 @@ void pageEdits(Session& s, const std::string& id, Instance& in, const Page& page
         const int marks = in.host().stateMarks.load();
         const uint64_t values = in.valuesReported;
         bool consumed = false;
-        std::string what;
         if (i % 16 == 15 && (page.turn || page.push))
         {
             const bool push = page.push && (! page.turn || i % 32 == 31);
@@ -2195,41 +2199,72 @@ void pageEdits(Session& s, const std::string& id, Instance& in, const Page& page
         }
         else if (page.touch)
         {
-            const bool drag = i % 4 == 3;
+            const bool drag = i % 4 == 3, closes = i % 16 == 7;
             const int32_t toX = drag ? std::min(x + 40, page.w - 1) : x, toY = drag ? std::max(y - 30, 0) : y;
             consumed = page.touch(SIXTEEN_TOUCH_DOWN, x, y);
             if (drag)
                 consumed = page.touch(SIXTEEN_TOUCH_MOVE, toX, toY) || consumed;
-            consumed = page.touch(SIXTEEN_TOUCH_UP, toX, toY) || consumed;
-            what = fmt("%s at %d,%d", drag ? "a drag" : "a tap", x, y);
+            if (closes)
+            {
+                page.reopen();
+                consumed = false; // the opened page has been drawn
+            }
+            else
+                consumed = page.touch(SIXTEEN_TOUCH_UP, toX, toY) || consumed;
+            what = fmt("%s at %d,%d%s", drag ? "a drag" : "a tap", x, y, closes ? ", cut off by closing the page" : "");
         }
         else
             continue;
+        ++inputs;
         rest(consumed);
-        if (! saveState(in, after))
-            return;
-        if (after == before)
+        if (! changed())
             continue;
-        before.swap(after);
+        const auto marked = [&] { return in.host().stateMarks.load() != marks; };
+        if (! marked() && unmarked < 4)
+            in.settle(); // the plug-in may finish the edit on a thread of its own, and mark it then
+        if (marked())
+        {
+            ++edits;
+            for (int k = 0; k < 8 && saves; ++k) // it may take a few blocks to get there
+            {
+                rest(false);
+                if (! changed())
+                    break;
+            }
+            continue;
+        }
+        // An edit, or what an earlier input set going, such as a recording?
+        for (int k = 0; k < 8 && saves && ! runs; ++k)
+        {
+            rest(false);
+            runs = changed();
+        }
+        if (runs || ! saves)
+            break;
         ++edits;
-        if (in.host().stateMarks.load() != marks)
-            continue;
         ++unmarked;
         silent += in.valuesReported == values;
         if (first.empty())
             first = what;
     }
+    if (! saves)
+        add(s, Status::Fail, "7.1", id,
+            inputs ? fmt("state.save failed after %s on the page", what.c_str()) : "state.save failed with the page open");
     if (unmarked)
         add(s, Status::Warn, "7.6", id,
             fmt("%d of %d inputs on the page that changed the saved state came without clap_host_state.mark_dirty (first: "
                 "%s)%s",
                 unmarked, edits, first.c_str(),
-                silent ? fmt("; %d of them reported no parameter either, so no host saves them", silent).c_str()
+                silent ? fmt("; %d of them reported no parameter either, so a host may not save them", silent).c_str()
                        : "; a host that saves only marked states loses them"));
-    else if (edits)
+    else if (runs)
+        add(s, Status::Skip, "7.6", id,
+            fmt("its saved state changes by itself%s, so edits on the page cannot be told apart",
+                inputs ? fmt(" after %d input(s)", inputs).c_str() : ""));
+    else if (saves && edits)
         add(s, Status::Pass, "7.6", id, fmt("%d inputs on the page changed the saved state, each marked unsaved", edits));
-    else
-        add(s, Status::Skip, "7.6", id, fmt("none of %d inputs on the page changed the saved state", kInputs));
+    else if (saves)
+        add(s, Status::Skip, "7.6", id, fmt("none of %d inputs on the page changed the saved state", inputs));
 }
 
 void pageEditsV2(Session& s, const std::string& id)
@@ -2252,16 +2287,24 @@ void pageEditsV2(Session& s, const std::string& id)
         surface.now_ms = nowMs();
         scr->render(p, &surface, full, rects, SIXTEEN_SCREEN_MAX_DIRTY);
     };
-    Page page{w, h, {}, {}, {}, [&] { draw(false); }};
+    Page page{w, h, {}, {}, {}, [&] { draw(false); }, {}};
     if (scr->touch)
         page.touch = [&](int32_t phase, int32_t x, int32_t y) { return scr->touch(p, phase, x, y); };
     if (scr->selector_turn)
         page.turn = [&](int32_t delta) { return scr->selector_turn(p, delta); };
     if (scr->selector_push)
         page.push = [&] { return scr->selector_push(p); };
-    if (scr->on_open)
-        scr->on_open(p, w, h);
-    draw(true);
+    const auto open = [&] {
+        if (scr->on_open)
+            scr->on_open(p, w, h);
+        draw(true);
+    };
+    page.reopen = [&] {
+        if (scr->on_close)
+            scr->on_close(p);
+        open();
+    };
+    open();
     pageEdits(s, id, *in, page);
     if (scr->on_close)
         scr->on_close(p);
@@ -2282,16 +2325,24 @@ void pageEditsV1(Session& s, const std::string& id)
         surface.now_ms = nowMs();
         scr->render(p, &surface, full);
     };
-    Page page{sf.w, sf.h, {}, {}, {}, [&] { draw(false); }};
+    Page page{sf.w, sf.h, {}, {}, {}, [&] { draw(false); }, {}};
     if (scr->touch)
         page.touch = [&](int32_t phase, int32_t x, int32_t y) { return scr->touch(p, phase, x, y); };
     if (scr->selector_turn)
         page.turn = [&](int32_t delta) { return scr->selector_turn(p, delta); };
     if (scr->selector_push)
         page.push = [&] { return scr->selector_push(p); };
-    if (scr->on_open)
-        scr->on_open(p);
-    draw(true);
+    const auto open = [&] {
+        if (scr->on_open)
+            scr->on_open(p);
+        draw(true);
+    };
+    page.reopen = [&] {
+        if (scr->on_close)
+            scr->on_close(p);
+        open();
+    };
+    open();
     pageEdits(s, id, *in, page);
     if (scr->on_close)
         scr->on_close(p);

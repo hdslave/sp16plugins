@@ -79,6 +79,9 @@
 #define CONF_BROKEN_FLUSH_OUT 29     // its own edits name a parameter it does not have, and end a gesture never begun
 #define CONF_BROKEN_PAGE_STATE 60    // a touch on its page changes the state and is reported, without mark_dirty (7.6)
 #define CONF_BROKEN_PAGE_SILENT 61   // the same, and it is not reported either
+#define CONF_BROKEN_PAGE_CLOSE 62    // marks the state when the finger lifts, and not when the page closes before that
+#define CONF_BROKEN_PAGE_SAVE 63     // as CONF_BROKEN_PAGE_STATE, and the state cannot be saved after three touches
+#define CONF_GOOD_PAGE_RUNS 64       // not broken: a touch, marked, starts something that keeps changing the state
 #define CONF_BROKEN_ELF 30           // exports nothing and needs a symbol no library has (the unit's build; see CMake)
 #define CONF_BROKEN_ROLL_RELEASE 31  // retriggering a key cancels the previous voice's release
 
@@ -570,6 +573,7 @@ struct Inst
     bool needFull = false;
     std::atomic<bool> redrawPending{false};
     int touchCount = 0, selector = 0, pushes = 0;
+    bool touchUnmarked = false; // CONF_BROKEN_PAGE_CLOSE
     int paintedTouch = -1, paintedSelector = -1, paintedPushes = -1;
     uint32_t paintedKeys = 0xffffffffu;
 };
@@ -2012,6 +2016,8 @@ bool stateSave(const clap_plugin_t* p, const clap_ostream_t* stream)
     auto& in = inst(p);
     mainCall(in, "state.save");
     rec.state_saves.fetch_add(1);
+    if (kBroken == CONF_BROKEN_PAGE_SAVE && in.touchCount > 3)
+        return false;
     uint8_t buffer[16 + kMaxParams * 12];
     uint8_t* w = buffer;
     std::memcpy(w, "S16C", 4);
@@ -2032,7 +2038,9 @@ bool stateSave(const clap_plugin_t* p, const clap_ostream_t* stream)
         if (left(i))
             continue;
         put32(w, in.desc->params[i].id);
-        const double v = in.values[static_cast<std::size_t>(i)].load();
+        double v = in.values[static_cast<std::size_t>(i)].load();
+        if (kBroken == CONF_GOOD_PAGE_RUNS && in.touchCount > 0 && in.desc->params[i].id == 10)
+            v = std::fmod(static_cast<double>(in.lastSteady) / 441000.0, 1.0);
         uint64_t bits;
         std::memcpy(&bits, &v, 8);
         put32(w, static_cast<uint32_t>(bits));
@@ -2616,16 +2624,24 @@ bool v2Touch(const void* p, int32_t phase, int32_t x, int32_t y)
     auto& in = inst(p);
     rec.touches.fetch_add(1);
     inputCheck(in, "screen.touch", 2, phase, x, y, true);
+    if (kBroken == CONF_BROKEN_PAGE_CLOSE && phase == SIXTEEN_TOUCH_UP && in.touchUnmarked)
+    {
+        in.touchUnmarked = false;
+        if (in.hostState && in.hostState->mark_dirty)
+            in.hostState->mark_dirty(in.host);
+    }
     if (phase != SIXTEEN_TOUCH_DOWN || ! touchHit(in, x, y))
         return false;
     ++in.touchCount;
+    in.touchUnmarked = true;
     in.redrawPending.store(true);
     // A touch sets Depth from the plug-in's side (SPEC 6.7): reported in the next flush or process.
     const double depth = (in.touchCount % 5) / 4.0;
     in.values[static_cast<std::size_t>(paramIndex(in, 10))].store(depth);
     if (kBroken == CONF_BROKEN_PAGE_SILENT)
         return true;
-    if (kBroken != CONF_BROKEN_PAGE_STATE && in.hostState && in.hostState->mark_dirty)
+    if (kBroken != CONF_BROKEN_PAGE_STATE && kBroken != CONF_BROKEN_PAGE_CLOSE && kBroken != CONF_BROKEN_PAGE_SAVE &&
+        in.hostState && in.hostState->mark_dirty)
         in.hostState->mark_dirty(in.host); // SPEC 7.6
     in.editValue.store(depth);
     in.editPending.store(true);
