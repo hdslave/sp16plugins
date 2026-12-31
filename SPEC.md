@@ -260,7 +260,7 @@ How the hosts that exist today measure up is in [docs/hosts.md](docs/hosts.md).
     the main thread after `init`, and again after `clap_host_note_name.changed`.
 12. **Live notes.** A host SHOULD set `CLAP_EVENT_IS_LIVE` on the CLAP notes that a player sends now (pads, a keyboard, a
     note repeat) and MUST NOT set it on the notes of its steps. A plug-in that rearranges the host's sequence can then
-    leave live notes as they are. A plug-in MUST play notes without the flag as before.
+    leave live notes as they are. A plug-in MUST play a note without the flag like any other: older hosts never set it.
 
 ## 5. Transport
 
@@ -485,20 +485,27 @@ which hosts and released plug-ins already use (13.2).
     has steps SHOULD use it. Every call is on the main thread.
     - The steps are those of the plug-in's track in the pattern the host shows. `info`, `read` and `write` of
       `org.sixteen.steps-host/1` work while the plug-in's page is open and answer `false` otherwise, as they do for a
-      plug-in that no steps play, such as an effect.
-    - `read` gives a step as it sounds, without the track's transpose: the keys its note-ons have (4.3), with
-      velocities, starts and lengths, the step's chance and its repeats. A step that is muted or has no notes has none.
-    - `write` changes whole steps, all of them or none. The host keeps what else a step holds, such as parameter locks,
-      and what the plug-in wrote back unchanged stays exactly as it was. A step written without notes is cleared as the
-      player would clear it. The host MUST let the player undo it, and SHOULD join writes with the same number `edit`
-      that follow each other into one step to undo, so that a drag is one. It MUST refuse a step with a key twice, a key
-      outside 0 to 127, more than eight notes, or a value that is not finite.
+      plug-in that no steps play, such as an effect, and for a step past the pattern's end.
+    - `read` gives a step as it sounds: its notes with velocities, starts and lengths, its chance and its repeats. The
+      keys are the ones the step stores, without the track's transpose (4.3). A muted step has no notes, like an empty
+      one.
+    - `write` changes whole steps, all of them or none. The host keeps what else a step holds, such as parameter locks. A
+      step written back as it was read MUST stay exactly as it was, a muted one with the notes it hides. Any other step
+      written without notes is cleared as the player would clear it. Notes written to a muted step replace its own, and
+      sound.
+    - The host MUST refuse a step with a key twice, a key outside 0 to 127, more than eight notes, a velocity or a length
+      of 0 or less, or a value that is not finite. It limits other values to the ranges it has.
+    - The host MUST let the player undo a write. It SHOULD join writes that follow each other with the same number
+      `edit` into one step to undo, so that a drag is one, however slow. A plug-in uses another number for each drag, and
+      0 for a write of its own. When the steps on the page become another pattern's or track's in the middle of a drag,
+      the host SHOULD refuse the rest of it, which would change steps that the player never touched.
     - The host calls the plug-in's `changed` once after the page opened, then whenever `info` has news: another `serial`,
       or another step that plays. A plug-in SHOULD ask then and not in every picture.
     - A plug-in MUST change steps only when the player asks for it on its page.
     - `keeps` is optional. When the player records a key onto a step that has notes from before, or puts one there with
       the step key down, the host SHOULD ask it about each of those notes, also while the page is closed. A note it
-      keeps MUST stay as it was. Without the function the host does as with any other plug-in. An instrument that plays
+      keeps MUST stay as it was, as long as the step has room. The keys and the plug-in's parameters decide: asked
+      again, `keeps` MUST give the same answer, and it changes nothing. Without the function the host does as with any other plug-in. An instrument that plays
       several parts on one track, such as drums and a bass, SHOULD offer it, or recording one part erases the others.
     - Where the host does not offer it, the plug-in shows a sequence of its own, or no steps (13.3).
 

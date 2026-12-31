@@ -2932,7 +2932,8 @@ const void* pluginExtension(const clap_plugin_t* p, const char* id)
             [](const clap_plugin_t* plugin) {
                 auto& instance = inst(plugin);
                 mainCall(instance, "steps.changed", "9.11");
-                rec.add(true, instance.desc->clap.id, "9.11", "steps-unasked", "changed without steps");
+                if (! instance.host->get_extension(instance.host, SIXTEEN_EXT_STEPS_HOST))
+                    rec.add(true, instance.desc->clap.id, "9.11", "steps-unasked", "changed from a host without steps");
             },
             [](const clap_plugin_t* plugin, int32_t played, int32_t held) {
                 mainCall(inst(plugin), "steps.keeps", "9.11");

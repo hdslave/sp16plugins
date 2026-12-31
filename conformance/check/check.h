@@ -78,6 +78,7 @@ class Session
     Reporter& out;
     std::string path;
     bool verbose;
+    std::set<std::string> stepsChecked; // the plug-ins whose steps extension was looked at: once is enough
 };
 
 enum class Role

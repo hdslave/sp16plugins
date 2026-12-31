@@ -308,7 +308,7 @@ void Instance::checkSampleMenu()
 void Instance::checkSteps()
 {
     const auto* m = ext<sixteen_plugin_steps_t>(SIXTEEN_EXT_STEPS);
-    if (! m)
+    if (! m || ! s_.stepsChecked.insert(id).second)
         return;
     if (m->struct_size < sizeof(*m) || m->version != SIXTEEN_STEPS_VERSION || ! m->changed)
     {

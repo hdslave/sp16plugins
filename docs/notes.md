@@ -175,15 +175,18 @@ void MyPlugin::raise(uint32_t step, int semitones, uint32_t edit) // one number 
 {
     sixteen_steps_info_t info = {sizeof info};
     sixteen_step_t value;
-    if (! steps || ! steps->info(host, &info) || step >= info.length || ! steps->read(host, step, &value))
-        return; // no steps to show: play the notes as they come
+    if (! steps || ! steps->info(host, &info) || step >= info.length || ! steps->read(host, step, &value) ||
+        value.count == 0)
+        return; // no steps here, or no notes on this one
     for (uint32_t i = 0; i < value.count; ++i)
         value.notes[i].key = std::clamp(value.notes[i].key + semitones, 0, 127);
     steps->write(host, step, 1, &value, edit); // false when two notes have met on one key
 }
 ```
 
-`first` can move on to the next bar while a finger is down. Keep the number of the step where the drag began.
+`first` can move on to the next bar while a finger is down. Keep the number of the step where the drag began. The
+pattern can change under the finger, too: a host then answers `false` to the rest of the drag. Forget the drag, or let
+its last movements do nothing.
 
 ## Every event at its own frame
 

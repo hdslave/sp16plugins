@@ -21,7 +21,8 @@
 - Added optional `org.sixteen.steps/1` (SPEC 9.11, `include/sixteen/steps.h`): on its open page, a plug-in reads and writes
   the notes of the host's own steps that play it, and it can say which notes of a step stay when the player records
   another there. A host marks the notes a player sends now as live (4.12). Plug-ins and hosts without either work as
-  before. The checker tests the shape of the extension.
+  before. The checker tests the shape of the extension and that `keeps` gives the same
+  answer twice.
 - Notes: what keys mean for an instrument with its own sequencer, that what a key selects or shifts ends with its note,
   and that a recorded step replays the pitch that was heard while the track transpose stays the same (SPEC 4.3). A
   second note-on for a held key should strike again (4.4). Every note a host starts ends, and an off comes no later than

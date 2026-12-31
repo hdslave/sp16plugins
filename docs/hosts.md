@@ -32,8 +32,8 @@ the host stops using an instance, and calls on the wrong thread, and in its `tra
 [rolls](../conformance/README.md#testing-a-host-that-generates-rolls) and [a step that is switched off while it
 plays](../conformance/README.md#testing-that-a-hosts-steps-end). Only the host's own tests can show the rest: where the
 off of one note meets the next note, automation during a plug-in's gesture, the parameter's own value after automation,
-what the host records, saves, puts on its pads or on its encoders, what its sample menu does with a file, and what a
-mute silences.
+what the host records, saves, puts on its pads or on its encoders, what its sample menu does with a file, which notes it
+marks as live (4.12), what it does with the steps a plug-in reads and writes (9.11), and what a mute silences.
 
 ## DriftOS
 

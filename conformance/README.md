@@ -198,11 +198,13 @@ whether the note names and their keys are the right ones (4.11: `notes` only pla
 order of a page's slots and when `suggest_page` is called (6.2); whether a tap or a step of the selector is reported in
 a gesture (6.7); clicks from a jumping value (6.9); a state that names a missing file (7.5); the tolerance of a tap
 (9.9); what a plug-in does with a file from the host's sample menu (9.10: only the extension's struct is checked, in
-`basics`); and cost (10.8). For a host, the conformance plug-in cannot see whether a transpose is left in the keys, live
+`basics`); what a plug-in's page does with the host's steps (9.11: only the struct, and that `keeps` answers the same
+twice, once for each plug-in); and cost (10.8). For a host, the conformance plug-in cannot see whether a transpose is left in the keys, live
 ones included, or missing from a recorded step (4.3, 4.10); whether the block was split where the transpose changed
 (4.10); an off that comes later than the on of the note it meets (4.7); whether the encoders follow `suggest_page`
 (6.2); automation that goes on during a plug-in's gesture, or what the host records (6.7); whether the parameter's own
-value comes back after automation, or what is saved (6.8); what its sample menu offers and loads (9.10); or what a mute
+value comes back after automation, or what is saved (6.8); what its sample menu offers and loads (9.10); which notes are marked
+as live (4.12); how it reads, writes and undoes its steps for a page, and whether it asks `keeps` (9.11); or what a mute
 silences (12.3).
 
 The checker's unit build under qemu, as a plug-in's CI runs it, is in
