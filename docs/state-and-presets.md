@@ -52,6 +52,29 @@ if (version == 0 || version > def_.stateVersion || size != 3 + count * 12ull)
 The host may load a state before it activates the plug-in, and usually does. Start from the loaded values without
 gliding when you are activated; the template's `onReset` snaps its glides to the current values.
 
+### Tell the host what your page changed
+
+A host need not compare states to find out whether one is unsaved. It may go by what it is told: an edit of its own, a
+parameter you reported, or your call of `clap_host_state.mark_dirty`. Without that call, a pattern, a chosen kit or the
+name of a part that your page changed can be gone after the next restart (SPEC 7.6). The template's `editFromScreen`
+does it for parameters. For anything else that `state.save` writes, call `stateChanged()` on the main thread after the
+edit:
+
+```cpp
+void Synth::stepTapped(int step)
+{
+    toggleStep(step);
+    stateChanged(); // clap_host_state.mark_dirty, when the host has it
+}
+```
+
+Call it once at the end of a drag, not for every point: a host may save soon after each call. When the page closes
+during a drag, that is its end. Leave out what the player did not change, such as a value that follows automation or the
+position of a running pattern, and do not save which tab was open unless you want each visit to count as a change.
+
+The checker taps, drags and turns the selector 160 times on your page. It warns when that changed the saved state and
+the plug-in did not call `mark_dirty`. It really presses what it finds there, so a button that writes a file writes it.
+
 ## Versions of your state format
 
 The first byte is the format's version. The template writes 1 (`stateVersion` in its `PluginDef`). Raise it when a

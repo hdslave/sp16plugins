@@ -476,6 +476,7 @@ void Instance::checkOutput(kit::OutEvents& events)
         const auto& info = it->second;
         if (e.type == CLAP_EVENT_PARAM_VALUE)
         {
+            ++valuesReported;
             if (! std::isfinite(e.value) || e.value < info.min_value || e.value > info.max_value)
                 note(outFails_, fmt("an output PARAM_VALUE %g for parameter %u (%s) outside its range %g..%g", e.value,
                                     e.param, info.name, info.min_value, info.max_value));
@@ -798,6 +799,7 @@ class Renderer
     {
         in_.checkOutput(out_);
         in_.pump();
+        in_.steadyBase = opt_.keepActive ? in_.steadyBase + static_cast<int64_t>(pos_) : 0;
         if (! opt_.keepActive)
             in_.deactivate();
     }
@@ -1013,7 +1015,7 @@ void Renderer::block(uint64_t until)
     for (std::size_t p = 0; p < buffers_.outputCount(); ++p)
         buffers_.outputs()[p].constant_mask = 0;
     clap_process_t pr{};
-    pr.steady_time = static_cast<int64_t>(pos_);
+    pr.steady_time = in_.steadyBase + static_cast<int64_t>(pos_);
     pr.frames_count = n;
     pr.transport = &tr;
     pr.audio_inputs = buffers_.inputs();

@@ -77,6 +77,8 @@
 #define CONF_GOOD_HOST_PATHS 27      // not broken: asks for a restart, grows its tail, asks to be processed (see kHostPaths)
 #define CONF_BROKEN_HOST_NULL 28     // a preset load uses the host's clap.preset-load without checking the pointer
 #define CONF_BROKEN_FLUSH_OUT 29     // its own edits name a parameter it does not have, and end a gesture never begun
+#define CONF_BROKEN_PAGE_STATE 60    // a touch on its page changes the state and is reported, without mark_dirty (7.6)
+#define CONF_BROKEN_PAGE_SILENT 61   // the same, and it is not reported either
 #define CONF_BROKEN_ELF 30           // exports nothing and needs a symbol no library has (the unit's build; see CMake)
 #define CONF_BROKEN_ROLL_RELEASE 31  // retriggering a key cancels the previous voice's release
 
@@ -493,6 +495,7 @@ struct Inst
     const clap_host_thread_check_t* threadCheck = nullptr;
     const clap_host_log_t* log = nullptr;
     const clap_host_params_t* hostParams = nullptr;
+    const clap_host_state_t* hostState = nullptr;
     const clap_host_preset_load_t* hostPresetLoad = nullptr;
     const sixteen_host_screen_t* screenHost = nullptr;
     const clap_host_tail_t* hostTail = nullptr;
@@ -1661,6 +1664,7 @@ bool pluginInit(const clap_plugin_t* p)
         in.threadCheck = static_cast<const clap_host_thread_check_t*>(h->get_extension(h, CLAP_EXT_THREAD_CHECK));
         in.log = static_cast<const clap_host_log_t*>(h->get_extension(h, CLAP_EXT_LOG));
         in.hostParams = static_cast<const clap_host_params_t*>(h->get_extension(h, CLAP_EXT_PARAMS));
+        in.hostState = static_cast<const clap_host_state_t*>(h->get_extension(h, CLAP_EXT_STATE));
         in.hostPresetLoad = static_cast<const clap_host_preset_load_t*>(h->get_extension(h, CLAP_EXT_PRESET_LOAD));
         in.screenHost = static_cast<const sixteen_host_screen_t*>(h->get_extension(h, SIXTEEN_EXT_SCREEN_HOST));
         in.hostTail = static_cast<const clap_host_tail_t*>(h->get_extension(h, CLAP_EXT_TAIL));
@@ -2619,6 +2623,10 @@ bool v2Touch(const void* p, int32_t phase, int32_t x, int32_t y)
     // A touch sets Depth from the plug-in's side (SPEC 6.7): reported in the next flush or process.
     const double depth = (in.touchCount % 5) / 4.0;
     in.values[static_cast<std::size_t>(paramIndex(in, 10))].store(depth);
+    if (kBroken == CONF_BROKEN_PAGE_SILENT)
+        return true;
+    if (kBroken != CONF_BROKEN_PAGE_STATE && in.hostState && in.hostState->mark_dirty)
+        in.hostState->mark_dirty(in.host); // SPEC 7.6
     in.editValue.store(depth);
     in.editPending.store(true);
     if (in.hostParams && in.hostParams->request_flush)

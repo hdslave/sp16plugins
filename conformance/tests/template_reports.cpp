@@ -30,15 +30,19 @@ void expect(bool condition, const char* label)
 
 struct Host
 {
-    int callbacks = 0, flushes = 0;
+    int callbacks = 0, flushes = 0, marks = 0;
+    bool keepsStates = true; // false: a host without clap.state (SPEC 14.2)
     clap_host_t api{};
 
-    Host()
+    explicit Host(bool states = true) : keepsStates(states)
     {
         api.clap_version = CLAP_VERSION;
         api.host_data = this;
         api.request_callback = [](const clap_host_t* host) { ++static_cast<Host*>(host->host_data)->callbacks; };
-        api.get_extension = [](const clap_host_t*, const char* id) -> const void* {
+        api.get_extension = [](const clap_host_t* host, const char* id) -> const void* {
+            static const clap_host_state_t state{[](const clap_host_t* h) { ++static_cast<Host*>(h->host_data)->marks; }};
+            if (std::strcmp(id, CLAP_EXT_STATE) == 0)
+                return static_cast<Host*>(host->host_data)->keepsStates ? &state : nullptr;
             static const clap_host_params_t params{nullptr, nullptr, [](const clap_host_t* host) {
                 ++static_cast<Host*>(host->host_data)->flushes;
             }};
@@ -230,6 +234,51 @@ void fullQueueKeepsDragPaired()
                reports.back() == Report{kEnd, 7, 0.0} && plugin.value(0) == 1.0 && plugin.value(1) == 0.0,
            "a full queue reserves the final value and END, and declines a new gesture whole");
 }
+
+void editsMarkTheState()
+{
+    Host host;
+    Plugin plugin(host);
+    plugin.editFromScreen(0, 0.5, Gesture::Single);
+    expect(host.marks == 1, "a tap that changed a value marks the state unsaved");
+    plugin.editFromScreen(0, 0.5, Gesture::Single);
+    expect(host.marks == 1, "a tap that changed nothing does not");
+
+    plugin.editFromScreen(0, 0.5, Gesture::Begin);
+    plugin.editFromScreen(1, 0.25, Gesture::Begin);
+    plugin.editFromScreen(0, 0.625, Gesture::None);
+    plugin.editFromScreen(1, 0.375, Gesture::None);
+    plugin.editFromScreen(0, 0.75, Gesture::End);
+    expect(host.marks == 1, "a drag of two parameters does not mark the state while one is still held");
+    plugin.editFromScreen(1, 0.375, Gesture::End);
+    expect(host.marks == 2, "the end of the drag marks it once");
+
+    plugin.editFromScreen(0, 0.875, Gesture::Begin);
+    plugin.endScreenGesture(0);
+    expect(host.marks == 3, "a page that closes during a drag marks it");
+
+    plugin.editFromScreen(0, 1.0, Gesture::Begin);
+    plugin.load();
+    plugin.editFromScreen(0, plugin.value(0), Gesture::Single);
+    expect(host.marks == 3, "a load ends a drag without a mark");
+
+    HostEdit turn(0.125);
+    Output out(16);
+    plugin.flush(out, &turn.api);
+    expect(plugin.value(0) == 0.125 && host.marks == 3, "the host's own edit needs no mark");
+
+    for (int i = 0; i < 600; ++i)
+        plugin.editFromScreen(0, 0.5 + (i % 2) * 0.25, Gesture::Single);
+    const int full = host.marks;
+    const double kept = plugin.value(0);
+    plugin.editFromScreen(0, 1.0 - kept, Gesture::Single);
+    expect(plugin.value(0) == kept && host.marks == full, "an edit a full queue declines does not mark it");
+
+    Host plain(false);
+    Plugin alone(plain);
+    alone.editFromScreen(0, 0.5, Gesture::Single);
+    expect(alone.value(0) == 0.5 && plain.marks == 0, "a host without clap.state is no trouble");
+}
 } // namespace
 
 int main()
@@ -238,5 +287,6 @@ int main()
     newerHostEditWins();
     loadCancelsDrag();
     fullQueueKeepsDragPaired();
+    editsMarkTheState();
     return failures != 0;
 }

@@ -48,6 +48,8 @@ set(SP16PLUGINS_BROKEN_VARIANTS
     "dirty-outside|CONF_BROKEN_DIRTY_OUTSIDE|9.1||--only,screen"
     "dirty-full|CONF_BROKEN_DIRTY_FULL|9.1||--only,screen"
     "flush-out|CONF_BROKEN_FLUSH_OUT|6.7|6.7|--only,screen"
+    "page-state|CONF_BROKEN_PAGE_STATE||7.6|--only,screen|reported no parameter"
+    "page-silent|CONF_BROKEN_PAGE_SILENT||7.6|--only,screen|saves only marked states"
     "id-release|CONF_BROKEN_ID_RELEASE|4.4"
     "roll-release|CONF_BROKEN_ROLL_RELEASE|4.4||--only,notes"
     "wildcard|CONF_BROKEN_WILDCARD|4.5"

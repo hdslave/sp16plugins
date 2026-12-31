@@ -85,6 +85,7 @@ void PluginBase::setAllFromMain(const double* values)
     loadGeneration_.fetch_add(1, std::memory_order_release);
     for (uint32_t i = 0; i < def_.paramCount; ++i)
         values_[i].store(clamp(i, values[i]), std::memory_order_relaxed);
+    screenEdited_ = false; // the load replaced what the drags changed
     for (uint32_t i = 0; i < def_.paramCount; ++i)
         endScreenGesture(i);
     screenChanged();
@@ -96,6 +97,21 @@ void PluginBase::requestScreenFlush()
         hostParams_->request_flush(host_);
     else if (active_ && host_->request_process)
         host_->request_process(host_);
+}
+
+void PluginBase::stateChanged()
+{
+    if (hostState_ && hostState_->mark_dirty)
+        hostState_->mark_dirty(host_);
+}
+
+// One mark when the last open drag ends, not one for each value: a host may save soon after each mark.
+void PluginBase::markScreenEdits()
+{
+    if (! screenEdited_ || reservedSlots_ != 0)
+        return;
+    screenEdited_ = false;
+    stateChanged();
 }
 
 void PluginBase::editFromScreen(uint32_t index, double v, Gesture gesture)
@@ -126,7 +142,8 @@ void PluginBase::editFromScreen(uint32_t index, double v, Gesture gesture)
     queue_[w++ % kQueueSize] = {v, index, CLAP_EVENT_PARAM_VALUE, generation, revision};
     if (ends)
         queue_[w++ % kQueueSize] = {0.0, index, CLAP_EVENT_PARAM_GESTURE_END, generation, revision};
-    values_[index].store(v, std::memory_order_relaxed);
+    if (values_[index].exchange(v, std::memory_order_relaxed) != v)
+        screenEdited_ = true;
     queueWrite_.store(w, std::memory_order_release);
 
     // A flush alone does not wake a sleeping processor to apply this value to the sound (SPEC 11.6).
@@ -134,6 +151,7 @@ void PluginBase::editFromScreen(uint32_t index, double v, Gesture gesture)
         hostParams_->request_flush(host_);
     if (active_ && host_->request_process)
         host_->request_process(host_);
+    markScreenEdits();
 }
 
 void PluginBase::endScreenGesture(uint32_t index)
@@ -148,6 +166,7 @@ void PluginBase::endScreenGesture(uint32_t index)
     queue_[w % kQueueSize] = {0.0, index, CLAP_EVENT_PARAM_GESTURE_END, generation, 0};
     queueWrite_.store(w + 1, std::memory_order_release);
     requestScreenFlush();
+    markScreenEdits();
 }
 
 bool PluginBase::sendScreenEdits(const clap_input_events_t* in, const clap_output_events_t* out)
@@ -334,6 +353,7 @@ struct Glue
         // most; this one also works when any of these is missing (SPEC 14.2).
         const clap_host_t* h = s.host_;
         s.hostParams_ = static_cast<const clap_host_params_t*>(h->get_extension(h, CLAP_EXT_PARAMS));
+        s.hostState_ = static_cast<const clap_host_state_t*>(h->get_extension(h, CLAP_EXT_STATE));
         s.hostPresetLoad_ = static_cast<const clap_host_preset_load_t*>(h->get_extension(h, CLAP_EXT_PRESET_LOAD));
         if (! s.hostPresetLoad_)
             s.hostPresetLoad_ =

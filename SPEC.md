@@ -378,6 +378,11 @@ moves, instead of counting from the moment it started to play, so that it stays 
    thread of its own, never on an audio thread, and SHOULD read them no earlier than `activate`, so that a host can
    create an instance only to read or convert a state. When `activate` returns, the files of a state loaded before it
    SHOULD be ready or known to be missing, so that an offline render does not start without them.
+6. **Changes on the plug-in's screen.** When the player changes something on the plug-in's screen that `state.save`
+   writes, the plug-in SHOULD call `clap_host_state.mark_dirty` on the main thread: after a tap or a step of the
+   selector, once at the end of a drag, and when the screen closes during a drag. A parameter reported as in 6.7 makes
+   the state unsaved by itself, but no host can know of a pattern, a name or anything else that is not a parameter, and
+   may then never save it. An input that changed nothing, a value from the host and a load by the host need no call.
 
 ## 8. Presets
 

@@ -32,6 +32,10 @@
   time the screen opens or a tab is tapped (SPEC 6.2). Recording and playing motion, a gesture around every edit the
   player makes on the plug-in's screen, a tap included, and no echo of host values (6.7). Automation is temporary: the
   parameter's own value comes back and is the one saved (6.8). Continuous parameters move without clicks (6.9).
+- State: a plug-in tells the host about what the player changed on its screen with `clap_host_state.mark_dirty` (SPEC
+  7.6), since a host may otherwise never save a pattern or another value that is not a parameter. The template now does
+  it for every edit of its screen and has `stateChanged()` for the rest. Plug-ins made from an earlier template should
+  take it over. The checker tries 160 inputs on the page and warns when one changed the state unannounced.
 - Files: `Samples/` holds the player's audio files, a plug-in's file may be renamed once to match a new public name,
   installers may remove replaced files, and the release ZIP is named `<File>-<version>-SP-16.zip` (SPEC 1.5, 2.3 to 2.5,
   2.8, 2.9). States that name a file load without it (7.5).

@@ -121,6 +121,7 @@ class Instance
     void readNotePorts();
     // The plug-in's output events (SPEC 6.7): checked against its parameters and cleared. Main thread.
     void checkOutput(kit::OutEvents& events);
+    uint64_t valuesReported = 0; // the CLAP_EVENT_PARAM_VALUE among them so far
 
     // Parameters (main thread).
     struct Param
@@ -143,6 +144,7 @@ class Instance
     uint32_t tail = 0;          // clap.tail (0 without it); re-read after clap_host_tail.changed
     int restartsHonoured = 0;
     bool processing = false;    // between start_processing and stop_processing (set by the renderer)
+    int64_t steadyBase = 0;     // frames processed by earlier renders that left it active (SPEC 5: steady_time grows)
     Role role = Role::Other;
     bool liveInput = false; // SPEC 3.9, only the main input alongside instrument notes
     const sixteen_plugin_transpose_t* transpose = nullptr; // SPEC 4.10, only an instrument's, when it is valid
