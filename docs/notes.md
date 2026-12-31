@@ -145,6 +145,46 @@ void MyPlugin::startStep(const Step& step) // a step of the plug-in's own sequen
 Leave the extension out when a transposition means nothing to your plug-in. A drum plug-in can use it to tune the whole
 kit.
 
+## The host's steps on your page
+
+An instrument with a step page of its own can show the notes that the player has put on the step keys, and change them
+(SPEC 9.11). Return this for `SIXTEEN_EXT_STEPS`, and ask the host for its side in `init`:
+
+```cpp
+#include <sixteen/steps.h>
+
+steps = static_cast<const sixteen_host_steps_t*>(host->get_extension(host, SIXTEEN_EXT_STEPS_HOST));
+
+static void CLAP_ABI changed(const clap_plugin_t* p) // main thread: other steps, or another one plays
+{
+    static_cast<MyPlugin*>(p->plugin_data)->redraw();
+}
+static bool CLAP_ABI keeps(const clap_plugin_t*, int32_t played, int32_t held) // drums below key 36, a bass above
+{
+    return (played < 36) != (held < 36); // recording one leaves the other on the step
+}
+static const sixteen_plugin_steps_t stepsExtension = {sizeof(sixteen_plugin_steps_t), SIXTEEN_STEPS_VERSION, changed,
+                                                      keeps};
+```
+
+Show the sixteen steps from `info.first`, which are the ones on the step keys. Change a step the way the player changed
+it on your page, and write back everything else as you read it:
+
+```cpp
+void MyPlugin::raise(uint32_t step, int semitones, uint32_t edit) // one number for all of a drag, never 0
+{
+    sixteen_steps_info_t info = {sizeof info};
+    sixteen_step_t value;
+    if (! steps || ! steps->info(host, &info) || step >= info.length || ! steps->read(host, step, &value))
+        return; // no steps to show: play the notes as they come
+    for (uint32_t i = 0; i < value.count; ++i)
+        value.notes[i].key = std::clamp(value.notes[i].key + semitones, 0, 127);
+    steps->write(host, step, 1, &value, edit); // false when two notes have met on one key
+}
+```
+
+`first` can move on to the next bar while a finger is down. Keep the number of the step where the drag began.
+
 ## Every event at its own frame
 
 Each event has a `time`: the frame of the block it falls on. A block has 1 to 64 frames, and the host may split the

@@ -157,6 +157,7 @@ class Instance
     void configureTranspose();
     void configureTracks();
     void checkSampleMenu();
+    void checkSteps();
     Session& s_;
     std::unique_ptr<kit::Host> host_;
     const clap_plugin_t* p_ = nullptr;

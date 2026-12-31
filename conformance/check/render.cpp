@@ -4,6 +4,7 @@
 #include "check.h"
 #include <sixteen/audio-input.h>
 #include <sixteen/sample-menu.h>
+#include <sixteen/steps.h>
 
 #include <algorithm>
 #include <chrono>
@@ -231,6 +232,7 @@ std::unique_ptr<Instance> Instance::create(Session& s, const std::string& id, ki
     in->configureTranspose();
     in->configureTracks();
     in->checkSampleMenu();
+    in->checkSteps();
     return in;
 }
 
@@ -300,6 +302,39 @@ void Instance::checkSampleMenu()
     const auto* m = ext<sixteen_plugin_sample_menu_t>(SIXTEEN_EXT_SAMPLE_MENU);
     if (m && (m->struct_size < sizeof(*m) || m->version != SIXTEEN_SAMPLE_MENU_VERSION || ! m->load))
         s_.out.result(Status::Fail, "9.10", id, "invalid sample-menu extension size, version or load callback");
+}
+
+// SPEC 9.11. The checker's host has no steps, so changed() is never called.
+void Instance::checkSteps()
+{
+    const auto* m = ext<sixteen_plugin_steps_t>(SIXTEEN_EXT_STEPS);
+    if (! m)
+        return;
+    if (m->struct_size < sizeof(*m) || m->version != SIXTEEN_STEPS_VERSION || ! m->changed)
+    {
+        s_.out.result(Status::Fail, "9.11", id, "invalid steps extension size, version or changed callback");
+        return;
+    }
+    if (! m->keeps)
+        return;
+    // Any two keys can meet on a step. The keys and the parameters decide, so asking again gives the same answer.
+    bool first[128][128];
+    for (const bool again : {false, true})
+        for (int32_t played = 0; played < 128; ++played)
+            for (int32_t held = 0; held < 128; ++held)
+            {
+                bool& answer = first[played][held];
+                const bool now = m->keeps(p_, played, held);
+                if (! again)
+                    answer = now;
+                else if (now != answer)
+                {
+                    s_.out.result(Status::Fail, "9.11", id,
+                                  "keeps() changes its answer for key " + std::to_string(held) + " under key " +
+                                      std::to_string(played));
+                    return;
+                }
+            }
 }
 
 // SPEC 4.1: the first input note port with the CLAP dialect gets CLAP events, whatever it prefers; else the first port

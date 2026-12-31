@@ -18,6 +18,10 @@
 - Added optional `org.sixteen.sample-menu/1` (SPEC 9.10, `include/sixteen/sample-menu.h`): a plug-in that plays the
   player's files opens the host's own sample menu to choose them, instead of a file list of its own (2.8). A file kept
   outside the shared folder is stored by its absolute path (7.5). Plug-ins and hosts without it work as before.
+- Added optional `org.sixteen.steps/1` (SPEC 9.11, `include/sixteen/steps.h`): on its open page, a plug-in reads and writes
+  the notes of the host's own steps that play it, and it can say which notes of a step stay when the player records
+  another there. A host marks the notes a player sends now as live (4.12). Plug-ins and hosts without either work as
+  before. The checker tests the shape of the extension.
 - Notes: what keys mean for an instrument with its own sequencer, that what a key selects or shifts ends with its note,
   and that a recorded step replays the pitch that was heard while the track transpose stays the same (SPEC 4.3). A
   second note-on for a held key should strike again (4.4). Every note a host starts ends, and an off comes no later than

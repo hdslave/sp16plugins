@@ -49,6 +49,8 @@ bundled presets through the preset-discovery factory if it has any, and its own 
   [the example](docs/notes.md#track-transpose).
 - [include/sixteen/sample-menu.h](include/sixteen/sample-menu.h) opens the host's own sample menu for a plug-in that
   plays the player's files. See [the example](docs/state-and-presets.md#let-the-host-choose-the-file).
+- [include/sixteen/steps.h](include/sixteen/steps.h) lets a plug-in's page show and edit the steps of the host's own
+  sequencer that play it. See [the example](docs/notes.md#the-hosts-steps-on-your-page).
 - [include/sixteen/screen.h](include/sixteen/screen.h): `org.sixteen.screen/2`, the plug-in's own picture on the
   page body. Copied unchanged from freesp16's plug-in SDK (`sdk/sp16-clap`), MIT, its copyright notice in
   [licenses/MIT-freesp16-sdk.txt](licenses/MIT-freesp16-sdk.txt). The "v2 plan (§10.2)" its comment names is

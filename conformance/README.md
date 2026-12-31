@@ -340,15 +340,15 @@ each `set_transpose` comes before the first note of the new pitch and after the 
   that moves once per block, by a chord, and in a drum plug-in that is silent at key 60), one that changes the sound at
   0, one that bends or cuts the sounding note (bending is a warning), one that loses its off, one that ends up in the
   state (also in the drum plug-in, and in one that makes no sound). `transpose-noise` has no pitch to move and gets a
-  4.10 warning; `retrigger` ignores a second note-on for a held key (a 4.4 warning). Ten variants are not broken and
+  4.10 warning; `retrigger` ignores a second note-on for a held key (a 4.4 warning). Eleven variants are not broken and
   must pass: `transpose-range` (keeps a transposed pitch in its range), `transpose-block-gain` (a gain that moves once
   per block must not look like an effect of the transpose), `transpose-pads` (sixteen pads, found by their names or at
   key 36), `echo` (its own echo rings on after a choke, longer when louder), `allowed` (a note id that sets the phase, a
   MIDI-only note port with a minimal host, a MIDI note-off that ends one note, a state load finished on a worker thread,
   per-thread data with a destructor on the audio thread, which the checker's thread must run before it unloads the
-  library, row padding written: a 9.4 warning), `audio-input`, `track-input`, `transpose` and `sample-menu` (the optional
-  extensions of 3.9, 3.10, 4.10 and 9.10; `sample-menu-size`, `audio-input-size` and `track-input-size` offer a short
-  struct and fail, and `track-input-range` asks for a track the host does not have) and `host-paths` (a
+  library, row padding written: a 9.4 warning), `audio-input`, `track-input`, `transpose`, `sample-menu` and `steps` (the
+  optional extensions of 3.9, 3.10, 4.10, 9.10 and 9.11; `sample-menu-size`, `steps-size`, `audio-input-size` and
+  `track-input-size` offer a short struct and fail, `steps-keeps` changes its answer, and `track-input-range` asks for a track the host does not have) and `host-paths` (a
   restart while it plays, a tail that grows with `clap_host_tail.changed`, `request_process` from `on_main_thread`);
 - `check-template`: builds `template/` and checks `template-plugins.clap` with zero failures and zero warnings (adding
   `--unit` for the ARM build);

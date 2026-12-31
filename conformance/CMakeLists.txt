@@ -93,6 +93,9 @@ set(SP16PLUGINS_BROKEN_VARIANTS
     "retrigger|CONF_BROKEN_RETRIGGER||4.4|--only,notes"
     "sample-menu|CONF_GOOD_SAMPLE_MENU|||--only,basics"
     "sample-menu-size|CONF_BROKEN_SAMPLE_MENU|9.10||--only,basics"
+    "steps|CONF_GOOD_STEPS|||--only,basics"
+    "steps-size|CONF_BROKEN_STEPS|9.11||--only,basics"
+    "steps-keeps|CONF_BROKEN_STEPS_KEEPS|9.11||--only,basics"
     "host-paths|CONF_GOOD_HOST_PATHS|")
 foreach(variant IN LISTS SP16PLUGINS_BROKEN_VARIANTS)
   string(REPLACE "|" ";" fields "${variant}")

@@ -28,6 +28,7 @@
 #include <sixteen/audio-input.h>
 #include <sixteen/track-input.h>
 #include <sixteen/sample-menu.h>
+#include <sixteen/steps.h>
 #include <sixteen/transpose.h>
 
 #include <algorithm>
@@ -111,6 +112,10 @@
 #define CONF_GOOD_TRACK_INPUT 54         // asks for track 2
 #define CONF_BROKEN_TRACK_INPUT 55       // undersized extension
 #define CONF_BROKEN_TRACK_INPUT_RANGE 56 // asks for the track after the host's last
+
+#define CONF_GOOD_STEPS 57   // the instrument's page shows the host's steps (9.11)
+#define CONF_BROKEN_STEPS 58 // undersized extension
+#define CONF_BROKEN_STEPS_KEEPS 59 // keeps() goes by how often it was asked
 
 #ifndef CONF_BROKEN
 #define CONF_BROKEN CONF_BROKEN_NONE
@@ -2918,6 +2923,23 @@ const void* pluginExtension(const clap_plugin_t* p, const char* id)
             },
             nullptr};
         return &menu;
+    }
+    if (kind == Kind::Instrument && ! std::strcmp(id, SIXTEEN_EXT_STEPS) &&
+        (kBroken == CONF_GOOD_STEPS || kBroken == CONF_BROKEN_STEPS || kBroken == CONF_BROKEN_STEPS_KEEPS))
+    {
+        static const sixteen_plugin_steps_t steps = {
+            kBroken == CONF_BROKEN_STEPS ? 0u : uint32_t(sizeof(sixteen_plugin_steps_t)), SIXTEEN_STEPS_VERSION,
+            [](const clap_plugin_t* plugin) {
+                auto& instance = inst(plugin);
+                mainCall(instance, "steps.changed", "9.11");
+                rec.add(true, instance.desc->clap.id, "9.11", "steps-unasked", "changed without steps");
+            },
+            [](const clap_plugin_t* plugin, int32_t played, int32_t held) {
+                mainCall(inst(plugin), "steps.keeps", "9.11");
+                static unsigned asked = 0;
+                return kBroken == CONF_BROKEN_STEPS_KEEPS ? ++asked % 3 == 0 : (played < 36) != (held < 36);
+            }};
+        return &steps;
     }
     if (kTransposes && instrument && ! std::strcmp(id, SIXTEEN_EXT_TRANSPOSE))
         return &transposeExt;

@@ -258,6 +258,9 @@ How the hosts that exist today measure up is in [docs/hosts.md](docs/hosts.md).
     keys of the first sixteen names from pads 1 to 16 until the player chooses another scale or map, and SHOULD label
     the pads with the names. A name for every key (`key` -1) names no pad. A host that reads the names reads them on
     the main thread after `init`, and again after `clap_host_note_name.changed`.
+12. **Live notes.** A host SHOULD set `CLAP_EVENT_IS_LIVE` on the CLAP notes that a player sends now (pads, a keyboard, a
+    note repeat) and MUST NOT set it on the notes of its steps. A plug-in that rearranges the host's sequence can then
+    leave live notes as they are. A plug-in MUST play notes without the flag as before.
 
 ## 5. Transport
 
@@ -477,6 +480,27 @@ which hosts and released plug-ins already use (13.2).
       plug-in's page unless the player went elsewhere.
     - On a host without the menu the plug-in shows a list of its own (2.8) or says that the host cannot choose files.
       The rest of it works as usual (13.3).
+11. **The host's steps.** [`org.sixteen.steps/1`](include/sixteen/steps.h) lets a plug-in's page show and edit the notes
+    of the host's own sequencer that play it, so that the player has one sequence and not two. An instrument whose page
+    has steps SHOULD use it. Every call is on the main thread.
+    - The steps are those of the plug-in's track in the pattern the host shows. `info`, `read` and `write` of
+      `org.sixteen.steps-host/1` work while the plug-in's page is open and answer `false` otherwise, as they do for a
+      plug-in that no steps play, such as an effect.
+    - `read` gives a step as it sounds, without the track's transpose: the keys its note-ons have (4.3), with
+      velocities, starts and lengths, the step's chance and its repeats. A step that is muted or has no notes has none.
+    - `write` changes whole steps, all of them or none. The host keeps what else a step holds, such as parameter locks,
+      and what the plug-in wrote back unchanged stays exactly as it was. A step written without notes is cleared as the
+      player would clear it. The host MUST let the player undo it, and SHOULD join writes with the same number `edit`
+      that follow each other into one step to undo, so that a drag is one. It MUST refuse a step with a key twice, a key
+      outside 0 to 127, more than eight notes, or a value that is not finite.
+    - The host calls the plug-in's `changed` once after the page opened, then whenever `info` has news: another `serial`,
+      or another step that plays. A plug-in SHOULD ask then and not in every picture.
+    - A plug-in MUST change steps only when the player asks for it on its page.
+    - `keeps` is optional. When the player records a key onto a step that has notes from before, or puts one there with
+      the step key down, the host SHOULD ask it about each of those notes, also while the page is closed. A note it
+      keeps MUST stay as it was. Without the function the host does as with any other plug-in. An instrument that plays
+      several parts on one track, such as drums and a bass, SHOULD offer it, or recording one part erases the others.
+    - Where the host does not offer it, the plug-in shows a sequence of its own, or no steps (13.3).
 
 ## 10. Threads and lifecycle
 
@@ -560,8 +584,9 @@ of the block is at most 1e-6 in magnitude.
 
 1. A host MUST offer `clap.log` and `clap.params` (with `rescan` and `clear` doing what CLAP says). It SHOULD offer
    `clap.thread-check`, `clap.state` (`mark_dirty`), `clap.latency`, `clap.tail`, `clap.audio-ports`, `clap.note-ports`,
-   `clap.timer-support`, `clap.preset-load`, `clap.remote-controls`, `org.sixteen.screen-host/2` and, with a menu for
-   its own samples, `org.sixteen.sample-menu-host/1` (9.10). When a host offers `clap.thread-check`, `is_audio_thread()`
+   `clap.timer-support`, `clap.preset-load`, `clap.remote-controls`, `org.sixteen.screen-host/2`, with a menu for
+   its own samples `org.sixteen.sample-menu-host/1` (9.10), and with a sequencer of its own `org.sixteen.steps-host/1`
+   (9.11). When a host offers `clap.thread-check`, `is_audio_thread()`
    MUST return `true` on every real-time audio and DSP worker thread that may invoke the instance's audio-thread
    callbacks (10.2). A host that reads note names (4.11) SHOULD offer `clap.note-name` (`changed`).
 2. A plug-in MUST NOT require any host extension other than `clap.log` and `clap.params`; it checks each pointer
