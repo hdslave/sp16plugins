@@ -4,6 +4,7 @@
 #include "check.h"
 #include <sixteen/audio-input.h>
 #include <sixteen/sample-menu.h>
+#include <sixteen/steps.h>
 
 #include <algorithm>
 #include <chrono>
@@ -229,7 +230,9 @@ std::unique_ptr<Instance> Instance::create(Session& s, const std::string& id, ki
         in->role = Role::Effect;
     in->configureInput();
     in->configureTranspose();
+    in->configureTracks();
     in->checkSampleMenu();
+    in->checkSteps();
     return in;
 }
 
@@ -266,12 +269,72 @@ void Instance::configureTranspose()
         transpose = t;
 }
 
+void Instance::configureTracks()
+{
+    tracks_ = nullptr;
+    const auto* t = ext<sixteen_plugin_track_input_t>(SIXTEEN_EXT_TRACK_INPUT);
+    if (! t)
+        return;
+    if (t->struct_size < sizeof(*t) || t->version != SIXTEEN_TRACK_INPUT_VERSION || ! t->set_tracks || ! t->wanted)
+        s_.out.result(Status::Fail, "3.10", id, "invalid track-input extension size, version or callback");
+    else
+        tracks_ = t;
+}
+
+uint32_t Instance::wantedTrack(std::size_t port)
+{
+    if (! tracks_ || static_cast<int>(port) == mainIn || ports.in[port].channels < 1 || ports.in[port].channels > 2)
+        return 0;
+    const auto track = tracks_->wanted(p_, static_cast<uint32_t>(port));
+    if (track <= kTracks)
+        return track;
+    if (! badTrack_)
+    {
+        badTrack_ = track;
+        badTrackPort_ = static_cast<uint32_t>(port);
+    }
+    return 0;
+}
+
 // SPEC 9.10. The checker's host has no sample menu, so load() is never called.
 void Instance::checkSampleMenu()
 {
     const auto* m = ext<sixteen_plugin_sample_menu_t>(SIXTEEN_EXT_SAMPLE_MENU);
     if (m && (m->struct_size < sizeof(*m) || m->version != SIXTEEN_SAMPLE_MENU_VERSION || ! m->load))
         s_.out.result(Status::Fail, "9.10", id, "invalid sample-menu extension size, version or load callback");
+}
+
+// SPEC 9.11. The checker's host has no steps, so changed() is never called.
+void Instance::checkSteps()
+{
+    const auto* m = ext<sixteen_plugin_steps_t>(SIXTEEN_EXT_STEPS);
+    if (! m || ! s_.stepsChecked.insert(id).second)
+        return;
+    if (m->struct_size < sizeof(*m) || m->version != SIXTEEN_STEPS_VERSION || ! m->changed)
+    {
+        s_.out.result(Status::Fail, "9.11", id, "invalid steps extension size, version or changed callback");
+        return;
+    }
+    if (! m->keeps)
+        return;
+    // Any two keys can meet on a step. The keys and the parameters decide, so asking again gives the same answer.
+    bool first[128][128];
+    for (const bool again : {false, true})
+        for (int32_t played = 0; played < 128; ++played)
+            for (int32_t held = 0; held < 128; ++held)
+            {
+                bool& answer = first[played][held];
+                const bool now = m->keeps(p_, played, held);
+                if (! again)
+                    answer = now;
+                else if (now != answer)
+                {
+                    s_.out.result(Status::Fail, "9.11", id,
+                                  "keeps() changes its answer for key " + std::to_string(held) + " under key " +
+                                      std::to_string(played));
+                    return;
+                }
+            }
 }
 
 // SPEC 4.1: the first input note port with the CLAP dialect gets CLAP events, whatever it prefers; else the first port
@@ -375,6 +438,7 @@ void Instance::pump()
         readNotePorts();
         configureInput();
         configureTranspose();
+        configureTracks();
         readInfos();
         if (was)
             activate();
@@ -412,6 +476,7 @@ void Instance::checkOutput(kit::OutEvents& events)
         const auto& info = it->second;
         if (e.type == CLAP_EVENT_PARAM_VALUE)
         {
+            ++valuesReported;
             if (! std::isfinite(e.value) || e.value < info.min_value || e.value > info.max_value)
                 note(outFails_, fmt("an output PARAM_VALUE %g for parameter %u (%s) outside its range %g..%g", e.value,
                                     e.param, info.name, info.min_value, info.max_value));
@@ -439,6 +504,10 @@ Instance::~Instance()
         if (seen.insert(e).second)
             s_.out.result(Status::Fail, "10", id, "the plug-in broke a host thread rule: " + e);
     // SPEC 6.7: edits from the plug-in name its parameters, in range; CLAP pairs the gestures around them.
+    if (badTrack_)
+        s_.out.result(Status::Fail, "3.10", id,
+                      fmt("wanted returned track %u for input port %u; this host has %u tracks", badTrack_, badTrackPort_,
+                          kTracks));
     for (const auto& e : outFails_)
         s_.out.result(Status::Fail, "6.7", id, e);
     for (const auto& e : outWarns_)
@@ -451,6 +520,8 @@ bool Instance::activate()
 {
     if (active_)
         return true;
+    if (tracks_) // SPEC 3.10: before every activation
+        tracks_->set_tracks(p_, kTracks, kOwnTrack);
     if (! p_->activate(p_, kRate, 1, kMaxBlock))
     {
         s_.out.result(Status::Fail, "3.2", id, "activate(44100, 1, 64) returned false");
@@ -728,6 +799,7 @@ class Renderer
     {
         in_.checkOutput(out_);
         in_.pump();
+        in_.steadyBase = opt_.keepActive ? in_.steadyBase + static_cast<int64_t>(pos_) : 0;
         if (! opt_.keepActive)
             in_.deactivate();
     }
@@ -858,7 +930,10 @@ void Renderer::block(uint64_t until)
     bool inputSounds = false;
     for (std::size_t p = 0; p < in_.ports.in.size(); ++p)
     {
-        const bool signal = (in_.role == Role::Effect || in_.liveInput) && static_cast<int>(p) == in_.mainIn;
+        const auto track = in_.wantedTrack(p); // SPEC 3.10: asked while it sleeps too; its own track is silent
+        const bool heard = track != 0 && track != Instance::kOwnTrack;
+        const bool signal = heard || ((in_.role == Role::Effect || in_.liveInput) && static_cast<int>(p) == in_.mainIn);
+        const bool always = sc_.input.empty() && (in_.liveInput || (heard && in_.role == Role::Instrument));
         const uint32_t channels = in_.ports.in[p].channels;
         uint64_t mask = 0;
         for (uint32_t c = 0; c < channels; ++c)
@@ -869,7 +944,7 @@ void Renderer::block(uint64_t until)
             {
                 float v = 0;
                 const uint64_t f = pos_ + i;
-                if (signal && ((in_.liveInput && sc_.input.empty()) || inSpan(sc_.input, f)))
+                if (signal && (always ? ! heard || f >= kMaxBlock : inSpan(sc_.input, f))) // a track comes a block late
                     v = channels == 1 ? 0.5f * (testSignal(f, 0) + testSignal(f, 1)) // SPEC 3.5
                                       : testSignal(f, c);
                 d[i] = v;
@@ -940,7 +1015,7 @@ void Renderer::block(uint64_t until)
     for (std::size_t p = 0; p < buffers_.outputCount(); ++p)
         buffers_.outputs()[p].constant_mask = 0;
     clap_process_t pr{};
-    pr.steady_time = static_cast<int64_t>(pos_);
+    pr.steady_time = in_.steadyBase + static_cast<int64_t>(pos_);
     pr.frames_count = n;
     pr.transport = &tr;
     pr.audio_inputs = buffers_.inputs();

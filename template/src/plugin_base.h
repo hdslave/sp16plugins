@@ -92,8 +92,12 @@ class PluginBase
         End,
         Single // begin, value and end at once: a button press or a turn of the selector
     };
+    // The state is marked unsaved when the last finger's gesture ends, if a value changed.
     void editFromScreen(uint32_t index, double value, Gesture gesture);
     void endScreenGesture(uint32_t index); // close without changing the value, e.g. when the screen closes
+    // The screen changed something else that the state holds, such as a pattern [main]: the host saves the state only if
+    // it knows (SPEC 7.6). editFromScreen calls this for the parameters. A load by the host needs no call.
+    void stateChanged();
 
     // Ask the host to call the screen's render soon (any thread). Coalesced: one request until the next render.
     void screenChanged();
@@ -123,6 +127,7 @@ class PluginBase
 
     const clap_host_t* host_;
     const clap_host_params_t* hostParams_ = nullptr;
+    const clap_host_state_t* hostState_ = nullptr;
     const clap_host_preset_load_t* hostPresetLoad_ = nullptr;
     const sixteen_host_screen_t* hostScreen_ = nullptr;
     double sampleRate_ = 44100;
@@ -132,6 +137,7 @@ class PluginBase
     void syncParams();                                    // [audio] picks up values the main thread set
     bool sendScreenEdits(const clap_input_events_t* in, const clap_output_events_t* out);
     void requestScreenFlush(); // [main]
+    void markScreenEdits();    // [main]
     void setFromHost(uint32_t index, double value);
     double clamp(uint32_t index, double value) const;
     bool saveState(const clap_ostream_t* stream) const;
@@ -154,6 +160,7 @@ class PluginBase
     std::atomic<uint32_t> hostRevision_[kMaxParams]{};
     bool screenGestureOpen_[kMaxParams]{}; // [main] each open drag reserves two slots for its final value and END
     uint32_t reservedSlots_ = 0;         // [main]
+    bool screenEdited_ = false;          // [main] a value changed since the last stateChanged
     bool sentBegin_[kMaxParams]{};        // [consumer] gestures for which the host accepted BEGIN
 
     const PluginDef& def_;

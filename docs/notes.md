@@ -56,6 +56,38 @@ at a stored target pitch. Keep the routing decision out of saved state so two in
 preset while listening to different sources. Keep ordinary CLAP operation available to hosts that never
 call `set_source`.
 
+## The sound of other tracks
+
+A vocoder on one track can take its voice from another. Declare a second audio input beside the main one, without the
+main flag, and return the following extension for `SIXTEEN_EXT_TRACK_INPUT` (SPEC 3.10). `voiceTrack` is the player's
+choice: a parameter of the plug-in, from 0 (none) up, saved in its state.
+
+```cpp
+#include <sixteen/track-input.h>
+
+static void CLAP_ABI setTracks(const clap_plugin_t* p, uint32_t count, uint32_t own)
+{
+    auto& plugin = *static_cast<MyPlugin*>(p->plugin_data); // main thread, inactive; never saved
+    plugin.trackCount = count;
+    plugin.ownTrack = own;
+}
+
+static uint32_t CLAP_ABI wanted(const clap_plugin_t* p, uint32_t inputPort)
+{
+    const auto& plugin = *static_cast<const MyPlugin*>(p->plugin_data); // audio thread
+    return inputPort == kVoicePort && plugin.voiceTrack <= plugin.trackCount ? plugin.voiceTrack : 0;
+}
+
+static const sixteen_plugin_track_input_t trackInput = {
+    sizeof(sixteen_plugin_track_input_t), SIXTEEN_TRACK_INPUT_VERSION, setTracks, wanted
+};
+```
+
+Read the port in `process` like any other input. It is silent until the host has the track's sound, for the plug-in's
+own track and for a track that makes no sound, so never wait for it. The sound comes before the track's fader: the
+player turns the fader down to hear the track through the plug-in alone. Show `ownTrack` and tracks above `trackCount`
+as unavailable, and say so when `setTracks` was never called: that host offers no tracks.
+
 ## Track transpose
 
 A host's track transpose is part of the key of its steps: with the track at +2, a step at pitch 0 arrives as key 62.
@@ -112,6 +144,49 @@ void MyPlugin::startStep(const Step& step) // a step of the plug-in's own sequen
 
 Leave the extension out when a transposition means nothing to your plug-in. A drum plug-in can use it to tune the whole
 kit.
+
+## The host's steps on your page
+
+An instrument with a step page of its own can show the notes that the player has put on the step keys, and change them
+(SPEC 9.11). Return this for `SIXTEEN_EXT_STEPS`, and ask the host for its side in `init`:
+
+```cpp
+#include <sixteen/steps.h>
+
+steps = static_cast<const sixteen_host_steps_t*>(host->get_extension(host, SIXTEEN_EXT_STEPS_HOST));
+
+static void CLAP_ABI changed(const clap_plugin_t* p) // main thread: other steps, or another one plays
+{
+    static_cast<MyPlugin*>(p->plugin_data)->redraw();
+}
+static bool CLAP_ABI keeps(const clap_plugin_t*, int32_t played, int32_t held) // drums below key 36, a bass above
+{
+    return (played < 36) != (held < 36); // recording one leaves the other on the step
+}
+static const sixteen_plugin_steps_t stepsExtension = {sizeof(sixteen_plugin_steps_t), SIXTEEN_STEPS_VERSION, changed,
+                                                      keeps};
+```
+
+Show the sixteen steps from `info.first`, which are the ones on the step keys. Change a step the way the player changed
+it on your page, and write back everything else as you read it:
+
+```cpp
+void MyPlugin::raise(uint32_t step, int semitones, uint32_t edit) // one number for all of a drag, never 0
+{
+    sixteen_steps_info_t info = {sizeof info};
+    sixteen_step_t value;
+    if (! steps || ! steps->info(host, &info) || step >= info.length || ! steps->read(host, step, &value) ||
+        value.count == 0)
+        return; // no steps here, or no notes on this one
+    for (uint32_t i = 0; i < value.count; ++i)
+        value.notes[i].key = std::clamp(value.notes[i].key + semitones, 0, 127);
+    steps->write(host, step, 1, &value, edit); // false when two notes have met on one key
+}
+```
+
+`first` can move on to the next bar while a finger is down. Keep the number of the step where the drag began. The
+pattern can change under the finger, too: a host then answers `false` to the rest of the drag. Forget the drag, or let
+its last movements do nothing.
 
 ## Every event at its own frame
 

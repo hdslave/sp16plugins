@@ -16,11 +16,13 @@ SPEC 0.2 has gained rules about notes, pitch, parameters and files since most ho
 | 4.5, 4.7 | ends every note it started, also when the step, its length or its track's settings change while the note sounds; places an off no later than the next note's on where the two meet |
 | 4.10 | may support `org.sixteen.transpose/1`. For a plug-in that offers it, the host leaves its track transpose out of every key, live keys included, and stores a recorded key as it sent it. It passes the value with `set_transpose`, on the audio thread while the plug-in is active, and splits its block where the transpose changes. Without support nothing changes: the transpose stays part of the key of its steps |
 | 4.11 | reads `clap.note-name` and puts the first sixteen names on its pads, instead of knowing drum plug-ins by their ids |
+| 4.12 | marks the CLAP notes of pads, keyboards and note repeats as live, and not those of its steps |
 | 6.2 | puts the page of `suggest_page` on its encoders each time, also when the plug-in names the page it suggested last |
 | 6.7 | records the values a plug-in reports, except `CLAP_EVENT_DONT_RECORD`, if it records motion; takes a value inside a gesture, a tap's included, as the player's edit, and may ignore one outside a gesture for a parameter it is automating; keeps its automation, locks and modulation off a parameter between the plug-in's `BEGIN` and `END`, and ends such a gesture itself when it closes the plug-in's screen |
 | 6.8 | sends the parameter's own value when automation or a lock ends, and saves that value and not the automated one |
 | 7.5 | saves and restores a state whose files are missing like any other |
 | 9.10 | opens its own sample menu when a plug-in asks through `org.sixteen.sample-menu-host/1`, lets the player load only the types the plug-in named, and hands each loaded file to the plug-in and to nothing else |
+| 9.11 | gives the open page of an instrument the steps of the pattern on screen through `org.sixteen.steps-host/1`, keeps the locks of the steps it writes, and lets the player undo each edit. Before a recorded key replaces the notes of a step, the host asks the plug-in which of them stay |
 | 11.5 | wakes a sleeping plug-in for a value sent by automation or a step lock, as for an edit |
 | 12.3 to 12.5 | mutes a track at its output, before the sends, keeps the plug-in running, and tells it nothing. A host may offer a mute of the steps alone: it should show the instrument a stopped transport, without a wildcard release, so held notes go on |
 
@@ -30,8 +32,8 @@ the host stops using an instance, and calls on the wrong thread, and in its `tra
 [rolls](../conformance/README.md#testing-a-host-that-generates-rolls) and [a step that is switched off while it
 plays](../conformance/README.md#testing-that-a-hosts-steps-end). Only the host's own tests can show the rest: where the
 off of one note meets the next note, automation during a plug-in's gesture, the parameter's own value after automation,
-what the host records, saves, puts on its pads or on its encoders, what its sample menu does with a file, and what a
-mute silences.
+what the host records, saves, puts on its pads or on its encoders, what its sample menu does with a file, which notes it
+marks as live (4.12), what it does with the steps a plug-in reads and writes (9.11), and what a mute silences.
 
 ## DriftOS
 
@@ -122,8 +124,8 @@ yet. The host's Mac tests drive the conformance plug-in through its real plug-in
 back zero violations. Its Linux 6.12 hard-float build refuses softfp plug-ins and says why.
 
 The check predates later SPEC 0.2 changes, so it does not cover parameter cookies (6.1), non-finite and
-`CLAP_EVENT_DONT_RECORD` values (6.7), live audio input (3.9) or multiple audio threads (10.2). The conformance
-plug-in has since gained a cookie check as well.
+`CLAP_EVENT_DONT_RECORD` values (6.7), live audio input (3.9), track inputs (3.10) or multiple audio threads (10.2).
+The conformance plug-in has since gained a cookie check as well.
 
 ## Other hosts awaiting a conformance review
 

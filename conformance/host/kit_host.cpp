@@ -234,6 +234,7 @@ const clap_host_thread_check_t hostThreadCheck = {isMain, isAudio};
 void stateDirty(const clap_host_t* h)
 {
     self(h).mainOnly("clap_host_state.mark_dirty");
+    ++self(h).stateMarks;
 }
 const clap_host_state_t hostState = {stateDirty};
 

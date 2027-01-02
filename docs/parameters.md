@@ -157,6 +157,10 @@ if (active_ && host_->request_process)
     host_->request_process(host_); // any thread (CLAP)
 ```
 
+When the gesture ends and a value changed, `editFromScreen` also marks the state unsaved, once for the whole drag
+(SPEC 7.6). For what your page changes without `editFromScreen`, call `stateChanged()` yourself
+([State and presets](state-and-presets.md#tell-the-host-what-your-page-changed)).
+
 The queue drains in `process` or `flush`. Its fixed size lets the screen decline edits when it fills, and it
 reserves room to finish every admitted drag. If `try_push` returns false, the plug-in resumes at that event
 on a later call. After a refusal in `flush`, the template asks for a main-thread callback to request another

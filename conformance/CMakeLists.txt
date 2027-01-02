@@ -48,6 +48,11 @@ set(SP16PLUGINS_BROKEN_VARIANTS
     "dirty-outside|CONF_BROKEN_DIRTY_OUTSIDE|9.1||--only,screen"
     "dirty-full|CONF_BROKEN_DIRTY_FULL|9.1||--only,screen"
     "flush-out|CONF_BROKEN_FLUSH_OUT|6.7|6.7|--only,screen"
+    "page-state|CONF_BROKEN_PAGE_STATE||7.6|--only,screen|reported no parameter"
+    "page-silent|CONF_BROKEN_PAGE_SILENT||7.6|--only,screen|saves only marked states"
+    "page-close|CONF_BROKEN_PAGE_CLOSE||7.6|--only,screen|first: a drag at [0-9,]+[)]"
+    "page-save|CONF_BROKEN_PAGE_SAVE|7.1|7.6|--only,screen"
+    "page-runs|CONF_GOOD_PAGE_RUNS|||--only,screen|[SN] +7[.]6"
     "id-release|CONF_BROKEN_ID_RELEASE|4.4"
     "roll-release|CONF_BROKEN_ROLL_RELEASE|4.4||--only,notes"
     "wildcard|CONF_BROKEN_WILDCARD|4.5"
@@ -70,6 +75,9 @@ set(SP16PLUGINS_BROKEN_VARIANTS
     "allowed|CONF_GOOD_ALLOWED||9.4"
     "audio-input|CONF_GOOD_AUDIO_INPUT|"
     "audio-input-size|CONF_BROKEN_AUDIO_INPUT|3.9||--only,basics"
+    "track-input|CONF_GOOD_TRACK_INPUT||||the test scenario is silent"
+    "track-input-size|CONF_BROKEN_TRACK_INPUT|3.10||--only,basics"
+    "track-input-range|CONF_BROKEN_TRACK_INPUT_RANGE|3.10||--only,basics"
     "transpose|CONF_GOOD_TRANSPOSE|"
     "transpose-size|CONF_BROKEN_TRANSPOSE|4.10||--only,basics"
     "transpose-ignored|CONF_BROKEN_TRANSPOSE_IGNORED|4.10||--only,notes"
@@ -90,6 +98,9 @@ set(SP16PLUGINS_BROKEN_VARIANTS
     "retrigger|CONF_BROKEN_RETRIGGER||4.4|--only,notes"
     "sample-menu|CONF_GOOD_SAMPLE_MENU|||--only,basics"
     "sample-menu-size|CONF_BROKEN_SAMPLE_MENU|9.10||--only,basics"
+    "steps|CONF_GOOD_STEPS|||--only,basics"
+    "steps-size|CONF_BROKEN_STEPS|9.11||--only,basics"
+    "steps-keeps|CONF_BROKEN_STEPS_KEEPS|9.11||--only,basics"
     "host-paths|CONF_GOOD_HOST_PATHS|")
 foreach(variant IN LISTS SP16PLUGINS_BROKEN_VARIANTS)
   string(REPLACE "|" ";" fields "${variant}")
@@ -203,6 +214,10 @@ set(SP16PLUGINS_BAD_HOST_MODES good init-twice deinit-live no-deinit process-mai
     no-host-extensions)
 foreach(mode IN LISTS SP16PLUGINS_BAD_HOST_MODES)
   add_test(NAME bad-host-${mode} COMMAND sp16plugins-bad-host $<TARGET_FILE:sp16plugins_conformance> ${mode})
+endforeach()
+# org.sixteen.track-input/1 (SPEC 3.10) is optional: only its variant offers it.
+foreach(mode tracks-good tracks-not-told tracks-active tracks-main-input tracks-wanted-main)
+  add_test(NAME bad-host-${mode} COMMAND sp16plugins-bad-host $<TARGET_FILE:sp16plugins_conformance_broken_track_input> ${mode})
 endforeach()
 # org.sixteen.transpose/1 (SPEC 4.10) is optional: only its variant offers it.
 foreach(mode transpose-good transpose-main-active transpose-not-sent transpose-one-thread transpose-one-thread-no-check
