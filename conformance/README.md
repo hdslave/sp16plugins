@@ -15,6 +15,13 @@ input alongside note events in the block, note and sleep checks. Unconnected inp
 The `audio-input` fixture gates a stereo source with notes. The `audio-input-size` variant checks rejection
 of a short extension struct.
 
+Plug-ins can listen to other tracks under [SPEC 3.10](../SPEC.md#3-audio). The checker validates
+`org.sixteen.track-input/1`, says that it has 16 tracks and that the instance is on track 1 before every activation,
+asks before each block which track each auxiliary input wants, and supplies a signal there from the second block on,
+or silence for no track and for the instance's own. A number above 16 fails. The `track-input` fixture gates track 2
+with notes and reports a host that asks for the main input or that calls out of turn. The `track-input-size` and
+`track-input-range` variants offer a short struct and ask for track 17.
+
 | Folder | What it is |
 |---|---|
 | `include/sp16plugins/conformance.h` | The conformance plug-in's report: one test-only C function and its structs |
@@ -111,13 +118,13 @@ the plug-in's own threads.
 | Group | SPEC | What it does |
 |---|---|---|
 | (library) | 1.1, 1.5 | `clap_entry` and every descriptor built for CLAP 1.2, a factory with plug-ins, unique reverse-domain ids |
-| `basics` | 3.2 to 3.7, 3.9, 4.1, 6.1, 6.2, 11.3, 14.2, 14.3 | `clap.audio-ports` (3.3, a MUST; a legacy stereo fallback is used without it), the main ports (IS_MAIN, else port 0) with 1 or 2 channels (3.4, 3.5); the note port the notes go to (4.1: the first with the CLAP dialect, else the first with MIDI, else CLAP on port 0 without `clap.note-ports`); every parameter's info and value; the remote-controls pages name existing parameters (or the 6.2 fallback pager over the automatable, visible, writable parameters); `activate(44100, 1, 64)`, the latency (3.6) and the tail (11.3); six instances at once (3.7: one playing, one state-only, one destroyed without ever being activated, one made again from state), and two processed block by block in turn on the audio thread, each sounding as one does alone; with a host that offers only `clap.log` and `clap.params` (14.2) the same output (or, when the plug-in then offers other ports or another note dialect, only that it renders), and its screen, a state round trip and a preset load working as with a full host; the same output with other host name, vendor, url and version strings (14.3) |
+| `basics` | 3.2 to 3.7, 3.9, 3.10, 4.1, 6.1, 6.2, 11.3, 14.2, 14.3 | `clap.audio-ports` (3.3, a MUST; a legacy stereo fallback is used without it), the main ports (IS_MAIN, else port 0) with 1 or 2 channels (3.4, 3.5); the note port the notes go to (4.1: the first with the CLAP dialect, else the first with MIDI, else CLAP on port 0 without `clap.note-ports`); every parameter's info and value; the remote-controls pages name existing parameters (or the 6.2 fallback pager over the automatable, visible, writable parameters); `activate(44100, 1, 64)`, the latency (3.6) and the tail (11.3); six instances at once (3.7: one playing, one state-only, one destroyed without ever being activated, one made again from state), and two processed block by block in turn on the audio thread, each sounding as one does alone; with a host that offers only `clap.log` and `clap.params` (14.2) the same output (or, when the plug-in then offers other ports or another note dialect, only that it renders), and its screen, a state round trip and a preset load working as with a full host; the same output with other host name, vendor, url and version strings (14.3) |
 | `blocks` | 3.2 | The same notes (including an off and retrigger at the same frame), input and a host edit inside a block, with 1-frame, 37-frame, random 1..64-frame and 1, 2, ... 64-frame blocks against 64-frame blocks. A difference above 1e-2 fails, a smaller one is a warning; an error or a crash with small blocks fails |
 | `notes` | 4.3, 4.4, 4.5, 4.10 | With the transport stopped (so a plug-in's own sequencer stays silent): a note's off ends it; an off with -1 releases by key in about the time an off with the note's id takes; two notes of one key, released by id (the other keeps sounding) and without ids (in CLAP the first -1 off releases both; in MIDI both end after the second note-off, SPEC 4.4); a two-key roll with rate changes and staggered releases (below); all-notes-off (`NOTE_OFF` all -1, or CC 123) ends every note like an off for each; the wildcard choke (`NOTE_CHOKE` all -1, or CC 120) and a choke by id stop the voices at once (below); keys 0 and 127 at full velocity (a warning when they make no sound where key 60 does), and in CLAP a note of velocity 0; where key 60 itself is silent, another key takes its place in all of these (below); a second note-on for a held key strikes again (a 4.4 warning when it changes nothing, below); for an instrument that offers `org.sixteen.transpose/1`, what the host's track transpose changes and what it leaves alone (below) |
 | `transport` | 5 | The output does not change when the seconds timeline and the loop fields hold values while their flags are clear; and whether the output follows the tempo with default parameters (or, if not, with a bundled preset) (a note) |
 | `state` | 6.1, 6.6, 7.1, 7.2 | Every writable parameter edited by `params.flush` before activation; a parameter whose value springs back to its default is a 6.6 warning (a momentary trigger), one that otherwise does not show the edit a 6.1 warning; then `state.save`, `state.load` into a fresh instance and the same output (also when the stream reads 3 bytes at a time and writes 5); without `clap.state`, the `params-v1:` text written with 17 significant digits, read back and applied to a fresh instance, the same output, and the same text again after the round trip. When the edits do not change the output at all, a round trip is not judged (SKIP) |
 | `presets` | 7.1, 8.1 | The preset-discovery factory's providers, their PLUGIN locations (with a null location string), the presets that name the plug-in (and in a file with a single plug-in those that name none), each loaded through `clap.preset-load` (a load that reports an error through `clap_host_preset_load.on_error` fails, even when it returns true); the state of a loaded preset round-trips |
-| `screen` | 6.3, 6.7, 9.1, 9.2, 9.3, 9.4, 9.6 | Version 2 as a host that has it: the clamped preferred canvas, a full render with one rectangle covering the canvas and every pixel painted, renders only when asked, dirty rectangles inside the canvas and no pixel changed outside them, nothing written past the last row (row padding up to the stride is a 9.4 warning), touch and selector, close and reopen; the plug-in's requests answered between inputs. Version 1 on a second instance, as a host that has only version 1 (no `org.sixteen.screen-host/2`): a forced render paints the whole 780 x 285 canvas, `false` only when unchanged, the `knobs()` bank names existing parameters and a terminated tab name |
+| `screen` | 6.3, 6.7, 7.6, 9.1, 9.2, 9.3, 9.4, 9.6 | Version 2 as a host that has it: the clamped preferred canvas, a full render with one rectangle covering the canvas and every pixel painted, renders only when asked, dirty rectangles inside the canvas and no pixel changed outside them, nothing written past the last row (row padding up to the stride is a 9.4 warning), touch and selector, close and reopen; the plug-in's requests answered between inputs. Version 1 on a second instance, as a host that has only version 1 (no `org.sixteen.screen-host/2`): a forced render paints the whole 780 x 285 canvas, `false` only when unchanged, the `knobs()` bank names existing parameters and a terminated tab name. Then, on version 2 or else version 1, 160 taps, drags and selector steps spread over the page, the same in every run: one that changed what `state.save` writes without a call of `clap_host_state.mark_dirty` is a 7.6 warning, which also counts those that reported no parameter. Ten of the drags end with the page closing under the finger. A `state.save` that fails there is a 7.1 failure. Not judged for a plug-in whose state changes by itself, also when an input set that going |
 | `sleep` | 11.4, 11.6 | The same scenario processed on every block, and with sleep as SPEC 11 allows it (11.1 SLEEP: until a wake; 11.2 CONTINUE_IF_NOT_QUIET: after one quiet block; 11.3 TAIL: after `clap.tail` frames of quiet, never for an infinite tail; 11.4 CONTINUE: after 3450 blocks of 64 frames of quiet; quiet means an output peak of at most 1e-6, no note held and input samples of at most 1e-6), waking (11.5) for notes, an edit, the transport starting, input, and `request_process`. Where it slept, processing on must stay quiet (11.6; 11.4 for CONTINUE): above 1e-4 it fails, above 1e-6 it is a warning. After the wakes the output must be the same (11.6): above 1e-2 it fails, above 1e-4 it is a warning |
 
 In every group, the plug-in's own output events (SPEC 6.7, from `process` or `flush`) must name its parameters and
@@ -189,14 +196,18 @@ again after a restart (3.6: only the latency read is checked), or that it keeps 
 it changed), and the plug-in's own sequence under a transpose, since `notes` runs with the transport stopped (4.10);
 whether the note names and their keys are the right ones (4.11: `notes` only plays them where key 60 is silent); the
 order of a page's slots and when `suggest_page` is called (6.2); whether a tap or a step of the selector is reported in
-a gesture (6.7); clicks from a jumping value (6.9); a state that names a missing file (7.5); the tolerance of a tap
-(9.9); what a plug-in does with a file from the host's sample menu (9.10: only the extension's struct is checked, in
-`basics`); and cost (10.8). For a host, the conformance plug-in cannot see whether a transpose is left in the keys, live
-ones included, or missing from a recorded step (4.3, 4.10); whether the block was split where the transpose changed
-(4.10); an off that comes later than the on of the note it meets (4.7); whether the encoders follow `suggest_page`
-(6.2); automation that goes on during a plug-in's gesture, or what the host records (6.7); whether the parameter's own
-value comes back after automation, or what is saved (6.8); what its sample menu offers and loads (9.10); or what a mute
-silences (12.3).
+a gesture (6.7); an edit on a page that none of the 160 inputs reached, one made while the plug-in plays, and a
+`mark_dirty` for nothing or for each step of a drag (7.6); clicks from a jumping value (6.9); a state that names a
+missing file (7.5); the tolerance of a tap (9.9); what a plug-in does with a file from the host's sample menu (9.10:
+only the extension's struct is checked, in `basics`); what a plug-in's page does with the host's steps (9.11: only the
+struct, and that `keeps` answers the same twice, once for each plug-in); and cost (10.8). For a host, the conformance
+plug-in cannot see whether a transpose is left in the keys, live ones included, or missing from a recorded step (4.3,
+4.10); whether the block was split where the transpose changed (4.10); an off that comes later than the on of the note
+it meets (4.7); which notes are marked as live (4.12); whether the encoders follow `suggest_page` (6.2); automation that
+goes on during a plug-in's gesture, or what the host records (6.7); whether it saves a state after `mark_dirty` or after
+a reported parameter alone, which its `page-state` build shows (6.7, 7.6); whether the parameter's own value comes back
+after automation, or what is saved (6.8); what its sample menu offers and loads (9.10); how it reads, writes and undoes
+its steps for a page, and whether it asks `keeps` (9.11); or what a mute silences (12.3).
 
 The checker's unit build under qemu, as a plug-in's CI runs it, is in
 [testing-and-release.md](../docs/testing-and-release.md#the-unit-build-under-qemu).
@@ -207,7 +218,7 @@ The checker's unit build under qemu, as a plug-in's CI runs it, is in
 
 | Id | What it has |
 |---|---|
-| `org.sp16plugins.conformance.instrument` | `clap.state`, `clap.params` (9, one of them `CLAP_PARAM_IS_MODULATABLE`), `clap.remote-controls` (2 pages), a note port that supports CLAP and MIDI and prefers MIDI (a host still sends CLAP events), a stereo output, a stereo side input (SPEC 3.4: fed silence with `constant_mask` set), bundled presets through the preset-discovery factory (PLUGIN location; two name it, one names none, which a host must not list in this file of several plug-ins, one names a plug-in the file does not have), `clap.preset-load`, `org.sixteen.screen/2` (prefers a 640 x 240 canvas; a touch on its lower left sets Depth from the plug-in's side and calls `request_flush`: SPEC 6.7) and `/1` with a `knobs()` bank |
+| `org.sp16plugins.conformance.instrument` | `clap.state`, `clap.params` (9, one of them `CLAP_PARAM_IS_MODULATABLE`), `clap.remote-controls` (2 pages), a note port that supports CLAP and MIDI and prefers MIDI (a host still sends CLAP events), a stereo output, a stereo side input (SPEC 3.4: fed silence with `constant_mask` set), bundled presets through the preset-discovery factory (PLUGIN location; two name it, one names none, which a host must not list in this file of several plug-ins, one names a plug-in the file does not have), `clap.preset-load`, `org.sixteen.screen/2` (prefers a 640 x 240 canvas; a touch on its lower left sets Depth from the plug-in's side, and calls `mark_dirty` and `request_flush`: SPEC 6.7, 7.6) and `/1` with a `knobs()` bank |
 | `org.sp16plugins.conformance.params-only` | `clap.params` without `clap.state` (SPEC 7.2), one read-only parameter, a MIDI-only note port, a mono output, `org.sixteen.screen/1` only with a `knobs()` bank, no remote controls; returns CONTINUE |
 | `org.sp16plugins.conformance.stereo-fx` | A stereo effect with `clap.state` and a BYPASS parameter; returns CONTINUE_IF_NOT_QUIET |
 | `org.sp16plugins.conformance.mono-fx` | A mono effect, a delay with `clap.latency` and `clap.tail` of 37 frames, or 74 after its Delay parameter is set (a change while active calls `request_restart`); returns TAIL |
@@ -321,34 +332,39 @@ each `set_transpose` comes before the first note of the new pitch and after the 
   sections it breaks, some with only the group concerned (`--only`): block size (3.2), state (7.1), state of a plug-in
   that is random per instance (7.1), edits by flush ignored (no round trip judged), a dirty rectangle that misses
   painted rows, one past the canvas and a full render's rectangle short of it (9.1), edits from the plug-in with an
-  unknown id and an unpaired gesture (6.7), release by id and a retrigger that cancels the previous voice's release
-  (4.4), all-notes-off (4.5), offs ignored (4.4, 4.5, with a 4.3 warning for silent keys 0 and 127), choke ignored and
-  choke handled like a release (4.4, 4.5), transport flags (5), sleep with a note still sounding and a tremolo that a
-  sleep shifts (11.6), remote controls (6.2), `get_value` against `params-v1:` (7.2), presets that fail or report an
-  error (8.1), the `knobs()` bank (6.3), version 1 painting (9.2), two instances sharing a filter (3.7), a host
-  extension used without a null check (14.2), a plug-in that exits, aborts in `deinit` and hangs (8.1, 9.1, 10.1); and,
-  for the unit only, one exported symbol too many (1.2), code built for VFPv4 (1.3), code built for ARMv7VE integer
-  divide (1.3, `--elf-only`), and no `clap_entry` with a symbol without a version (1.2, 1.3, `--elf-only`). Of the
-  `transpose-*` variants, twelve break one rule of 4.10 each: a short struct, a value that is ignored (also with a gain
-  that moves once per block, by a chord, and in a drum plug-in that is silent at key 60), one that changes the sound at
-  0, one that bends or cuts the sounding note (bending is a warning), one that loses its off, one that ends up in the
-  state (also in the drum plug-in, and in one that makes no sound). `transpose-noise` has no pitch to move and gets a
-  4.10 warning; `retrigger` ignores a second note-on for a held key (a 4.4 warning). Nine variants are not broken and
-  must pass: `transpose-range` (keeps a transposed pitch in its range), `transpose-block-gain` (a gain that moves once
-  per block must not look like an effect of the transpose), `transpose-pads` (sixteen pads, found by their names or at
-  key 36), `echo` (its own echo rings on after a choke, longer when louder), `allowed` (a note id that sets the phase, a
-  MIDI-only note port with a minimal host, a MIDI note-off that ends one note, a state load finished on a worker thread,
-  per-thread data with a destructor on the audio thread, which the checker's thread must run before it unloads the
-  library, row padding written: a 9.4 warning), `audio-input`, `transpose` and `sample-menu` (the optional extensions of
-  3.9, 4.10 and 9.10; `sample-menu-size` and `audio-input-size` offer a short struct and fail) and `host-paths` (a
-  restart while it plays, a tail that grows with `clap_host_tail.changed`, `request_process` from `on_main_thread`);
+  unknown id and an unpaired gesture (6.7), edits on its page that it does not mark with `mark_dirty`, reported or not,
+  or only when the page closes during a drag (7.6, warnings), a state that can no longer be saved then (7.1), release by
+  id and a retrigger that cancels the previous voice's release (4.4), all-notes-off (4.5), offs ignored (4.4, 4.5, with
+  a 4.3 warning for silent keys 0 and 127), choke ignored and choke handled like a release (4.4, 4.5), transport flags
+  (5), sleep with a note still sounding and a tremolo that a sleep shifts (11.6), remote controls (6.2), `get_value`
+  against `params-v1:` (7.2), presets that fail or report an error (8.1), the `knobs()` bank (6.3), version 1 painting
+  (9.2), two instances sharing a filter (3.7), a host extension used without a null check (14.2), a plug-in that exits,
+  aborts in `deinit` and hangs (8.1, 9.1, 10.1); and, for the unit only, one exported symbol too many (1.2), code built
+  for VFPv4 (1.3), code built for ARMv7VE integer divide (1.3, `--elf-only`), and no `clap_entry` with a symbol without
+  a version (1.2, 1.3, `--elf-only`). Of the `transpose-*` variants, twelve break one rule of 4.10 each: a short struct,
+  a value that is ignored (also with a gain that moves once per block, by a chord, and in a drum plug-in that is silent
+  at key 60), one that changes the sound at 0, one that bends or cuts the sounding note (bending is a warning), one that
+  loses its off, one that ends up in the state (also in the drum plug-in, and in one that makes no sound).
+  `transpose-noise` has no pitch to move and gets a 4.10 warning; `retrigger` ignores a second note-on for a held key (a
+  4.4 warning). Twelve variants are not broken and must pass: `transpose-range` (keeps a transposed pitch in its range),
+  `transpose-block-gain` (a gain that moves once per block must not look like an effect of the transpose),
+  `transpose-pads` (sixteen pads, found by their names or at key 36), `echo` (its own echo rings on after a choke,
+  longer when louder), `allowed` (a note id that sets the phase, a MIDI-only note port with a minimal host, a MIDI
+  note-off that ends one note, a state load finished on a worker thread, per-thread data with a destructor on the audio
+  thread, which the checker's thread must run before it unloads the library, row padding written: a 9.4 warning),
+  `audio-input`, `track-input`, `transpose`, `sample-menu` and `steps` (the optional extensions of 3.9, 3.10, 4.10, 9.10
+  and 9.11; `sample-menu-size`, `steps-size`, `audio-input-size` and `track-input-size` offer a short struct and fail,
+  `steps-keeps` changes its answer, and `track-input-range` asks for a track the host does not have), `page-runs` (a tap
+  that sets something going which keeps changing the state) and `host-paths` (a restart while it plays, a tail that
+  grows with `clap_host_tail.changed`, `request_process` from `on_main_thread`);
 - `check-template`: builds `template/` and checks `template-plugins.clap` with zero failures and zero warnings (adding
   `--unit` for the ARM build);
 - `check-plugin-option`, `check-zip-option`, `check-elf-only`: the options of the same names;
 - `bad-host-*`: `sp16plugins-bad-host` breaks one rule per mode, and the plug-in's report must show it (`good`,
   `reset-after-stop` and `off-key-wildcard` break none and must show none; `process-main` and `transport-no-header`
   must show a warning). The `transpose-*` modes do the same with the `transpose` variant and SPEC 4.10;
-  `transpose-good` and the two `transpose-one-thread` modes break nothing. The good session also sends an edit inside
+  `transpose-good` and the two `transpose-one-thread` modes break nothing. The `tracks-*` modes do it with the
+  `track-input` variant and SPEC 3.10; `tracks-good` breaks nothing. The good session also sends an edit inside
   a block and a `PARAM_MOD` to the modulatable parameter, which 6.1 allows. `sp16plugins-bad-host <clap> --list` lists
   the modes.
 

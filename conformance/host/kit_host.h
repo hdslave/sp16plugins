@@ -97,6 +97,7 @@ class Host
     std::atomic<int> restartRequests{0}, redrawRequests{0}, tailChanges{0};
     std::atomic<int> paramRescans{0}, noteRescans{0}; // clap_host_params.rescan, clap_host_note_ports.rescan
     std::atomic<int> presetErrors{0};                 // clap_host_preset_load.on_error (SPEC 8.1)
+    std::atomic<int> stateMarks{0};                   // clap_host_state.mark_dirty (SPEC 7.6)
     bool printLog = false;
 
     std::vector<std::string> takeThreadErrors();

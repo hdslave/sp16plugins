@@ -29,6 +29,11 @@
 - Added optional `org.sixteen.sample-menu/1` (SPEC 9.10, `include/sixteen/sample-menu.h`): a plug-in that plays the
   player's files opens the host's own sample menu to choose them, instead of a file list of its own (2.8). A file kept
   outside the shared folder is stored by its absolute path (7.5). Plug-ins and hosts without it work as before.
+- Added optional `org.sixteen.steps/1` (SPEC 9.11, `include/sixteen/steps.h`): on its open page, a plug-in reads and writes
+  the notes of the host's own steps that play it, and it can say which notes of a step stay when the player records
+  another there. A host marks the notes a player sends now as live (4.12). Plug-ins and hosts without either work as
+  before. The checker tests the shape of the extension and that `keeps` gives the same
+  answer twice.
 - Notes: what keys mean for an instrument with its own sequencer, that what a key selects or shifts ends with its note,
   and that a recorded step replays the pitch that was heard while the track transpose stays the same (SPEC 4.3). A
   second note-on for a held key should strike again (4.4). Every note a host starts ends, and an off comes no later than
@@ -38,6 +43,10 @@
   time the screen opens or a tab is tapped (SPEC 6.2). Recording and playing motion, a gesture around every edit the
   player makes on the plug-in's screen, a tap included, and no echo of host values (6.7). Automation is temporary: the
   parameter's own value comes back and is the one saved (6.8). Continuous parameters move without clicks (6.9).
+- State: a plug-in tells the host about what the player changed on its screen with `clap_host_state.mark_dirty` (SPEC
+  7.6), since a host may otherwise never save a pattern or another value that is not a parameter. The template now does
+  it for every edit of its screen and has `stateChanged()` for the rest. Plug-ins made from an earlier template should
+  take it over. The checker tries 160 inputs on the page and warns when one changed the state unannounced.
 - Files: `PIONEER DJ SAMPLER/Samples/` holds the player's audio files, a plug-in's file may be renamed once to match a
   new public name, installers may remove replaced files, and the release ZIP is named `<File>-<version>-SP-16.zip` (SPEC
   1.5, 2.3 to 2.5, 2.8, 2.9). States that name a file load without it (7.5).
@@ -56,6 +65,9 @@
 
 - Added optional `org.sixteen.audio-input/1` (SPEC 3.9) for live audio and notes on the same instrument.
   Existing instruments retain silent inputs. The checker exercises live audio with note events and split blocks.
+- Added optional `org.sixteen.track-input/1` (SPEC 3.10): a plug-in names the track it wants on an auxiliary input, and
+  the host supplies that track's sound. Other auxiliary inputs stay silent. The checker answers the request and the
+  conformance plug-in's `track-input` variant checks a host's calls.
 
 - Clarified multi-core audio thread scheduling (SPEC 10.2, 14.1), parameter `cookie` delivery and restart extension
   re-querying (SPEC 3.6, 6.1), host-side gesture pairing under queue pressure (SPEC 6.4), and non-finite output

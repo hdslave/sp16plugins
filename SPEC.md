@@ -99,11 +99,11 @@ How the hosts that exist today measure up is in [docs/hosts.md](docs/hosts.md).
    splits blocks (within floating-point rounding).
 3. **Audio ports.** A plug-in MUST implement `clap.audio-ports` (CLAP: without it a plug-in has no audio ports). A
    host MAY keep a fallback for older plug-ins without it: a stereo output and a silent stereo input. The main port of
-   each direction is the one flagged `CLAP_AUDIO_PORT_IS_MAIN`, else port 0. Other ports get silence (inputs) or are
-   not heard (outputs).
+   each direction is the one flagged `CLAP_AUDIO_PORT_IS_MAIN`, else port 0. Other ports get silence (inputs, except
+   as 3.10 allows) or are not heard (outputs).
 4. **Instruments.** One main output of 1 or 2 channels; a host copies a mono output to both sides. A host feeds
    silence to every declared input with every channel's bit of `constant_mask` set, except for a main input
-   explicitly connected under 3.9.
+   explicitly connected under 3.9 and an auxiliary input that asks for a track under 3.10.
 5. **Effects.** One main input and one main output, each of 1 or 2 channels. A mono input gets (L + R) / 2.
 6. **Latency and restart.** A host honours `clap_host.request_restart`. Within about a second of the request, it chokes
    what the plug-in holds (4.6), stops processing, deactivates, reads the audio ports, note ports and parameters again,
@@ -144,10 +144,36 @@ How the hosts that exist today measure up is in [docs/hosts.md](docs/hosts.md).
      Its main input carries the chain's audio. No pad or MIDI events are required in this role.
    - `SIXTEEN_INPUT_NONE` leaves an instrument disconnected. A host without this extension follows 3.4 and
      never calls the callback. A plug-in MUST still accept the ordinary buffers and events without a call.
-     Unsupported layouts, invalid extensions and all auxiliary inputs retain the silence rule of 3.3–3.4.
+     Unsupported layouts, invalid extensions and all auxiliary inputs retain the silence rule of 3.3–3.4 (3.10 is
+     the one other way to connect an auxiliary input).
    - The host SHOULD identify a live route to the player. A plug-in MAY select a channel, gate the sound with
      notes or listen continuously. Live input participates in sleep and wake (11). A host stops supplying new
      capture to a bypassed or retired instance, including one rendering a release tail.
+
+10. **Optional track inputs.** A plug-in that listens to other tracks (a vocoder, a sidechain) MAY offer
+    [`org.sixteen.track-input/1`](include/sixteen/track-input.h) through `clap_plugin.get_extension`. It declares an
+    auxiliary mono or stereo input for each track it listens to at once, beside its main input. The player picks the
+    track in the plug-in, by its number. An audio port by itself never opts in.
+    - A supporting host checks the extension's size, version and both callbacks. It calls `set_tracks` on the main
+      thread after init and before every activation, including on restart. `count` is the number of the host's tracks,
+      numbered from 1 (0: it offers none). `own` is the track this instance is on, 0 in a send or master slot. Calls
+      may repeat. They do not change the plug-in's port layout. Neither value is saved as part of its patch. An
+      instance that moves to another track learns of it with the next activation.
+    - The host reads `wanted` on the audio thread before each `process`, for each input port of 1 or 2 channels that is
+      not the main one (3.3). It is never asked for the main input. The answer is a track, 1 to `count`, or 0 for none.
+      It may change from block to block, and a plug-in MUST be able to give it without having been processed: a host
+      also reads it while the plug-in sleeps, so that a track that starts wakes it (11.5).
+    - The host supplies that track after the track's own effects and pan and before its fader, so that the player can
+      turn the track down in the mix and still use it. It comes a fixed short delay late (tracks may render at the
+      same time, on several cores). The delay is the same for every track and does not depend on the order or the core
+      they render on. A mono port gets (L + R) / 2. Split calls get the corresponding slice.
+    - The port is silent, with `constant_mask` set, for 0, for a number out of range, for the instance's own track, for
+      a track that makes no sound (a muted one may be such a track) and where the host has no other tracks to give,
+      as in the offline print of a single track. A plug-in MUST accept silence at any time.
+    - A plug-in saves the player's choice in its own state, as the track's number. Where the number is above `count`
+      or equal to `own`, it SHOULD keep it and show the player that the track cannot be heard.
+    - A host without this extension never calls either function and follows 3.3–3.4. A plug-in MUST still work then,
+      and SHOULD show the player that the host offers no tracks.
 
 ## 4. Notes
 
@@ -243,6 +269,9 @@ How the hosts that exist today measure up is in [docs/hosts.md](docs/hosts.md).
     keys of the first sixteen names from pads 1 to 16 until the player chooses another scale or map, and SHOULD label
     the pads with the names. A name for every key (`key` -1) names no pad. A host that reads the names reads them on
     the main thread after `init`, and again after `clap_host_note_name.changed`.
+12. **Live notes.** A host SHOULD set `CLAP_EVENT_IS_LIVE` on the CLAP notes that a player sends now (pads, a keyboard, a
+    note repeat) and MUST NOT set it on the notes of its steps. A plug-in that rearranges the host's sequence can then
+    leave live notes as they are. A plug-in MUST play a note without the flag like any other: older hosts never set it.
 
 ## 5. Transport
 
@@ -360,6 +389,11 @@ moves, instead of counting from the moment it started to play, so that it stays 
    thread of its own, never on an audio thread, and SHOULD read them no earlier than `activate`, so that a host can
    create an instance only to read or convert a state. When `activate` returns, the files of a state loaded before it
    SHOULD be ready or known to be missing, so that an offline render does not start without them.
+6. **Changes on the plug-in's screen.** When the player changes something on the plug-in's screen that `state.save`
+   writes, the plug-in SHOULD call `clap_host_state.mark_dirty` on the main thread: after a tap or a step of the
+   selector, once at the end of a drag, and when the screen closes during a drag. A parameter reported as in 6.7 makes
+   the state unsaved by itself, but a host may not know of a pattern, a name or anything else that is not a parameter,
+   and then never save it. An input that changed nothing, a value from the host and a load by the host need no call.
 
 ## 8. Presets
 
@@ -463,6 +497,34 @@ which hosts and released plug-ins already use (13.2).
       plug-in's page unless the player went elsewhere.
     - On a host without the menu the plug-in shows a list of its own (2.8) or says that the host cannot choose files.
       The rest of it works as usual (13.3).
+11. **The host's steps.** [`org.sixteen.steps/1`](include/sixteen/steps.h) lets a plug-in's page show and edit the notes
+    of the host's own sequencer that play it, so that the player has one sequence and not two. An instrument whose page
+    has steps SHOULD use it. Every call is on the main thread.
+    - The steps are those of the plug-in's track in the pattern the host shows. `info`, `read` and `write` of
+      `org.sixteen.steps-host/1` work while the plug-in's page is open and answer `false` otherwise, as they do for a
+      plug-in that no steps play, such as an effect, and for a step past the pattern's end.
+    - `read` gives a step as it sounds: its notes with velocities, starts and lengths, its chance and its repeats. The
+      keys are the ones the step stores, without the track's transpose (4.3). A muted step has no notes, like an empty
+      one.
+    - `write` changes whole steps, all of them or none. The host keeps what else a step holds, such as parameter locks. A
+      step written back as it was read MUST stay exactly as it was, a muted one with the notes it hides. Any other step
+      written without notes is cleared as the player would clear it. Notes written to a muted step replace its own, and
+      sound.
+    - The host MUST refuse a step with a key twice, a key outside 0 to 127, more than eight notes, a velocity or a length
+      of 0 or less, or a value that is not finite. It limits other values to the ranges it has.
+    - The host MUST let the player undo a write. It SHOULD join writes that follow each other with the same number
+      `edit` into one step to undo, so that a drag is one, however slow. A plug-in uses another number for each drag, and
+      0 for a write of its own. When the steps on the page become another pattern's or track's in the middle of a drag,
+      the host SHOULD refuse the rest of it, which would change steps that the player never touched.
+    - The host calls the plug-in's `changed` once after the page opened, then whenever `info` has news: another `serial`,
+      or another step that plays. A plug-in SHOULD ask then and not in every picture.
+    - A plug-in MUST change steps only when the player asks for it on its page.
+    - `keeps` is optional. When the player records a key onto a step that has notes from before, or puts one there with
+      the step key down, the host SHOULD ask it about each of those notes, also while the page is closed. A note it
+      keeps MUST stay as it was, as long as the step has room. The keys and the plug-in's parameters decide: asked
+      again, `keeps` MUST give the same answer, and it changes nothing. Without the function the host does as with any other plug-in. An instrument that plays
+      several parts on one track, such as drums and a bass, SHOULD offer it, or recording one part erases the others.
+    - Where the host does not offer it, the plug-in shows a sequence of its own, or no steps (13.3).
 
 ## 10. Threads and lifecycle
 
@@ -510,7 +572,7 @@ of the block is at most 1e-6 in magnitude.
    from costing CPU on the unit: a host MAY stop after 3450 quiet blocks of 64 frames (about 5 s) with no note held
    and silent input. A plug-in that must keep running without notes or input calls `request_process`.
 5. A host wakes a sleeping plug-in for a note, a parameter value (an edit, automation or a step lock), a state or
-   preset load, `request_process`, the transport starting, or non-silent input (3.5, 3.9). It calls
+   preset load, `request_process`, the transport starting, or non-silent input (3.5, 3.9, 3.10). It calls
    `start_processing` and then `process`. A queued note or parameter event that woke the plug-in is included in that
    block.
 6. Sleeping MUST NOT change what is heard: a plug-in returns a sleeping status only when its output would stay quiet
@@ -546,8 +608,9 @@ of the block is at most 1e-6 in magnitude.
 
 1. A host MUST offer `clap.log` and `clap.params` (with `rescan` and `clear` doing what CLAP says). It SHOULD offer
    `clap.thread-check`, `clap.state` (`mark_dirty`), `clap.latency`, `clap.tail`, `clap.audio-ports`, `clap.note-ports`,
-   `clap.timer-support`, `clap.preset-load`, `clap.remote-controls`, `org.sixteen.screen-host/2` and, with a menu for
-   its own samples, `org.sixteen.sample-menu-host/1` (9.10). When a host offers `clap.thread-check`, `is_audio_thread()`
+   `clap.timer-support`, `clap.preset-load`, `clap.remote-controls`, `org.sixteen.screen-host/2`, with a menu for
+   its own samples `org.sixteen.sample-menu-host/1` (9.10), and with a sequencer of its own `org.sixteen.steps-host/1`
+   (9.11). When a host offers `clap.thread-check`, `is_audio_thread()`
    MUST return `true` on every real-time audio and DSP worker thread that may invoke the instance's audio-thread
    callbacks (10.2). A host that reads note names (4.11) SHOULD offer `clap.note-name` (`changed`).
 2. A plug-in MUST NOT require any host extension other than `clap.log` and `clap.params`; it checks each pointer

@@ -6,6 +6,7 @@
 
 #include "../host/kit_host.h"
 
+#include <sixteen/track-input.h>
 #include <sixteen/transpose.h>
 
 #include <cstdint>
@@ -77,6 +78,7 @@ class Session
     Reporter& out;
     std::string path;
     bool verbose;
+    std::set<std::string> stepsChecked; // the plug-ins whose steps extension was looked at: once is enough
 };
 
 enum class Role
@@ -119,6 +121,7 @@ class Instance
     void readNotePorts();
     // The plug-in's output events (SPEC 6.7): checked against its parameters and cleared. Main thread.
     void checkOutput(kit::OutEvents& events);
+    uint64_t valuesReported = 0; // the CLAP_EVENT_PARAM_VALUE among them so far
 
     // Parameters (main thread).
     struct Param
@@ -141,9 +144,13 @@ class Instance
     uint32_t tail = 0;          // clap.tail (0 without it); re-read after clap_host_tail.changed
     int restartsHonoured = 0;
     bool processing = false;    // between start_processing and stop_processing (set by the renderer)
+    int64_t steadyBase = 0;     // frames processed by earlier renders that left it active (SPEC 5: steady_time grows)
     Role role = Role::Other;
     bool liveInput = false; // SPEC 3.9, only the main input alongside instrument notes
     const sixteen_plugin_transpose_t* transpose = nullptr; // SPEC 4.10, only an instrument's, when it is valid
+    static constexpr uint32_t kTracks = 16, kOwnTrack = 1; // SPEC 3.10: this host's tracks, and the instance's own
+    // Audio thread, before each process: the track an input port wants, 0 for none and for the main input.
+    uint32_t wantedTrack(std::size_t port);
     std::string id;
 
   private:
@@ -151,11 +158,15 @@ class Instance
     void readInfos();
     void configureInput();
     void configureTranspose();
+    void configureTracks();
     void checkSampleMenu();
+    void checkSteps();
     Session& s_;
     std::unique_ptr<kit::Host> host_;
     const clap_plugin_t* p_ = nullptr;
     bool active_ = false;
+    const sixteen_plugin_track_input_t* tracks_ = nullptr; // SPEC 3.10, when it is valid
+    uint32_t badTrack_ = 0, badTrackPort_ = 0;             // the first track it asked for that is not there
     int paramRescansSeen_ = 0, noteRescansSeen_ = 0;
     std::map<clap_id, clap_param_info_t> infos_; // for the output events
     std::set<clap_id> openGestures_;
