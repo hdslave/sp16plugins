@@ -127,9 +127,9 @@ A ZIP with several programs has `apps/<id>/` for each of them instead of `app/`.
    - it never writes in `data/<id>/`, and takes a folder that a computer made of the ZIP like the ZIP itself.
 3. **Any launcher installs any program.** The ZIP of one program works on a stick with another program's launcher.
 4. **`app.ini`** in `apps/<id>/` has `key=value` lines, such as `name`, `description`, `exe` and `data`. A launcher
-   ignores keys that it does not know. DriftOS's [launcher
-   notes](https://github.com/hdslave/DriftOS/blob/main/boot/README.md) and the boot contract (3.11) explain them. For a
-   program that every launcher can start:
+   ignores keys that it does not know. The notes of [DriftOS's
+   launcher](https://github.com/PimpMySP16/sp16-bootloader#a-program-for-this-launcher) and the boot contract (3.11)
+   explain them. For a program that every launcher can start:
    - it SHOULD have the file, with `name`, `version` and `exe`. On Linux 6.12 nothing starts without `name`, `exe` and
      `kernel=6.12`, and the shared start menu shows `version` when it offers an update;
    - `exe` is a path inside the program's folder, of letters, digits and `. _ - + /`, without `..`;
@@ -304,7 +304,7 @@ program started last) and `bootmenu.log` at the root. A player attaches the log 
 the root and in `apps/`. It installs nothing: a ZIP in `updates/` stays there.
 
 **The shared start menu.** EMBER16's start menu, offered to every program in the
-[newkernel](https://github.com/labestiaroot/newkernel/tree/tristan/bootloader/bootmenu) project. Read at commit
+[newkernel](https://github.com/PimpMySP16/newkernel/tree/tristan/bootloader/bootmenu) project. Read at commit
 `8a6311e`, a branch that is not merged yet. It starts programs from `apps/` on the unit's own Linux and on 6.12, shows
 their start screens, switches the unit off for a program that hands that over, and can install itself and a program
 inside the unit, with an update and a way back. 3.4, 3.6 and 3.10 to 3.13 say what a program does to work with it. It
@@ -319,13 +319,13 @@ differs from this layout as follows:
 | 5, 6 | its boot contract says that no program writes in `PIONEER DJ SAMPLER/` (1.3, 6.5) | that cannot mean the player's own saves, which EMBER16 makes there as well. This layout allows those and nothing else |
 | 8.2 | takes `data/<id>/` as soon as it exists, and `<id>-data/` only without it | a program whose settings are in an older folder names it with `data=` |
 
-**DriftOS.** The release after 0.0.7 follows this layout, with the first launcher that does what section 3 says. It
-starts from the shared start menu too, which was tested on a computer. Its `app.ini` has no `version` yet. Started from
-the internal storage it also finds the plug-ins on the stick (3.12), and new work goes to the stick until the player
-sets UTILITY › SYSTEM › SAVE TO to INTERNAL. BROWSE and OPEN show `PIONEER DJ SAMPLER/` first, and `Projects/`,
-`Samples/` and `Presets/` at the root where an older stick has them. It keeps the scene packs, chords and MIDI tables
-that the player saves or edits in `data/driftos/`, because no other program reads its versions of them. Up to 0.0.7 its
-ZIP held `Plugins/`, `PluginDocs/` and `driftos-data/`, so those ZIPs MUST NOT be copied with Finder's Replace.
+**DriftOS.** It follows this layout since 0.0.8, with the first launcher that does what section 3 says. It starts from
+the shared start menu too, which was tested on a computer. Its `app.ini` has no `version` yet. Started from the internal
+storage it also finds the plug-ins on the stick (3.12), and new work goes to the stick until the player sets UTILITY ›
+SYSTEM › SAVE TO to INTERNAL. BROWSE and OPEN show `PIONEER DJ SAMPLER/` first, and `Projects/`, `Samples/` and
+`Presets/` at the root where an older stick has them. It keeps the scene packs, chords and MIDI tables that the player
+saves or edits in `data/driftos/`, because no other program reads its versions of them. Up to 0.0.7 its ZIP held
+`Plugins/`, `PluginDocs/` and `driftos-data/`, so those ZIPs MUST NOT be copied with Finder's Replace.
 
 **EMBER16 1.1.3** ([source](https://github.com/spember16/ember16)). It began this layout: `apps/`, `kernel/`, `data/` in
 its newer boot notes, and the player's work in `PIONEER DJ SAMPLER/`. It loads the plug-ins in `Plugins/`, those that
